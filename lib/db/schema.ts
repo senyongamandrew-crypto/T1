@@ -11,7 +11,7 @@
 import type Dexie from "dexie";
 
 export const DB_NAME = "hax_v1";
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
 export const STORES = {
@@ -22,6 +22,8 @@ export const STORES = {
   products:
     "id, business_id, sku, barcode, name, category_id, [business_id+is_active]",
   stock_levels: "id, business_id, branch_id, product_id, [branch_id+product_id]",
+  product_batches:
+    "id, business_id, branch_id, product_id, expiry_date, received_at, [branch_id+product_id], [branch_id+expiry_date]",
   stock_movements:
     "id, business_id, branch_id, product_id, movement_type, reference_id, occurred_at, sync_status, [branch_id+occurred_at]",
   sales:
@@ -40,6 +42,9 @@ export const STORES = {
   escrow_transactions: "id, business_id, branch_id, sale_id, status, held_at",
   audit_logs: "id, business_id, branch_id, action, table_name, created_at, [business_id+created_at]",
   devices: "id, business_id, last_seen_at",
+  suppliers: "id, business_id, name, [business_id+name]",
+  purchase_orders:
+    "id, business_id, branch_id, supplier_id, status, po_no, created_at, [business_id+status]",
   tax_obligations: "id, business_id, kind, due_date, status",
   shifts:
     "id, business_id, branch_id, status, opened_at, opened_by, [branch_id+opened_at]",
@@ -63,7 +68,10 @@ export const SYNCABLE_TABLES: TableName[] = [
   "categories",
   "products",
   "stock_levels",
+  "product_batches",
   "stock_movements",
+  "suppliers",
+  "purchase_orders",
   "sales",
   "sale_items",
   "payments",

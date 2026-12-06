@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { StockPreview } from "@/features/inventory/stock-preview";
+import { StockScreen } from "@/features/inventory/stock-screen";
 
 export const metadata: Metadata = { title: "Stock" };
 
 export default function StockPage() {
-  return <StockPreview />;
+  return <StockScreen />;
 }

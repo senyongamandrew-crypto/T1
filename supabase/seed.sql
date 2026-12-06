@@ -71,13 +71,17 @@ insert into categories (id, business_id, name, name_lg, emoji, sort_order) value
   ('dddddddd-0000-4000-8000-000000000004', 'aaaaaaaa-0000-4000-8000-000000000001', 'Beverages',   'Ebyokunywa',  '🥤', 3),
   ('dddddddd-0000-4000-8000-000000000005', 'aaaaaaaa-0000-4000-8000-000000000001', 'Household',   'Ebya awaka',  '🧼', 4);
 
-insert into suppliers (business_id, name, phone, district) values
-  ('aaaaaaaa-0000-4000-8000-000000000001', 'Mukwano Industries', '+256414234567', 'Kampala'),
-  ('aaaaaaaa-0000-4000-8000-000000000001', 'Kakira Sugar Depot', '+256772501234', 'Jinja'),
-  ('aaaaaaaa-0000-4000-8000-000000000001', 'Hima Cement Depot Ntinda', '+256782114455', 'Kampala'),
-  ('aaaaaaaa-0000-4000-8000-000000000001', 'Unilever Uganda (Kikuubo)', '+256414301889', 'Kampala'),
-  ('aaaaaaaa-0000-4000-8000-000000000001', 'Maganjo Grain Millers', '+256752993311', 'Wakiso'),
-  ('aaaaaaaa-0000-4000-8000-000000000001', 'Joint Medical Store', '+256414510100', 'Kampala');
+insert into suppliers (business_id, name, contact_name, phone, district, terms, lead_days, notes) values
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'Mukwano Industries',         'Grace Auma',   '+256414234567', 'Kampala', '30 days',                      2, null),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'Kakira Sugar Depot',         'Sula Kizito',  '+256772501234', 'Jinja',   'Cash on delivery',             1, null),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'Hima Cement Depot Ntinda',   'Peter Ochieng','+256782114455', 'Kampala', 'Half now, half on delivery',   2, 'Price moves with the kiln. Always confirm before ordering a full pallet.'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'Unilever Uganda (Kikuubo)',  'Diana Nakku',  '+256414301889', 'Kampala', '30 days',                      3, null),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'Maganjo Grain Millers',      'Hassan Ssembatya', '+256752993311', 'Wakiso', 'Cash on delivery',          1, null),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'Riham Depot Kawempe',        'Joan Kirabo',  '+256700445566', 'Kampala', '14 days',                      2, null),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'Situku Hardware Wholesale',  'Robert Mugisha','+256772334455','Kampala', '30 days',                      2, null),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'Joint Medical Store',        'Dr. Okumu',    '+256414510100', 'Kampala', '14 days',                      4, null),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'Coca-Cola Kwanza Depot',     'Brian Ssekitoleko', '+256414320000', 'Kampala', 'Cash on delivery',         1, null),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'Fresh Dairy (Brookside)',    'Sylvia Namusoke', '+256414220300', 'Kampala', '7 days',                    1, 'Delivers every morning except Sunday.');
 
 -- Products with deterministic ids derived from the SKU.
 with p (sku, barcode, name, name_lg, category, unit, cost_price, sell_price, tax_rate, reorder_level, emoji, qty) as (
@@ -152,6 +156,63 @@ on conflict (branch_id, product_id) do nothing;
 -- ---------------------------------------------------------------------------
 -- Customers / kukopa
 -- ---------------------------------------------------------------------------
+-- Every unit on the shelf belongs to a batch. Food and medicine carry a real
+-- expiry date; hardware carries none. Later movements eat the oldest batch
+-- first, so these two numbers stay in step (see v_batch_drift).
+insert into product_batches (
+  business_id, branch_id, product_id, batch_no, quantity, cost_price, expiry_date, received_at
+)
+select
+  sl.business_id, sl.branch_id, sl.product_id,
+  'B-' || p.sku, sl.quantity, sl.avg_cost,
+  case p.sku
+    when 'BEV-001' then current_date - 1   -- milk already off
+    when 'PHR-004' then current_date + 6   -- cough syrup, use it this week
+    when 'GRO-006' then current_date + 12
+    when 'GRO-008' then current_date + 26
+    when 'PHR-001' then current_date + 41
+    when 'PHR-002' then current_date + 90
+    when 'PHR-003' then current_date + 150
+    else null
+  end,
+  current_date - 14
+from stock_levels sl
+join products p on p.id = sl.product_id
+where sl.quantity > 0;
+
+-- Two purchase orders: one sent to Situku on Monday, one still a draft.
+insert into purchase_orders (
+  business_id, branch_id, supplier_id, supplier_name, po_no, status, channel,
+  items, item_count, total, message, note, created_by_name, sent_at
+)
+select
+  'aaaaaaaa-0000-4000-8000-000000000001',
+  'bbbbbbbb-0000-4000-8000-000000000001',
+  s.id,
+  s.name,
+  v.po_no,
+  v.status,
+  v.channel,
+  v.items,
+  jsonb_array_length(v.items),
+  (select sum((i ->> 'quantity')::bigint * (i ->> 'unit_cost')::bigint) from jsonb_array_elements(v.items) i),
+  v.message,
+  v.note,
+  'Ssemakula Andrew',
+  case when v.status = 'sent' then now() - interval '3 days' else null end
+from (values
+  ('PO-0001', 'sent', 'whatsapp', 'Situku Hardware Wholesale', 'Deliver to Kikuubo shop before Friday',
+   '[{"name":"Iron Sheets 28g","unit":"pcs","quantity":24,"unit_cost":38000},
+     {"name":"Padlock 50mm","unit":"pcs","quantity":8,"unit_cost":12000},
+     {"name":"PVC Pipe 1/2in","unit":"roll","quantity":12,"unit_cost":26000}]'::jsonb),
+  ('PO-0002', 'draft', 'manual', 'Hima Cement Depot Ntinda', null,
+   '[{"name":"Hima Cement 50kg","unit":"bag","quantity":24,"unit_cost":31000}]'::jsonb)
+) as v(po_no, status, channel, supplier_name, note, items)
+join suppliers s
+  on s.name = v.supplier_name
+ and s.business_id = 'aaaaaaaa-0000-4000-8000-000000000001'
+on conflict (business_id, po_no) do nothing;
+
 insert into customers (id, business_id, name, phone, location, credit_limit, trust_score, notes) values
   ('eeeeeeee-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000001', 'Nakato Sarah',    '0772345678', 'Kikuubo Lane, stall 41', 300000, 82, 'Buys sugar & posho for her food stall. Pays every Saturday.'),
   ('eeeeeeee-0000-4000-8000-000000000002', 'aaaaaaaa-0000-4000-8000-000000000001', 'Mukasa John',     '0700112233', 'Nakawa, Block C',        150000, 58, 'Construction foreman. Slow payer — follow up weekly.'),

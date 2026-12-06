@@ -17,11 +17,14 @@ import type {
   OutboxOp,
   Payment,
   Product,
+  ProductBatch,
+  PurchaseOrder,
   Sale,
   SaleItem,
   Shift,
   StockLevel,
   StockMovement,
+  Supplier,
   TaxObligation,
   UserRoleRecord,
 } from "@/types/domain";
@@ -34,6 +37,7 @@ export class HaxDatabase extends Dexie {
   categories!: Table<Category, string>;
   products!: Table<Product, string>;
   stock_levels!: Table<StockLevel, string>;
+  product_batches!: Table<ProductBatch, string>;
   stock_movements!: Table<StockMovement, string>;
   sales!: Table<Sale, string>;
   sale_items!: Table<SaleItem, string>;
@@ -46,6 +50,8 @@ export class HaxDatabase extends Dexie {
   escrow_transactions!: Table<EscrowTransaction, string>;
   audit_logs!: Table<AuditLog, string>;
   devices!: Table<Device, string>;
+  suppliers!: Table<Supplier, string>;
+  purchase_orders!: Table<PurchaseOrder, string>;
   tax_obligations!: Table<TaxObligation, string>;
   shifts!: Table<Shift, string>;
   outbox!: Table<OutboxOp, string>;

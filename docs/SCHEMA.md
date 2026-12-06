@@ -88,7 +88,10 @@ server returns the existing sale instead of charging twice.
 | Table | Notes |
 | --- | --- |
 | `stock_levels` | one row per `(branch_id, product_id)`; carries its **own** `reorder_level` because a satellite shop reorders less than the main store |
-| `stock_movements` | signed `quantity`; a `CHECK` enforces direction per movement type (`sale_out` must be negative, `purchase_in` positive); the running `quantity_after` is stamped by `fn_stock_before_insert()`; `fn_apply_stock_movement()` keeps `stock_levels` in step |
+| `stock_movements` | signed `quantity`; a `CHECK` enforces direction per movement type (`sale_out` must be negative, `purchase_in` positive); the running `quantity_after` is stamped by `fn_stock_before_insert()`; `fn_apply_stock_movement()` keeps `stock_levels` in step, **blends the weighted average cost** on `purchase_in`, and writes/consumes `product_batches` (FEFO) |
+| `product_batches` | one row per delivery: `batch_no`, `quantity`, `cost_price`, `expiry_date`. `sum(quantity)` must equal `stock_levels.quantity`; `v_batch_drift` lists any disagreement |
+| `suppliers` | `terms`, `lead_days`, `is_active` (0005); the order sheet prints these on the PO |
+| `purchase_orders` | `po_no` unique per business, `status` draft/sent/received/cancelled, `channel` whatsapp/ussd/sms/manual, `items` jsonb, and the **exact `message` that was sent** |
 
 Movements are append-only. A wrong count is corrected with an `adjustment`,
 never an edit — which is exactly what makes the audit trail reconcilable.
@@ -182,7 +185,8 @@ Helpers: `current_user_role(business)`, `is_member()`, `is_owner()`,
 | `fn_guard_sale_void` | Void without a ≥5-character reason → `check_violation` |
 | `fn_immutable` | Any UPDATE/DELETE on audit, sales, sale_items, payments, movements, credit ledger |
 | `fn_audit` | Auto-writes an audit row for products, stock, expenses, escrow, staff |
-| `fn_stock_before_insert` / `fn_apply_stock_movement` | Stamps the running balance, then upserts `stock_levels` |
+| `fn_stock_before_insert` / `fn_apply_stock_movement` | Stamps the running balance, then upserts `stock_levels` (weighted average) and maintains `product_batches` |
+| `fn_next_po_no(business)` | Allocates PO-0007 server-side so two phones cannot print the same reference |
 | `fn_shift_before_close` | Recomputes expected cash/MoMo from payments, forces a written reason for a material variance, flags the shift |
 | `fn_shift_audit` | Writes every cash-up to `audit_logs` (`shift_close` / `cash_variance`) |
 | `fn_confirm_escrow(ref, pin)` | Hashes the PIN server-side; releases held funds, writes the merchant payment and the audit row; 5 wrong attempts locks the order |

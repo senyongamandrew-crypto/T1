@@ -5,7 +5,7 @@ import { getDb, getMeta, setMeta } from "../index";
 import { buildSeed, DEVICE_IDS } from "./build";
 
 /** Bump when the demo dataset changes shape so returning devices re-seed. */
-export const SEED_VERSION = 7;
+export const SEED_VERSION = 8;
 
 export const SESSION_META_KEY = "session";
 export const SEED_META_KEY = "seed_version";
@@ -65,6 +65,7 @@ export async function seedDatabase(force = false): Promise<{ seeded: boolean }> 
       await db.categories.bulkPut(bundle.categories);
       await db.products.bulkPut(bundle.products);
       await db.stock_levels.bulkPut(bundle.stock_levels);
+      await db.product_batches.bulkPut(bundle.product_batches);
       await db.stock_movements.bulkPut(bundle.stock_movements);
       await db.sales.bulkPut(bundle.sales);
       await db.sale_items.bulkPut(bundle.sale_items);
@@ -78,6 +79,8 @@ export async function seedDatabase(force = false): Promise<{ seeded: boolean }> 
       await db.audit_logs.bulkPut(bundle.audit_logs);
       await db.devices.bulkPut(bundle.devices);
       await db.tax_obligations.bulkPut(bundle.tax_obligations);
+      await db.suppliers.bulkPut(bundle.suppliers);
+      await db.purchase_orders.bulkPut(bundle.purchase_orders);
       await db.shifts.bulkPut(bundle.shifts);
       await db.outbox.bulkPut(bundle.outbox);
     },

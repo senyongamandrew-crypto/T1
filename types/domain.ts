@@ -139,6 +139,7 @@ export type StockLevel = {
   quantity: number;
   /** Reorder point for THIS branch (a small branch orders less stock). */
   reorder_level: number;
+  /** Weighted average of what the remaining units cost (whole shillings). */
   avg_cost: number;
   updated_at: string;
   sync_status: SyncStatus;
@@ -431,6 +432,84 @@ export type TaxObligation = {
   amount_due: number;
   due_date: string;
   status: "upcoming" | "due" | "paid" | "overdue";
+};
+
+/* -------------------------------------------------------------------------- */
+/* Purchasing (Module 2)                                                       */
+/* -------------------------------------------------------------------------- */
+
+export type Supplier = SyncColumns & {
+  id: string;
+  business_id: string;
+  name: string;
+  contact_name: string | null;
+  phone: string;
+  district: string | null;
+  /** Free text: "30 days", "cash on delivery", "half now" */
+  terms: string | null;
+  /** Days between sending an order and the lorry arriving. */
+  lead_days: number;
+  is_active: boolean;
+  notes: string | null;
+};
+
+/**
+ * One delivery of one product into one branch, at a known cost and (for food
+ * and medicine) a known expiry date. Stock is the sum of its batches; the
+ * batch table is what makes "expiring soon" and FEFO write-offs possible.
+ */
+export type ProductBatch = {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  product_id: string;
+  batch_no: string | null;
+  quantity: number;
+  cost_price: number;
+  /** ISO date (YYYY-MM-DD) or null for products that do not expire. */
+  expiry_date: string | null;
+  received_at: string;
+  created_at: string;
+};
+
+export type PurchaseOrderChannel = "whatsapp" | "ussd" | "sms" | "manual";
+export const PO_CHANNELS: PurchaseOrderChannel[] = ["whatsapp", "ussd", "sms", "manual"];
+
+export type PurchaseOrderStatus = "draft" | "sent" | "received" | "cancelled";
+export const PO_STATUSES: PurchaseOrderStatus[] = ["draft", "sent", "received", "cancelled"];
+
+export type PurchaseOrderItem = {
+  product_id: string;
+  name: string;
+  sku: string;
+  unit: ProductUnit;
+  /** Units being ordered (not money) — round numbers, suppliers sell whole packs. */
+  quantity: number;
+  /** Expected buying price per unit; the supplier may confirm a different one. */
+  unit_cost: number;
+};
+
+export type PurchaseOrder = {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  supplier_id: string;
+  supplier_name: string;
+  po_no: string;
+  status: PurchaseOrderStatus;
+  channel: PurchaseOrderChannel;
+  items: PurchaseOrderItem[];
+  item_count: number;
+  total: number;
+  /** The exact text that was sent, so the shop can prove what it asked for. */
+  message: string;
+  note: string | null;
+  created_by: string;
+  created_by_name: string;
+  sent_at: string | null;
+  received_at: string | null;
+  created_at: string;
+  updated_at: string;
 };
 
 /* -------------------------------------------------------------------------- */

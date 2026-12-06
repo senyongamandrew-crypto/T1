@@ -12,11 +12,11 @@
 import type {
   AuditLog, Branch, Business, Category, CreditEntry, Customer, Device,
   EfrisRecord, EscrowTransaction, Expense, MomoMessage, OutboxOp, Payment,
-  Product, Sale, SaleItem, Shift, StockLevel, StockMovement, TaxObligation,
-  UserRoleRecord,
+  Product, ProductBatch, PurchaseOrder, Sale, SaleItem, Shift, StockLevel,
+  StockMovement, Supplier, TaxObligation, UserRoleRecord,
 } from "@/types/domain";
 import type { PaymentMethod, UserRole } from "@/lib/domain";
-import { BUSINESS, BRANCHES, BUSINESS_ID, CATEGORIES, CUSTOMERS, EXPENSES, PRODUCTS, STAFF, SUPPLIERS } from "./catalog";
+import { BUSINESS, BRANCHES, BUSINESS_ID, CATEGORIES, CUSTOMERS, EXPENSES, EXPIRY_PLAN, PRODUCTS, STAFF, SUPPLIERS } from "./catalog";
 import { cashPaidFromDrawer } from "@/lib/shifts";
 
 /* -------------------------------------------------------------------------- */
@@ -59,6 +59,8 @@ const at = (base: Date, daysAgo: number, hour: number, minute = 0) => {
 };
 
 const iso = (d: Date) => d.toISOString();
+/** ISO date only (YYYY-MM-DD) — expiry is a calendar fact, not a timestamp. */
+const dayOnly = (d: Date) => d.toISOString().slice(0, 10);
 
 function syncCols(atIso: string, opts: { pending?: boolean; conflict?: boolean } = {}) {
   return {
@@ -88,6 +90,7 @@ export type SeedBundle = {
   categories: Category[];
   products: Product[];
   stock_levels: StockLevel[];
+  product_batches: ProductBatch[];
   stock_movements: StockMovement[];
   sales: Sale[];
   sale_items: SaleItem[];
@@ -102,6 +105,8 @@ export type SeedBundle = {
   devices: Device[];
   tax_obligations: TaxObligation[];
   shifts: Shift[];
+  suppliers: Supplier[];
+  purchase_orders: PurchaseOrder[];
   outbox: OutboxOp[];
 };
 
@@ -530,6 +535,7 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
 
   /* ------------------------------------------------------- stock movements */
   const stockLevels: StockLevel[] = [];
+  const productBatches: ProductBatch[] = [];
   const stockMovements: StockMovement[] = [];
 
   for (const branch of branches) {
@@ -547,6 +553,24 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
         updated_at: iso(at(now, 0, Math.min(19, nowHour))),
         sync_status: "synced",
       });
+
+      // Every shelf quantity is explained by a batch. Food and medicine carry
+      // a real expiry date; hardware carries none.
+      if (qty > 0) {
+        const expiryDays = p.expiry_tracked ? EXPIRY_PLAN[p.id] : undefined;
+        productBatches.push({
+          id: `bat_${branch.id}_${p.id}`,
+          business_id: BUSINESS_ID,
+          branch_id: branch.id,
+          product_id: p.id,
+          batch_no: `B-${String(1000 + (branch.id.length + p.sku.length) * 7).slice(0, 4)}`,
+          quantity: qty,
+          cost_price: p.cost_price,
+          expiry_date: expiryDays !== undefined ? dayOnly(at(now, -expiryDays, 9)) : null,
+          received_at: dayOnly(at(now, rint(8, 24), 8)),
+          created_at: iso(at(now, rint(8, 24), 8)),
+        });
+      }
     }
   }
 
@@ -1089,15 +1113,78 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     });
   }
 
+  /* --------------------------------------------------------------- suppliers */
+  const suppliers: Supplier[] = SUPPLIERS.map((sup, i) => ({
+    id: sup.id,
+    business_id: BUSINESS_ID,
+    name: sup.name,
+    contact_name: sup.contact,
+    phone: sup.phone,
+    district: sup.district,
+    terms: sup.terms,
+    lead_days: sup.lead_days,
+    is_active: true,
+    notes: null,
+    ...syncCols(iso(at(now, 300 - i * 3, 9)), { pending: false }),
+  }));
+
+  const supplierById = new Map(suppliers.map((sup) => [sup.id, sup]));
+  const poItems = (ids: string[], qty: (p: (typeof PRODUCTS)[number]) => number) =>
+    ids
+      .map((id) => PRODUCTS.find((p) => p.id === id)!)
+      .map((p) => ({
+        product_id: p.id,
+        name: p.name,
+        sku: p.sku,
+        unit: p.unit,
+        quantity: qty(p),
+        unit_cost: p.cost_price,
+      }));
+
+  // Two orders sit in the purchase book: one already sent to Situku on Monday
+  // and one draft the owner was still building when the shop got busy.
+  const poSituku = supplierById.get("sup_situku")!;
+  const poHima = supplierById.get("sup_hima")!;
+  const po1Items = poItems(
+    ["prd_ironsheet_g28", "prd_padlock_50mm", "prd_pvc_pipe_half", "prd_wheelbarrow"],
+    (p) => p.reorder_level * 2,
+  );
+  const po2Items = poItems(["prd_cement_hima_50kg"], (p) => p.reorder_level * 2);
+
+  const purchaseOrders: PurchaseOrder[] = [
+    {
+      id: "po_0001", business_id: BUSINESS_ID, branch_id: "br_kikuubo",
+      supplier_id: poSituku.id, supplier_name: poSituku.name, po_no: "PO-0001",
+      status: "sent", channel: "whatsapp", items: po1Items,
+      item_count: po1Items.length,
+      total: po1Items.reduce((s, i) => s + i.quantity * i.unit_cost, 0),
+      message: "[message archived at send time]", note: "Deliver to Kikuubo shop before Friday",
+      created_by: "usr_owner", created_by_name: STAFF_BY_ROLE.owner.name,
+      sent_at: iso(at(now, 3, 11)), received_at: null,
+      created_at: iso(at(now, 3, 10, 40)), updated_at: iso(at(now, 3, 11)),
+    },
+    {
+      id: "po_0002", business_id: BUSINESS_ID, branch_id: "br_kikuubo",
+      supplier_id: poHima.id, supplier_name: poHima.name, po_no: "PO-0002",
+      status: "draft", channel: "manual", items: po2Items,
+      item_count: po2Items.length,
+      total: po2Items.reduce((s, i) => s + i.quantity * i.unit_cost, 0),
+      message: "[draft — not sent]", note: null,
+      created_by: "usr_owner", created_by_name: STAFF_BY_ROLE.owner.name,
+      sent_at: null, received_at: null,
+      created_at: iso(at(now, 1, 17, 20)), updated_at: iso(at(now, 1, 17, 20)),
+    },
+  ];
+
   return {
     businesses: [business], branches, users_roles, categories, products,
-    stock_levels: stockLevels, stock_movements: stockMovements,
+    stock_levels: stockLevels, product_batches: productBatches, stock_movements: stockMovements,
     sales, sale_items: saleItems, payments, customers,
     customers_credit_ledger: creditEntries, expenses,
     momo_parsed_messages: momoMessages, efris_tax_records: efris,
     escrow_transactions: escrow, audit_logs: audit, devices,
     tax_obligations: taxObligations, shifts, outbox,
-    // suppliers are stored inside business settings for step 1 (module 2 owns them)
+    suppliers, purchase_orders: purchaseOrders,
   };
 }
 

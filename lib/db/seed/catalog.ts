@@ -357,21 +357,46 @@ export const PRODUCTS: ProductSeed[] = [
   },
 ];
 
-export const SUPPLIERS = [
-  { id: "sup_mukwano", name: "Mukwano Industries", phone: "+256414234567", district: "Kampala" },
-  { id: "sup_kakira", name: "Kakira Sugar Depot", phone: "+256772501234", district: "Jinja" },
-  { id: "sup_hima", name: "Hima Cement Depot Ntinda", phone: "+256782114455", district: "Kampala" },
-  { id: "sup_unilever", name: "Unilever Uganda (Kikuubo)", phone: "+256414301889", district: "Kampala" },
-  { id: "sup_maganjo", name: "Maganjo Grain Millers", phone: "+256752993311", district: "Wakiso" },
-  { id: "sup_riham", name: "Riham Depot Kawempe", phone: "+256700445566", district: "Kampala" },
-  { id: "sup_situku", name: "Situku Hardware Wholesale", phone: "+256772334455", district: "Kampala" },
-  { id: "sup_crown", name: "Crown Paints Uganda", phone: "+256414567890", district: "Kampala" },
-  { id: "sup_pharm", name: "Joint Medical Store", phone: "+256414510100", district: "Kampala" },
-  { id: "sup_cocacola", name: "Coca-Cola Kwanza Depot", phone: "+256414320000", district: "Kampala" },
-  { id: "sup_rwenzori", name: "Rwenzori Beverages", phone: "+256414345678", district: "Kampala" },
-  { id: "sup_uganda_breweries", name: "Uganda Breweries Depot", phone: "+256414300100", district: "Kampala" },
-  { id: "sup_freshdairy", name: "Fresh Dairy (Brookside)", phone: "+256414220300", district: "Kampala" },
+export type SupplierSeed = {
+  id: string;
+  name: string;
+  contact: string;
+  phone: string;
+  district: string;
+  terms: string;
+  lead_days: number;
+};
+
+export const SUPPLIERS: SupplierSeed[] = [
+  { id: "sup_mukwano", name: "Mukwano Industries", contact: "Grace Auma", phone: "+256414234567", district: "Kampala", terms: "30 days", lead_days: 2 },
+  { id: "sup_kakira", name: "Kakira Sugar Depot", contact: "Sula Kizito", phone: "+256772501234", district: "Jinja", terms: "Cash on delivery", lead_days: 1 },
+  { id: "sup_hima", name: "Hima Cement Depot Ntinda", contact: "Peter Ochieng", phone: "+256782114455", district: "Kampala", terms: "Half now, half on delivery", lead_days: 2 },
+  { id: "sup_unilever", name: "Unilever Uganda (Kikuubo)", contact: "Diana Nakku", phone: "+256414301889", district: "Kampala", terms: "30 days", lead_days: 3 },
+  { id: "sup_maganjo", name: "Maganjo Grain Millers", contact: "Hassan Ssembatya", phone: "+256752993311", district: "Wakiso", terms: "Cash on delivery", lead_days: 1 },
+  { id: "sup_riham", name: "Riham Depot Kawempe", contact: "Joan Kirabo", phone: "+256700445566", district: "Kampala", terms: "14 days", lead_days: 2 },
+  { id: "sup_situku", name: "Situku Hardware Wholesale", contact: "Robert Mugisha", phone: "+256772334455", district: "Kampala", terms: "30 days", lead_days: 2 },
+  { id: "sup_crown", name: "Crown Paints Uganda", contact: "Alice Nabweteme", phone: "+256414567890", district: "Kampala", terms: "30 days", lead_days: 3 },
+  { id: "sup_pharm", name: "Joint Medical Store", contact: "Dr. Okumu", phone: "+256414510100", district: "Kampala", terms: "14 days", lead_days: 4 },
+  { id: "sup_cocacola", name: "Coca-Cola Kwanza Depot", contact: "Brian Ssekitoleko", phone: "+256414320000", district: "Kampala", terms: "Cash on delivery", lead_days: 1 },
+  { id: "sup_rwenzori", name: "Rwenzori Beverages", contact: "Miriam Achieng", phone: "+256414345678", district: "Kampala", terms: "14 days", lead_days: 2 },
+  { id: "sup_uganda_breweries", name: "Uganda Breweries Depot", contact: "Fred Kaggwa", phone: "+256414300100", district: "Kampala", terms: "30 days", lead_days: 3 },
+  { id: "sup_freshdairy", name: "Fresh Dairy (Brookside)", contact: "Sylvia Namusoke", phone: "+256414220300", district: "Kampala", terms: "7 days", lead_days: 1 },
 ];
+
+/**
+ * Days from seed time until the open batch expires. Negative means the batch
+ * has already gone off and is waiting to be written off — that is what the
+ * "Expiring soon" filter is for, and it is a normal thing to find in a duka.
+ */
+export const EXPIRY_PLAN: Record<string, number> = {
+  prd_milk_fresh_500ml: -1,
+  prd_blueband_250g: 12,
+  prd_flour_riham_1kg: 26,
+  prd_panadol_10: 41,
+  prd_ors_sachet: 90,
+  prd_coartem_6: 150,
+  prd_cough_syrup: 6,
+};
 
 export type CustomerSeed = {
   id: string;

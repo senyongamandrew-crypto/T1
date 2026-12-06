@@ -38,8 +38,7 @@ npx tsx scripts/check-seed.ts   # asserts the demo ledger balances
 Database (optional, needs a Postgres 15+):
 
 ```bash
-psql "$DATABASE_URL" -f supabase/migrations/0001_init.sql
-psql "$DATABASE_URL" -f supabase/migrations/0002_rls.sql
+for f in supabase/migrations/000*.sql; do psql "$DATABASE_URL" -f "$f"; done
 psql "$DATABASE_URL" -f supabase/seed.sql
 ```
 
@@ -47,7 +46,7 @@ psql "$DATABASE_URL" -f supabase/seed.sql
 
 ## What is in the box
 
-| Area | State in Step 1 |
+| Area | State |
 | --- | --- |
 | App shell (mobile header, 5-tab bar, desktop sidebar) | **Working** |
 | Theme system: light / dark / system + Outdoor contrast | **Working** |
@@ -56,7 +55,9 @@ psql "$DATABASE_URL" -f supabase/seed.sql
 | Role switching + permission gating (Owner/Manager/Cashier) | **Working** |
 | Demo data: 3 branches, 30 products, 30 days of trading | **Working** |
 | PostgreSQL schema + RLS + triggers | **Written and parse-verified** |
-| Tab contents | Realistic **previews** — POS, inventory, ledgers, growth |
+| **Module 1 · Sell** — cart, voice entry, split tender, escrow, receipts | **Working** |
+| **Module 2 · Stock** — master list, stock-in, wastage, supplier orders | **Working** |
+| Ledgers & Growth tabs | Preview shells, still to be commanded |
 
 ### The demo shop
 
@@ -119,7 +120,7 @@ hard-coded in the components.
 │
 ├── features/                         # feature-first modules
 │   ├── pos/                          # Module 1 — till, voice, escrow, receipts
-│   ├── inventory/                    # Module 2 — products, stock, transfers
+│   ├── inventory/                    # Module 2 — master list, stock-in, wastage, POs
 │   ├── ledgers/                      # Module 3 — customers, kukopa, expenses
 │   ├── momo-reconcile/               # Module 4 — SMS parsing & matching
 │   ├── credit-tax/                   # Module 5 — credit control, EFRIS, URA
@@ -268,6 +269,6 @@ line editing, discounts with role checks, the payment sheet (split payments
 across cash + MoMo + kukopa), receipt printing/WhatsApp, held sales, and the
 stock movement each line writes.
 
-Then: Module 2 inventory (purchase orders, transfers, expiry), Module 3
+Then: Module 3
 ledgers (kukopa statements, expenses), Module 4 MoMo reconciliation, Module 5
 credit control + EFRIS, Module 6 escrow.

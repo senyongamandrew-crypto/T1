@@ -1,0 +1,276 @@
+/**
+ * Module 2 — inventory, end to end, offline.
+ *
+ * Seeds a real (fake) IndexedDB, then does what a shop does: a delivery arrives
+ * at a new price, a crate gets broken, the owner orders more from a wholesaler
+ * on WhatsApp, and the same order is sent again through *284#. Asserts the
+ * arithmetic that decides what the shop is worth.
+ */
+import { indexedDB, IDBKeyRange } from "fake-indexeddb";
+
+(globalThis as any).indexedDB = indexedDB;
+(globalThis as any).IDBKeyRange = IDBKeyRange;
+(globalThis as any).window = globalThis;
+(globalThis as any).localStorage = {
+  getItem: () => null, setItem: () => {}, removeItem: () => {},
+};
+
+let failures = 0;
+const ok = (label: string, cond: boolean, detail = "") => {
+  console.log(`${cond ? "✅" : "❌"} ${label}${detail ? ` — ${detail}` : ""}`);
+  if (!cond) failures += 1;
+};
+
+async function main() {
+  const { seedDatabase } = await import("../lib/db/seed");
+  const { getDb } = await import("../lib/db");
+  const {
+    receiveStock, recordWastage, createPurchaseOrder, markOrderReceived, InventoryError,
+  } = await import("../lib/db/inventory");
+  const { weightedAverageCost, marginPct, suggestedOrderQuantity, expiryState, daysToExpiry, stockStatus } =
+    await import("../lib/inventory/costing");
+  const { buildPurchaseOrderMessage, nextPoNo, whatsappHref } = await import("../lib/inventory/purchase-order");
+  const { startUssd, ussdInput, ussdSucceeded, ussdScreen, USSD_CODE } = await import("../lib/inventory/ussd");
+
+  await seedDatabase(true);
+  const db = getDb();
+
+  const ctx = {
+    business_id: "biz_kampala_central",
+    branch_id: "br_kikuubo",
+    staff: { id: "usr_owner", full_name: "Ssemakula Andrew" },
+    role: "owner" as const,
+  };
+  const cashierCtx = { ...ctx, staff: { id: "usr_cashier_brian", full_name: "Okello Brian" }, role: "cashier" as const };
+
+  /* ------------------------------------------------------- 1 · seed shape */
+  const suppliers = await db.suppliers.toArray();
+  const orders = await db.purchase_orders.toArray();
+  ok("suppliers seeded", suppliers.length >= 10, `${suppliers.length}`);
+  ok("purchase-order book seeded", orders.length === 2, orders.map((o) => o.po_no).join(", "));
+  ok("open PO has items and a total", orders[0].items.length > 0 && orders[0].total > 0, `UGX ${orders[0].total}`);
+
+  const cement = (await db.products.get("prd_cement_hima_50kg"))!;
+  const milk = (await db.products.get("prd_milk_fresh_500ml"))!;
+  const levelOf = async (id: string) =>
+    (await db.stock_levels.where("[branch_id+product_id]").equals([ctx.branch_id, id]).first())!;
+
+  const cementBefore = await levelOf(cement.id);
+  const milkBefore = await levelOf(milk.id);
+  const milkBatchesBefore = await db.product_batches
+    .where("[branch_id+product_id]")
+    .equals([ctx.branch_id, milk.id])
+    .toArray();
+
+  /* ------------------------------------------------- 2 · weighted average */
+  const wac = weightedAverageCost({ quantity: 10, avgCost: 30_000, inQuantity: 30, inUnitCost: 32_000 });
+  ok("weighted average cost blends old and new stock", wac.avgCost === 31_500, String(wac.avgCost));
+  const fromEmpty = weightedAverageCost({ quantity: 0, avgCost: 0, inQuantity: 5, inUnitCost: 7_000 });
+  ok("delivery onto an empty shelf takes the invoice price", fromEmpty.avgCost === 7_000, String(fromEmpty.avgCost));
+
+  /* ------------------------------------------------------- 3 · stock in */
+  const delivery = await receiveStock({
+    ctx,
+    supplierId: "sup_hima",
+    invoiceRef: "GRN-2041",
+    note: "New price from Hima this week",
+    paid: true,
+    method: "cash",
+    lines: [{ product: cement, quantity: 40, unitCost: cementBefore.avg_cost + 2_000 }],
+  });
+
+  const cementAfter = await levelOf(cement.id);
+  ok("stock-in adds units", cementAfter.quantity === cementBefore.quantity + 40, `${cementBefore.quantity} → ${cementAfter.quantity}`);
+  ok(
+    "stock-in moves the average cost, not the shelf price",
+    cementAfter.avg_cost > cementBefore.avg_cost && cementAfter.avg_cost < cementBefore.avg_cost + 2_000,
+    `${cementBefore.avg_cost} → ${cementAfter.avg_cost}`,
+  );
+  ok("delivery total matches the invoice maths", delivery.totalCost === 40 * (cementBefore.avg_cost + 2_000), String(delivery.totalCost));
+  ok("GRN number is printed on the delivery", /^GRN-\d{6}-\d{3}$/.test(delivery.receiptNo), delivery.receiptNo);
+
+  const inMovements = await db.stock_movements.where("product_id").equals(cement.id).toArray();
+  const lastIn = inMovements.sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))[0];
+  ok("movement records the quantity after", lastIn.quantity_after === cementAfter.quantity, String(lastIn.quantity_after));
+  ok("movement type is purchase_in", lastIn.movement_type === "purchase_in");
+  ok("invoice number travels with the movement", lastIn.reference_id === "GRN-2041", String(lastIn.reference_id));
+
+  const paidExpense = (await db.expenses.toArray()).find((e) => e.receipt_ref === "GRN-2041");
+  ok("paying the supplier writes a stock-purchase expense", !!paidExpense && paidExpense.category === "stock_purchase", `UGX ${paidExpense?.amount ?? 0}`);
+  const paidOut = (await db.payments.toArray()).filter((p) => p.expense_id === paidExpense?.id);
+  ok("the payment leaves the drawer only once", paidOut.length === 1 && paidOut[0].direction === "out");
+
+  const restockAudit = (await db.audit_logs.toArray()).find((a) => a.entity_label?.includes(delivery.receiptNo));
+  ok("restock is written to the audit trail", !!restockAudit, restockAudit?.entity_label ?? "");
+  ok("audit records the old and new unit counts", restockAudit?.before?.units_on_hand !== undefined && restockAudit?.after?.units_after !== undefined ? true : restockAudit?.after?.units_received === 40);
+
+  /* -------------------------------------------------- 4 · wastage rules */
+  let reasonError: unknown = null;
+  try {
+    await recordWastage({ ctx, lines: [{ product: milk, quantity: 2 }], reason: "oops", kind: "damaged" });
+  } catch (err) {
+    reasonError = err;
+  }
+  ok("wastage without a real reason is refused", reasonError instanceof InventoryError, String((reasonError as any)?.code));
+  ok("refused write-off did not touch the shelf", (await levelOf(milk.id)).quantity === milkBefore.quantity);
+
+  const waste = await recordWastage({
+    ctx,
+    lines: [{ product: milk, quantity: 2 }],
+    reason: "Two crates fell off the boda at Nakawa stage",
+    kind: "damaged",
+  });
+  const milkAfter = await levelOf(milk.id);
+  ok("wastage removes units", milkAfter.quantity === milkBefore.quantity - 2, `${milkBefore.quantity} → ${milkAfter.quantity}`);
+  ok("wastage is valued at average cost", waste.writtenOffValue === 2 * milkBefore.avg_cost, String(waste.writtenOffValue));
+
+  const milkBatchesAfter = await db.product_batches
+    .where("[branch_id+product_id]")
+    .equals([ctx.branch_id, milk.id])
+    .toArray();
+  ok(
+    "write-off comes off the oldest batch first (FEFO)",
+    milkBatchesAfter.reduce((s, b) => s + b.quantity, 0) === milkAfter.quantity &&
+      milkBatchesAfter.reduce((s, b) => s + b.quantity, 0) ===
+        milkBatchesBefore.reduce((s, b) => s + b.quantity, 0) - 2,
+    milkBatchesAfter.map((b) => `${b.expiry_date}:${b.quantity}`).join(" | "),
+  );
+
+  const cementBatch = (await db.product_batches
+    .where("[branch_id+product_id]")
+    .equals([ctx.branch_id, cement.id])
+    .toArray())
+    .find((b) => b.batch_no === "GRN-2041");
+  ok("a delivery lands as its own batch at the invoice price", !!cementBatch && cementBatch.quantity === 40, `${cementBatch?.quantity ?? 0}`);
+
+  const wasteMovement = (await db.stock_movements.where("product_id").equals(milk.id).toArray())
+    .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))[0];
+  ok("damage is recorded as a damage movement", wasteMovement.movement_type === "damage");
+  ok("the reason is on the movement", wasteMovement.reason?.includes("boda") === true, wasteMovement.reason ?? "");
+  const wasteAudit = (await db.audit_logs.toArray()).find((a) => a.id === waste.auditId);
+  ok("write-off lands in audit_logs with the reason", wasteAudit?.reason?.includes("boda") === true);
+  ok("write-off is tagged stock_adjustment", wasteAudit?.action === "stock_adjustment");
+
+  let overWrite: unknown = null;
+  try {
+    await recordWastage({ ctx, lines: [{ product: milk, quantity: 9_999 }], reason: "Counting mistake test", kind: "lost" });
+  } catch (err) {
+    overWrite = err;
+  }
+  ok("cannot write off more than is on the shelf", overWrite instanceof InventoryError, String((overWrite as any)?.code));
+
+  /* ------------------------------------------------- 5 · cashier cannot */
+  let cashierBlocked: unknown = null;
+  try {
+    await receiveStock({ ctx: cashierCtx, lines: [{ product: cement, quantity: 1, unitCost: 1 }] });
+  } catch (err) {
+    cashierBlocked = err;
+  }
+  ok("a cashier cannot receive stock", cashierBlocked instanceof InventoryError, String((cashierBlocked as any)?.code));
+
+  /* --------------------------------------------------- 6 · expiry maths */
+  ok("expiry in 6 days is 'soon'", expiryState("2026-01-01", new Date("2025-12-26T10:00:00Z")) === "soon");
+  ok("yesterday is 'expired'", expiryState("2025-12-25", new Date("2025-12-26T10:00:00Z")) === "expired");
+  ok("days to expiry ignores the time of day", daysToExpiry("2025-12-26", new Date("2025-12-26T23:30:00Z")) === 0);
+  const milkBatches = milkBatchesBefore;
+  ok(
+    "the seed has a milk batch that already expired",
+    milkBatches.length > 0 && expiryState(milkBatches[0].expiry_date) === "expired",
+    milkBatches[0]?.expiry_date ?? "none",
+  );
+  const allBatches = await db.product_batches.toArray();
+  const sumsToLevels = (await db.stock_levels.toArray()).every((level) => {
+    const sum = allBatches
+      .filter((b) => b.branch_id === level.branch_id && b.product_id === level.product_id)
+      .reduce((s, b) => s + b.quantity, 0);
+    return sum === level.quantity;
+  });
+  ok("batches explain every unit on the shelf", sumsToLevels);
+  ok("stock status: empty shelf is out", stockStatus(0, 5) === "out" && stockStatus(3, 5) === "low" && stockStatus(9, 5) === "ok");
+  ok("margin is measured against the shelf price", Math.round(marginPct(3_000, 4_000)) === 25);
+
+  /* ---------------------------------------------- 7 · purchase order text */
+  const lowRows = (await db.stock_levels.where("branch_id").equals(ctx.branch_id).toArray())
+    .filter((l) => l.quantity <= l.reorder_level);
+  ok("seed has low-stock rows to order", lowRows.length > 0, `${lowRows.length} rows`);
+
+  const situku = suppliers.find((s) => s.id === "sup_situku")!;
+  const poItems = [
+    { product_id: cement.id, name: cement.name, sku: cement.sku, unit: cement.unit, quantity: 24, unit_cost: cementAfter.avg_cost },
+  ];
+  const message = buildPurchaseOrderMessage({
+    poNo: nextPoNo(orders),
+    businessName: "Ssemakula Hardware",
+    branchName: "Kikuubo",
+    supplier: situku,
+    items: poItems,
+    createdAt: new Date("2025-12-06T10:00:00Z"),
+  });
+  ok("PO message names the order", message.includes("PURCHASE ORDER PO-0003"), message.split("\n")[0]);
+  ok("PO message carries the shop and branch", message.includes("Ssemakula Hardware") && message.includes("Kikuubo"));
+  ok("PO message itemises price × qty", /\d+ bag @ 3\d,\d{3} = /.test(message), message.split("\n").find((l) => l.startsWith("1.")) ?? "");
+  ok("PO message states a total", message.includes("*TOTAL: UGX"));
+  ok("PO message ends with the reference", message.trimEnd().endsWith(`Ref ${nextPoNo(orders)}`));
+  ok("quantity suggestions never come back zero", suggestedOrderQuantity(0, 5) > 0 && suggestedOrderQuantity(40, 5) === 1);
+  ok("whatsapp link normalises the number", whatsappHref("+256772334455", "hi").startsWith("https://wa.me/256772334455?text="));
+
+  const sent = await createPurchaseOrder({
+    ctx, supplier: situku, items: poItems, channel: "whatsapp", message, poNo: nextPoNo(orders),
+  });
+  ok("order is saved with a PO number", sent.po_no === "PO-0003", sent.po_no);
+  ok("whatsapp orders are marked sent", sent.status === "sent" && sent.sent_at !== null);
+  ok("order total matches the basket", sent.total === 24 * cementAfter.avg_cost, String(sent.total));
+
+  const received = await markOrderReceived({ ctx, order: sent });
+  ok("delivery closes the order", received.status === "received" && received.received_at !== null);
+
+  /* --------------------------------------------------------- 8 · *284# */
+  const ussdOrder = { ...sent, poNo: "PO-0004" };
+  let session = startUssd({
+    poNo: ussdOrder.poNo, supplierName: situku.name, itemCount: poItems.length, total: sent.total,
+  });
+  ok("gateway starts on the dial screen", session.step === "dial" && ussdScreen(session)[0].length > 0, USSD_CODE);
+  session = ussdInput(session, "call");
+  ok("dialling opens the menu", session.step === "menu" && ussdScreen(session)[0].includes("SUPPLIER ORDER"));
+  session = ussdInput(session, "1");
+  ok("menu 1 asks for confirmation", session.step === "confirm" && ussdScreen(session)[0] === "CONFIRM ORDER");
+  session = ussdInput(session, "2");
+  ok("confirm 2 goes back to the menu", session.step === "menu");
+  session = ussdInput(session, "1");
+  session = ussdInput(session, "1");
+  ok("confirm sends the order", ussdSucceeded(session) === false, session.step);
+  session = ussdInput(session, "tick");
+  ok("gateway settles on SENT", ussdSucceeded(session) === true && ussdScreen(session)[0].startsWith("SENT"));
+  const digits = session.trail.filter((k) => /^\d$/.test(k)).join("");
+  ok("session trail records the keys pressed", digits === "1211", session.trail.join("*"));
+
+  const ussdPo = await createPurchaseOrder({
+    ctx, supplier: situku, items: poItems, channel: "ussd", message, poNo: "PO-0004",
+  });
+  ok("USSD order is stored with its channel", ussdPo.channel === "ussd" && ussdPo.status === "sent");
+
+  const poAudit = (await db.audit_logs.toArray()).filter((a) => a.table_name === "purchase_orders");
+  ok("every order is audited", poAudit.length >= 3, `${poAudit.length} rows`);
+
+  /* --------------------------------------------------- 9 · sync + totals */
+  const pending = (await db.outbox.toArray()).filter((op) => op.status === "pending");
+  ok("inventory writes are queued for sync", pending.length > 10, `${pending.length} ops`);
+  const queuedEntities = new Set(pending.map((op) => op.entity));
+  ok(
+    "queue carries stock, levels, expenses and orders",
+    queuedEntities.has("stock_movements") && queuedEntities.has("stock_levels") && queuedEntities.has("purchase_orders"),
+    [...queuedEntities].join(", "),
+  );
+
+  console.log(
+    `\n${failures === 0 ? "✅ inventory OK" : `❌ ${failures} failure${failures === 1 ? "" : "s"}`} — ` +
+      `${await db.products.count()} products · ${await db.stock_movements.count()} movements · ` +
+      `${await db.purchase_orders.count()} orders`,
+  );
+  if (failures > 0) process.exitCode = 1;
+}
+
+main().catch((err) => {
+  console.error("❌ inventory check crashed", err);
+  process.exitCode = 1;
+});

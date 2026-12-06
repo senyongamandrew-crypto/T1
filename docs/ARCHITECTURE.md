@@ -30,7 +30,7 @@ state is a client component inside `features/`.
 
 ```
 features/pos/          Module 1 — till, voice entry, split tender, escrow, receipts
-features/inventory/    Module 2 — products, stock, movements, transfers
+features/inventory/    Module 2 — master list, stock-in, wastage, supplier orders
 features/ledgers/      Module 3 — customers, kukopa, expenses, cashbook
 features/momo-reconcile/ Module 4 — SMS parsing, matching
 features/credit-tax/   Module 5 — credit control, EFRIS, tax obligations
@@ -160,6 +160,7 @@ The target device is a 1–2 GB Android on 3G.
 | `scripts/check-seed.ts` | 750+ sales, unique ids, referential integrity, `total = subtotal − discount`, every customer's running balance equals the sum of their entries |
 | `scripts/check-credit.ts` | kukopa balances, overdue split, 30-day revenue vs COGS vs opex |
 | `scripts/check-branches.ts` | per-branch sales, low stock and stock value |
+| `scripts/check-inventory.ts` | weighted average cost, FEFO batches, mandatory write-off reason, PO message, `*284#` session |
 | `scripts/check-db.ts` | seeds a real (fake) IndexedDB, runs every query shape the UI uses, then drains the sync queue and asserts the conflict survives |
 | `scripts/make-icons.mjs` | renders the PWA icon set from one SVG |
 
