@@ -19,6 +19,7 @@ import type {
   Product,
   Sale,
   SaleItem,
+  Shift,
   StockLevel,
   StockMovement,
   TaxObligation,
@@ -46,6 +47,7 @@ export class HaxDatabase extends Dexie {
   audit_logs!: Table<AuditLog, string>;
   devices!: Table<Device, string>;
   tax_obligations!: Table<TaxObligation, string>;
+  shifts!: Table<Shift, string>;
   outbox!: Table<OutboxOp, string>;
   meta!: Table<MetaRow, string>;
 

@@ -12,11 +12,12 @@
 import type {
   AuditLog, Branch, Business, Category, CreditEntry, Customer, Device,
   EfrisRecord, EscrowTransaction, Expense, MomoMessage, OutboxOp, Payment,
-  Product, Sale, SaleItem, StockLevel, StockMovement, TaxObligation,
+  Product, Sale, SaleItem, Shift, StockLevel, StockMovement, TaxObligation,
   UserRoleRecord,
 } from "@/types/domain";
 import type { PaymentMethod, UserRole } from "@/lib/domain";
 import { BUSINESS, BRANCHES, BUSINESS_ID, CATEGORIES, CUSTOMERS, EXPENSES, PRODUCTS, STAFF, SUPPLIERS } from "./catalog";
+import { cashPaidFromDrawer } from "@/lib/shifts";
 
 /* -------------------------------------------------------------------------- */
 /* helpers                                                                     */
@@ -100,6 +101,7 @@ export type SeedBundle = {
   audit_logs: AuditLog[];
   devices: Device[];
   tax_obligations: TaxObligation[];
+  shifts: Shift[];
   outbox: OutboxOp[];
 };
 
@@ -548,11 +550,12 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     }
   }
 
-  // Last 6 days of movements for the main branch, walked backwards so the
-  // final quantity_after equals the curated on-hand number exactly.
+  // Seven days of movements for the main branch (one more than the six shifts
+  // below, so every closed shift has a complete movement history), walked
+  // backwards so the final quantity_after equals the curated on-hand number.
   const recentSales = sales
     .filter((s) => s.branch_id === "br_kikuubo" && s.status === "completed")
-    .filter((s) => now.getTime() - new Date(s.sale_at).getTime() < 6 * 86400000)
+    .filter((s) => now.getTime() - new Date(s.sale_at).getTime() < 7 * 86400000)
     .sort((a, b) => new Date(a.sale_at).getTime() - new Date(b.sale_at).getTime());
 
   const unitsByProduct = new Map<string, number>();
@@ -773,6 +776,115 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     },
   ];
 
+  /* --------------------------------------------------------------- shifts */
+  // Six closed cash-ups plus the shift that is open right now. Two of the
+  // closed shifts are short/over by more than the noise threshold, which is
+  // exactly what the theft-alert widget is for.
+  const shifts: Shift[] = [];
+  const kikuubo = "br_kikuubo";
+  const CASHIER = CASHIER_BY_BRANCH[kikuubo];
+
+  const shiftWindow = (from: Date, to: Date) => ({
+    payments: payments.filter(
+      (p) => p.branch_id === kikuubo && new Date(p.paid_at) >= from && new Date(p.paid_at) <= to,
+    ),
+    expenses: expenses.filter(
+      (e) =>
+        e.branch_id === kikuubo &&
+        e.payment_method === "cash" &&
+        new Date(e.spent_at) >= from &&
+        new Date(e.spent_at) <= to,
+    ),
+  });
+
+  const SHIFT_VARIANCE: Record<number, { amount: number; reason: string | null }> = {
+    1: { amount: -45_000, reason: "Cash count short after evening rush. 3 receipts unaccounted for." },
+    3: { amount: 12_000, reason: "Over by 12,000 — customer change not collected, corrected next shift." },
+    5: { amount: -3_000, reason: null },
+  };
+
+  for (const daysAgo of [6, 5, 4, 3, 2, 1]) {
+    const openedAt = at(now, daysAgo, 8, 30);
+    const closedAt = at(now, daysAgo, 19, 15);
+    const win = shiftWindow(openedAt, closedAt);
+    const cashIn = win.payments
+      .filter((p) => p.method === "cash" && p.direction === "in")
+      .reduce((sum, p) => sum + p.amount, 0);
+    const cashOut = cashPaidFromDrawer(expenses, kikuubo, openedAt.getTime(), closedAt.getTime());
+    const mtn = win.payments
+      .filter((p) => p.method === "mtn_momo" && p.direction === "in")
+      .reduce((sum, p) => sum + p.amount, 0);
+    const airtel = win.payments
+      .filter((p) => p.method === "airtel_money" && p.direction === "in")
+      .reduce((sum, p) => sum + p.amount, 0);
+    const openingFloat = 100_000;
+    const expectedCash = openingFloat + cashIn - cashOut;
+    const variance = SHIFT_VARIANCE[daysAgo]?.amount ?? 0;
+
+    shifts.push({
+      id: `shift_kikuubo_${daysAgo}`,
+      business_id: BUSINESS_ID,
+      branch_id: kikuubo,
+      opened_by: CASHIER.id,
+      opened_by_name: CASHIER.name,
+      opened_at: iso(openedAt),
+      closed_by: "usr_manager",
+      closed_by_name: "Namuli Patricia",
+      closed_at: iso(closedAt),
+      opening_float: openingFloat,
+      expected_cash: expectedCash,
+      expected_mtn: mtn,
+      expected_airtel: airtel,
+      counted_cash: expectedCash + variance,
+      counted_mtn: mtn,
+      counted_airtel: airtel,
+      cash_variance: variance,
+      momo_variance: 0,
+      variance_reason: SHIFT_VARIANCE[daysAgo]?.reason ?? null,
+      status: Math.abs(variance) >= 5_000 ? "flagged" : "closed",
+      closed_by_role: "manager",
+      note: null,
+      ...syncCols(iso(closedAt)),
+    });
+  }
+
+  // Today's shift is still open; the drawer has not been counted yet.
+  const todayOpen = at(now, 0, 8, 30);
+  const todayWin = shiftWindow(todayOpen, now);
+  const todayCashIn = todayWin.payments
+    .filter((p) => p.method === "cash" && p.direction === "in")
+    .reduce((sum, p) => sum + p.amount, 0);
+  const todayCashOut = cashPaidFromDrawer(expenses, kikuubo, todayOpen.getTime(), now.getTime());
+  shifts.push({
+    id: "shift_kikuubo_open",
+    business_id: BUSINESS_ID,
+    branch_id: kikuubo,
+    opened_by: CASHIER.id,
+    opened_by_name: CASHIER.name,
+    opened_at: iso(todayOpen),
+    closed_by: null,
+    closed_by_name: null,
+    closed_at: null,
+    opening_float: 100_000,
+    expected_cash: 100_000 + todayCashIn - todayCashOut,
+    expected_mtn: todayWin.payments
+      .filter((p) => p.method === "mtn_momo" && p.direction === "in")
+      .reduce((sum, p) => sum + p.amount, 0),
+    expected_airtel: todayWin.payments
+      .filter((p) => p.method === "airtel_money" && p.direction === "in")
+      .reduce((sum, p) => sum + p.amount, 0),
+    counted_cash: null,
+    counted_mtn: null,
+    counted_airtel: null,
+    cash_variance: 0,
+    momo_variance: 0,
+    variance_reason: null,
+    status: "open",
+    closed_by_role: null,
+    note: "Opened by Okello Brian at the counter",
+    ...syncCols(iso(todayOpen), { pending: true }),
+  });
+
   /* ------------------------------------------------------------- audit log */
   const audit: AuditLog[] = [];
   let auditIdx = 0;
@@ -841,6 +953,29 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     entity_label: "Owner signed in on Tecno Spark 8C", at: at(now, 0, 7.4),
     actor_id: "usr_owner", actor_name: "Ssemakula Andrew", actor_role: "owner",
   });
+  for (const shift of shifts.filter((s) => s.status === "flagged")) {
+    pushAudit({
+      action: "cash_variance",
+      table_name: "shifts",
+      record_id: shift.id,
+      entity_label: `Shift ${new Date(shift.closed_at!).toLocaleDateString("en-GB")} · Kikuubo · ${
+        shift.cash_variance < 0 ? "short" : "over"
+      } UGX ${Math.abs(shift.cash_variance).toLocaleString()}`,
+      at: new Date(shift.closed_at!),
+      actor_id: "usr_manager",
+      actor_name: "Namuli Patricia",
+      actor_role: "manager",
+      reason: shift.variance_reason ?? undefined,
+      before: { expected_cash: shift.expected_cash, counted_cash: shift.counted_cash },
+      after: { cash_variance: shift.cash_variance, status: "flagged" },
+    });
+  }
+  pushAudit({
+    action: "shift_close", table_name: "shifts", record_id: "shift_kikuubo_1",
+    entity_label: "Cash-up closed · Kikuubo · 19:15",
+    at: at(now, 1, 19, 15),
+  });
+
   pushAudit({
     action: "refund", table_name: "payments", record_id: "pay_refund_1",
     entity_label: "Refund UGX 35,000 · broken padlocks returned",
@@ -923,7 +1058,7 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     customers_credit_ledger: creditEntries, expenses,
     momo_parsed_messages: momoMessages, efris_tax_records: efris,
     escrow_transactions: escrow, audit_logs: audit, devices,
-    tax_obligations: taxObligations, outbox,
+    tax_obligations: taxObligations, shifts, outbox,
     // suppliers are stored inside business settings for step 1 (module 2 owns them)
   };
 }

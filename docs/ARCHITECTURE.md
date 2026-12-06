@@ -36,7 +36,7 @@ features/momo-reconcile/ Module 4 — SMS parsing, matching
 features/credit-tax/   Module 5 — credit control, EFRIS, tax obligations
 features/escrow/       Module 6 — protected orders
 features/growth/       owner insights (reads across modules)
-features/home/         dashboard (composes read-only summaries)
+features/dashboard/    Home tab — cashflow, quick actions, cash-up, alerts
 features/settings/     business, branches, staff, devices
 ```
 
@@ -46,7 +46,9 @@ Rules:
    `features/ledgers/ledgers-preview.tsx` composes the MoMo, tax and escrow
    panels because the Ledgers tab is their host — that is a page-level
    composition, not a cross-feature dependency.
-2. **Shared logic goes to `lib/`**, shared chrome to `components/`.
+2. **Shared logic goes to `lib/`**, shared chrome to `components/`. Write
+   paths live in `lib/db/mutations.ts` — one transaction each, always row +
+   audit row + outbox row together.
 3. **A screen owns its queries.** Hooks in `lib/hooks/*` are per-screen read
    models, not a global store. There is no Redux, and there should not be:
    IndexedDB *is* the store, and Dexie already notifies subscribers.
@@ -177,5 +179,6 @@ failures, and they reproduce faster in Node than in a browser.
 | `client_uuid` for idempotency | the classic offline bug is a double-charged retry |
 | `document_sequences` with no client policy | receipt numbers are a fraud surface |
 | Soft deletes everywhere | voided/archived rows must still reconcile against cash |
+| Cash-up variance recomputed from payments, never trusted from the client | a rooted phone cannot report a clean drawer |
 | Simulated sync transport | proves the queue without pretending a backend exists |
 | Luganda typed, not optional | a half-translated app is worse than an English one |

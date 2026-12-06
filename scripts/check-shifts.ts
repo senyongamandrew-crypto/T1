@@ -1,0 +1,97 @@
+/**
+ * Shift / cash-up invariants.
+ *
+ * The cash-up is the app's main theft control, so the numbers behind it are
+ * checked rather than eyeballed: the seeded expected cash must equal what the
+ * payments say it should be, every flagged shift must have an audit row, and
+ * stock deductions must reconcile to sale lines.
+ */
+import { buildSeed } from "@/lib/db/seed/build";
+import { computeShift, verdictOf, VARIANCE_THRESHOLD } from "@/lib/shifts";
+
+const now = new Date();
+const bundle = buildSeed(now);
+
+let failures = 0;
+const ok = (label: string, cond: boolean, detail = "") => {
+  console.log(`${cond ? "✅" : "❌"} ${label}${detail ? ` — ${detail}` : ""}`);
+  if (!cond) failures += 1;
+};
+
+const shifts = bundle.shifts;
+const open = shifts.filter((s) => s.status === "open");
+
+ok("exactly one shift is open", open.length === 1, `${open.length} open`);
+ok("closed shifts have a closed_at", shifts.filter((s) => s.status !== "open").every((s) => s.closed_at));
+ok("open shift has no counted cash", open.every((s) => s.counted_cash === null));
+
+const payload = {
+  payments: bundle.payments,
+  sales: bundle.sales,
+  saleItems: bundle.sale_items,
+  movements: bundle.stock_movements,
+  expenses: bundle.expenses,
+  now,
+};
+
+for (const shift of shifts) {
+  const math = computeShift({ shift, ...payload });
+  const storedExpected = shift.status === "open" ? null : shift.expected_cash;
+  const delta = storedExpected === null ? 0 : Math.abs(storedExpected - math.expectedCash);
+
+  ok(
+    `${shift.id}: expected cash reconciles to payments`,
+    delta <= 1,
+    `stored ${storedExpected ?? "n/a"} vs computed ${math.expectedCash}`,
+  );
+  ok(
+    `${shift.id}: stock deductions match sale lines`,
+    math.stockGap === 0,
+    `sell ${math.unitsSold} / deduct ${math.unitsDeducted}`,
+  );
+
+  if (shift.status !== "open") {
+    const verdict = verdictOf(shift.counted_cash, math.expectedCash);
+    const flagged = Math.abs(verdict.amount) >= VARIANCE_THRESHOLD;
+    ok(
+      `${shift.id}: variance sign matches counted cash`,
+      Math.sign(verdict.amount) === Math.sign(shift.cash_variance) &&
+        Math.abs(verdict.amount - shift.cash_variance) <= 1,
+      `${verdict.amount} vs stored ${shift.cash_variance}`,
+    );
+    ok(
+      `${shift.id}: status ${shift.status} is consistent with a ${flagged ? "real" : "small"} variance`,
+      flagged ? shift.status === "flagged" : shift.status !== "flagged",
+    );
+  }
+}
+
+const flagged = shifts.filter((s) => s.status === "flagged");
+const varianceAudits = bundle.audit_logs.filter((a) => a.action === "cash_variance");
+ok(
+  "every flagged shift has an audit row",
+  flagged.every((s) => varianceAudits.some((a) => a.record_id === s.id)),
+  `${flagged.length} flagged / ${varianceAudits.length} audits`,
+);
+ok(
+  "audit rows are append-only shaped (no before-delete semantics)",
+  varianceAudits.every((a) => a.after !== null && a.reason !== null),
+);
+
+const openMath = open[0]
+  ? computeShift({ shift: open[0], ...payload })
+  : null;
+if (openMath) {
+  console.log("\nOpen shift (Kikuubo):");
+  console.log(`  expected cash   UGX ${openMath.expectedCash.toLocaleString()}`);
+  console.log(`  MTN / Airtel    UGX ${openMath.expectedMtn.toLocaleString()} / ${openMath.expectedAirtel.toLocaleString()}`);
+  console.log(`  sales           ${openMath.salesCount} · UGX ${openMath.salesTotal.toLocaleString()}`);
+  console.log(`  kukopa issued   UGX ${openMath.creditIssued.toLocaleString()}`);
+  console.log(`  unaccounted gap UGX ${openMath.gap.toLocaleString()}`);
+  console.log(`  units sold      ${openMath.unitsSold}`);
+  ok("open shift has trading in it", openMath.salesCount > 0);
+  ok("nothing is unaccounted for today", openMath.gap === 0, `gap ${openMath.gap}`);
+}
+
+console.log(failures === 0 ? "\n✅ shift cash-up invariants pass" : `\n❌ ${failures} failure(s)`);
+process.exit(failures === 0 ? 0 : 1);

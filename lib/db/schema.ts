@@ -11,7 +11,7 @@
 import type Dexie from "dexie";
 
 export const DB_NAME = "hax_v1";
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 3;
 
 /** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
 export const STORES = {
@@ -28,7 +28,7 @@ export const STORES = {
     "id, business_id, branch_id, receipt_no, sale_at, status, customer_id, sync_status, client_uuid, [branch_id+sale_at], [business_id+status]",
   sale_items: "id, sale_id, business_id, product_id, [sale_id+product_id]",
   payments:
-    "id, business_id, branch_id, sale_id, method, paid_at, direction, sync_status, reconciled",
+    "id, business_id, branch_id, sale_id, customer_id, expense_id, method, paid_at, direction, sync_status, reconciled",
   customers: "id, business_id, phone, name, [business_id+phone]",
   customers_credit_ledger:
     "id, business_id, branch_id, customer_id, entry_type, occurred_at, sync_status, [customer_id+occurred_at]",
@@ -41,6 +41,8 @@ export const STORES = {
   audit_logs: "id, business_id, branch_id, action, table_name, created_at, [business_id+created_at]",
   devices: "id, business_id, last_seen_at",
   tax_obligations: "id, business_id, kind, due_date, status",
+  shifts:
+    "id, business_id, branch_id, status, opened_at, opened_by, [branch_id+opened_at]",
   /** Client-only: the write-ahead queue that drains to Postgres. */
   outbox: "id, business_id, entity, entity_id, status, created_at, [status+created_at]",
   /** Client-only: seed version, session prefs, last pull cursor. */
@@ -71,6 +73,7 @@ export const SYNCABLE_TABLES: TableName[] = [
   "momo_parsed_messages",
   "efris_tax_records",
   "escrow_transactions",
+  "shifts",
   "audit_logs",
 ];
 

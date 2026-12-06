@@ -375,6 +375,46 @@ export type Device = {
   last_sync_at: string | null;
 };
 
+/* -------------------------------------------------------------------------- */
+/* Shift (cash-up) — the anti-theft control                                    */
+/* -------------------------------------------------------------------------- */
+
+export type ShiftStatus = "open" | "closed" | "flagged";
+
+/**
+ * One trading shift at one branch. The cash-up compares what the recorded
+ * sales say should be in the drawer with what the attendant actually counted.
+ * A variance is never silently accepted: it is stored here AND written to
+ * `audit_logs` (append-only) with the person who closed the shift.
+ */
+export type Shift = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  opened_by: string;
+  opened_by_name: string;
+  opened_at: string;
+  closed_by: string | null;
+  closed_by_name: string | null;
+  closed_at: string | null;
+  /** Cash the attendant started with (float / change). */
+  opening_float: number;
+  /** Snapshot of what the app expected at the moment of closing. */
+  expected_cash: number;
+  expected_mtn: number;
+  expected_airtel: number;
+  counted_cash: number | null;
+  counted_mtn: number | null;
+  counted_airtel: number | null;
+  /** counted − expected. Negative = short (theft or error). */
+  cash_variance: number;
+  momo_variance: number;
+  variance_reason: string | null;
+  status: ShiftStatus;
+  closed_by_role: UserRole | null;
+  note: string | null;
+};
+
 export type TaxObligation = {
   id: string;
   business_id: string;

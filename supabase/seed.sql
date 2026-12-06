@@ -282,4 +282,57 @@ insert into devices (id, business_id, branch_id, name, platform, app_version, la
   ('dev_samsung_nkw','aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000002', 'Samsung A14 (Patricia)',   'android', '1.0.0', now() - interval '38 minutes'),
   ('dev_web_desktop','aaaaaaaa-0000-4000-8000-000000000001', null,                                   'Office laptop (Chrome)',   'web',     '1.0.0', now() - interval '5 hours');
 
+-- Shift cash-ups. Yesterday's drawer came up UGX 45,000 short: it is closed,
+-- flagged, and stamped into audit_logs. The other cash-up balanced, and the
+-- shift that is open right now has not been counted yet.
+insert into shifts (
+  id, business_id, branch_id, opened_by, opened_by_name, opened_at,
+  closed_by, closed_by_name, closed_by_role, closed_at,
+  opening_float, expected_cash, expected_mtn, expected_airtel,
+  counted_cash, counted_mtn, counted_airtel, cash_variance, momo_variance,
+  variance_reason, status, note
+) values
+  ('55555555-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001',
+   'cccccccc-0000-4000-8000-000000000003', 'Okello Brian', now() - interval '2 days' - interval '19 hours',
+   'cccccccc-0000-4000-8000-000000000002', 'Namuli Patricia', 'manager', now() - interval '2 days' - interval '8 hours',
+   100000, 664500, 118000, 45000,
+   664500, 118000, 45000, 0, 0,
+   null, 'closed', 'Balanced at close'),
+
+  ('55555555-0000-4000-8000-000000000002', 'aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001',
+   'cccccccc-0000-4000-8000-000000000003', 'Okello Brian', now() - interval '1 day' - interval '19 hours',
+   'cccccccc-0000-4000-8000-000000000002', 'Namuli Patricia', 'manager', now() - interval '1 day' - interval '8 hours',
+   100000, 710500, 96000, 32000,
+   665500, 96000, 32000, -45000, 0,
+   'Cash count short after the evening rush. 3 receipts unaccounted for.', 'flagged', null),
+
+  ('55555555-0000-4000-8000-000000000003', 'aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001',
+   'cccccccc-0000-4000-8000-000000000003', 'Okello Brian', now() - interval '6 hours',
+   null, null, null, null,
+   100000, 0, 0, 0,
+   null, null, null, 0, 0,
+   null, 'open', 'Counter opened at 08:30');
+
+-- The short cash-up above, frozen in the audit trail.
+insert into audit_logs (
+  business_id, branch_id, actor_id, actor_name, actor_role, action,
+  table_name, record_id, entity_label, before, after, reason, created_at
+) values
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001',
+   'cccccccc-0000-4000-8000-000000000002', 'Namuli Patricia', 'manager', 'cash_variance',
+   'shifts', '55555555-0000-4000-8000-000000000002',
+   'Cash-up 19:00 · short UGX 45,000',
+   '{"expected_cash": 710500}'::jsonb,
+   '{"counted_cash": 665500, "variance": -45000, "status": "flagged"}'::jsonb,
+   'Cash count short after the evening rush. 3 receipts unaccounted for.',
+   now() - interval '1 day' - interval '8 hours'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001',
+   'cccccccc-0000-4000-8000-000000000002', 'Namuli Patricia', 'manager', 'shift_close',
+   'shifts', '55555555-0000-4000-8000-000000000001',
+   'Cash-up 19:00 · balanced',
+   '{"expected_cash": 664500}'::jsonb,
+   '{"counted_cash": 664500, "variance": 0, "status": "closed"}'::jsonb,
+   null,
+   now() - interval '2 days' - interval '8 hours');
+
 commit;

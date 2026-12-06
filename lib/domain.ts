@@ -91,6 +91,8 @@ export const ESCROW_STATUSES = [
 ] as const;
 export type EscrowStatus = (typeof ESCROW_STATUSES)[number];
 
+export const SHIFT_STATUSES = ["open", "closed", "flagged"] as const;
+
 export const AUDIT_ACTIONS = [
   "insert",
   "update",
@@ -103,6 +105,8 @@ export const AUDIT_ACTIONS = [
   "permission_denied",
   "price_change",
   "stock_adjustment",
+  "shift_close",
+  "cash_variance",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

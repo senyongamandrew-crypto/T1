@@ -125,7 +125,7 @@ hard-coded in the components.
 │   ├── credit-tax/                   # Module 5 — credit control, EFRIS, URA
 │   ├── escrow/                       # Module 6 — protected social commerce
 │   ├── growth/                       # owner insights
-│   ├── home/                         # dashboard
+│   ├── dashboard/                    # Home tab — cashflow, cash-up, alerts
 │   └── settings/                     # business, branches, staff, devices
 │
 ├── lib/
@@ -133,6 +133,7 @@ hard-coded in the components.
 │   │   ├── schema.ts                 # Dexie stores + indexes (mirrors Postgres)
 │   │   ├── index.ts                  # typed database singleton
 │   │   ├── sync.ts                   # outbox queue + pluggable transport
+│   │   ├── mutations.ts              # every write: row + audit + outbox, one txn
 │   │   └── seed/
 │   │       ├── catalog.ts            # the shop: staff, SKUs, prices, customers
 │   │       ├── build.ts              # 30 days of trading, deterministic
@@ -142,6 +143,7 @@ hard-coded in the components.
 │   ├── domain.ts                     # enums + permission matrix (shared w/ SQL)
 │   ├── rbac.ts                       # client UX guard (server is the authority)
 │   ├── analytics.ts                  # summaries, series, kukopa state
+│   ├── shifts.ts                     # cash-up maths + variance verdicts
 │   ├── format.ts                     # UGX, phones, MoMo rails, dates
 │   └── utils.ts
 │

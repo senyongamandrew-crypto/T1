@@ -121,6 +121,7 @@ Kukopa is a ledger, never a "balance field". The balance is
 | Table | Notes |
 | --- | --- |
 | `audit_logs` | append-only (trigger raises on UPDATE/DELETE); `before`/`after` JSONB, actor + role + device + IP |
+| `shifts` | one attendant, one drawer, one period; `expected_*` recomputed from payments by `fn_shift_expected`, variance + reason required before close |
 | `devices` | which phones sync, when they last did |
 | `sync_operations` | server-side inbox: unique `(business_id, client_op_id)` makes replay idempotent |
 | `document_sequences` | per-branch receipt counter; **no RLS policies at all**, only `fn_next_receipt_no()` (SECURITY DEFINER) can advance it, so receipt numbers cannot be forged |
@@ -163,6 +164,7 @@ Enforced by RLS in `0002_rls.sql`. `⛔` = no policy exists for that verb.
 | `efris_tax_records` | member | member | manager+ | ⛔ |
 | `tax_obligations` | member | manager+ | manager+ | ⛔ |
 | `escrow_transactions` | member | member | manager+ | ⛔ |
+| `shifts` | member (branch) | member (open only) | manager+ **or** the opener while open | ⛔ |
 | `audit_logs` | manager+ | member | ⛔ immutable | ⛔ immutable |
 | `devices` / `sync_operations` | member | member | member | ⛔ / member |
 | `document_sequences` | ⛔ | ⛔ | ⛔ | ⛔ |
@@ -181,6 +183,8 @@ Helpers: `current_user_role(business)`, `is_member()`, `is_owner()`,
 | `fn_immutable` | Any UPDATE/DELETE on audit, sales, sale_items, payments, movements, credit ledger |
 | `fn_audit` | Auto-writes an audit row for products, stock, expenses, escrow, staff |
 | `fn_stock_before_insert` / `fn_apply_stock_movement` | Stamps the running balance, then upserts `stock_levels` |
+| `fn_shift_before_close` | Recomputes expected cash/MoMo from payments, forces a written reason for a material variance, flags the shift |
+| `fn_shift_audit` | Writes every cash-up to `audit_logs` (`shift_close` / `cash_variance`) |
 
 ### Owner-only profit
 
