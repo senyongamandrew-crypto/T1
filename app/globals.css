@@ -286,8 +286,44 @@
   }
 }
 
+/*
+ * Thermal receipt printing (58mm / 80mm roll).
+ * Everything except the slip is hidden, so a shop with a KSh-15,000 Bluetooth
+ * printer gets a clean document from the browser's print dialog.
+ */
 @media print {
   .no-print {
     display: none !important;
+  }
+
+  @page {
+    size: 80mm auto;
+    margin: 0;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .receipt-print,
+  .receipt-print * {
+    visibility: visible !important;
+  }
+
+  .receipt-print {
+    position: fixed !important;
+    inset: 0 auto auto 0 !important;
+    width: 76mm !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 3mm !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #fff !important;
+    color: #000 !important;
+    font-size: 9.5pt !important;
+    line-height: 1.35 !important;
+    box-shadow: none !important;
   }
 }

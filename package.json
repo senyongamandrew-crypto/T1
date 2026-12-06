@@ -16,7 +16,9 @@
     "icons": "node scripts/make-icons.mjs",
     "db:init": "psql \"$DATABASE_URL\" -f supabase/migrations/0001_init.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0002_rls.sql",
     "db:seed": "psql \"$DATABASE_URL\" -f supabase/seed.sql",
-    "check:shifts": "tsx scripts/check-shifts.ts"
+    "check:shifts": "tsx scripts/check-shifts.ts",
+    "check:pos": "tsx scripts/check-pos.ts",
+    "check:voice": "tsx scripts/check-voice.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",

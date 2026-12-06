@@ -331,13 +331,20 @@ export type EscrowTransaction = SyncColumns & {
   sale_id: string | null;
   buyer_name: string;
   buyer_phone: string;
+  /** Shareable order reference, e.g. HX-4K7Q2. */
+  order_ref: string;
   amount: number;
   fee: number;
   status: EscrowStatus;
   courier: string | null;
   delivery_note: string | null;
-  /** Hashed on the server; the demo stores a 4-digit hint only. */
+  /** Masked tail of the 6-digit delivery PIN, shown while the order is held. */
   release_code_hint: string | null;
+  /** sha256(order_ref + ":" + pin). The PIN itself is never stored. */
+  release_code_hash: string | null;
+  pin_attempts: number;
+  /** Who typed the PIN to release the money. */
+  confirmed_by: "buyer" | "rider" | "shop" | null;
   held_at: string;
   released_at: string | null;
   refunded_at: string | null;

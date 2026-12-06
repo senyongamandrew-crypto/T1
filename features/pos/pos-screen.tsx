@@ -1,0 +1,344 @@
+"use client";
+
+import * as React from "react";
+import { ScanLine, ShoppingBag, ShoppingCart, WifiOff } from "lucide-react";
+import { toast } from "sonner";
+import { useSession } from "@/components/providers/session-provider";
+import { useI18n } from "@/lib/i18n/provider";
+import { ugx } from "@/lib/format";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import type { CompletedSale } from "@/lib/db/pos";
+import type { EscrowTransaction } from "@/types/domain";
+import { usePosData } from "./use-pos-data";
+import { ProductBrowser } from "./product-grid";
+import { CartPanel, cartTotals, type CartLine } from "./cart-panel";
+import { VoiceEntryDialog } from "./voice-entry";
+import { CheckoutDialog } from "./checkout-dialog";
+import { ReceiptDialog } from "./receipt-dialog";
+import { EscrowQueue, EscrowShareDialog } from "./escrow";
+import type { PosProduct } from "./use-pos-data";
+
+export function PosScreen() {
+  const { t } = useI18n();
+  const { branch, can } = useSession();
+  const data = usePosData(branch?.id);
+
+  const [lines, setLines] = React.useState<CartLine[]>([]);
+  const [query, setQuery] = React.useState("");
+  const [category, setCategory] = React.useState<string | null>(null);
+  const [voiceOpen, setVoiceOpen] = React.useState(false);
+  const [scanOpen, setScanOpen] = React.useState(false);
+  const [scanValue, setScanValue] = React.useState("");
+  const [checkoutOpen, setCheckoutOpen] = React.useState(false);
+  const [cartOpen, setCartOpen] = React.useState(false);
+  const [receipt, setReceipt] = React.useState<CompletedSale | null>(null);
+  const [receiptOpen, setReceiptOpen] = React.useState(false);
+  const [escrowShare, setEscrowShare] = React.useState<{
+    pin: string;
+    orderRef: string;
+    escrow: EscrowTransaction;
+  } | null>(null);
+
+  const totals = cartTotals(lines);
+
+  const addProduct = React.useCallback(
+    (product: PosProduct, quantity = 1, unitPrice?: number) => {
+      setLines((prev) => {
+        const existing = prev.find((l) => l.product.id === product.id);
+        const nextQty = (existing?.quantity ?? 0) + quantity;
+        if (product.track_stock && nextQty > product.stock) {
+          toast.warning(`${product.name}: only ${product.stock} in stock`);
+          return prev;
+        }
+        if (existing) {
+          return prev.map((l) =>
+            l.product.id === product.id ? { ...l, quantity: nextQty } : l,
+          );
+        }
+        return [
+          ...prev,
+          { product, quantity, unitPrice: unitPrice ?? product.sell_price },
+        ];
+      });
+    },
+    [],
+  );
+
+  const inc = (id: string) => {
+    const line = lines.find((l) => l.product.id === id);
+    if (line) addProduct(line.product, 1);
+  };
+  const dec = (id: string) =>
+    setLines((prev) =>
+      prev
+        .map((l) => (l.product.id === id ? { ...l, quantity: l.quantity - 1 } : l))
+        .filter((l) => l.quantity > 0),
+    );
+  const remove = (id: string) => setLines((prev) => prev.filter((l) => l.product.id !== id));
+
+  /* Scanning / typing a barcode ------------------------------------------ */
+  const findByCode = (code: string): PosProduct | undefined => {
+    const clean = code.trim().toLowerCase();
+    if (!clean) return undefined;
+    return data?.products.find(
+      (p) =>
+        p.barcode?.toLowerCase() === clean ||
+        p.sku.toLowerCase() === clean ||
+        p.id.toLowerCase() === clean,
+    );
+  };
+
+  const handleSearchEnter = () => {
+    const found = findByCode(query);
+    if (found) {
+      addProduct(found);
+      setQuery("");
+    }
+  };
+
+  const handleScanSubmit = () => {
+    const found = findByCode(scanValue);
+    if (found) {
+      addProduct(found);
+      toast.success(`+ ${found.name}`, { description: found.barcode ?? found.sku });
+      setScanValue("");
+    } else {
+      toast.error(`No product for “${scanValue}”`);
+    }
+  };
+
+  /* Post-sale ------------------------------------------------------------- */
+  function handleComplete(result: CompletedSale, meta?: { pin: string; orderRef: string }) {
+    setLines([]);
+    setReceipt(result);
+    if (meta && result.escrow) {
+      setEscrowShare({ pin: meta.pin, orderRef: meta.orderRef, escrow: result.escrow });
+      setReceiptOpen(false);
+    } else {
+      setReceiptOpen(true);
+    }
+  }
+
+  if (!data) return <PosSkeleton />;
+
+  return (
+    <div className="space-y-3 pb-24 lg:pb-0">
+      {/* header ------------------------------------------------------------ */}
+      <div className="flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="truncate font-display text-[22px] font-bold leading-tight tracking-tight">
+            {t("pos.title")}
+          </h1>
+          <p className="mt-0.5 text-[11px] font-medium text-muted-foreground">
+            {t("dash.txCount", { count: data.today.count })} · {ugx(data.today.total)}
+          </p>
+        </div>
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border bg-card px-2 py-1.5 text-[10px] font-bold text-success">
+          <WifiOff className="size-3" />
+          {t("pos.offlineReady")}
+        </span>
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0">
+          <ProductBrowser
+            products={data.products}
+            categories={data.categories}
+            query={query}
+            onQuery={setQuery}
+            category={category}
+            onCategory={setCategory}
+            onPick={(p) => addProduct(p)}
+            onVoice={() => setVoiceOpen(true)}
+            onScan={() => {
+              setScanValue("");
+              setScanOpen(true);
+            }}
+          />
+        </div>
+
+        {/* desktop cart ---------------------------------------------------- */}
+        <aside className="hidden lg:block">
+          <div className="hax-card sticky top-20 flex max-h-[calc(100dvh-6rem)] flex-col p-3">
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="font-display text-[13px] font-bold">{t("sell.cart")}</h2>
+              <span className="text-[10px] font-semibold text-muted-foreground">
+                {t("pos.cartLines", { count: totals.count })}
+              </span>
+            </div>
+            <CartPanel
+              lines={lines}
+              onInc={inc}
+              onDec={dec}
+              onRemove={remove}
+              onCharge={() => setCheckoutOpen(true)}
+              onClear={() => setLines([])}
+              className="min-h-0 flex-1"
+            />
+          </div>
+        </aside>
+      </div>
+
+      {/* escrow queue ------------------------------------------------------ */}
+      <EscrowQueue escrows={data.heldEscrows} />
+
+      {/* mobile cart bar --------------------------------------------------- */}
+      {lines.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setCartOpen(true)}
+          className="fixed inset-x-3 bottom-[76px] z-30 flex items-center gap-2.5 rounded-xl border border-brand bg-brand px-3 py-2.5 text-brand-foreground shadow-raised lg:hidden"
+        >
+          <span className="relative flex size-8 items-center justify-center rounded-lg bg-black/15">
+            <ShoppingCart className="size-4" />
+            <span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-ink text-[9px] font-bold text-background">
+              {totals.count}
+            </span>
+          </span>
+          <span className="min-w-0 flex-1 text-left">
+            <span className="block text-[12px] font-bold leading-tight">
+              {t("pos.viewCart")}
+            </span>
+            <span className="block text-[10px] opacity-80">
+              {t("pos.charge", { amount: ugx(totals.total) })}
+            </span>
+          </span>
+          <span className="shrink-0 font-display text-[15px] font-bold tabular">
+            {ugx(totals.total)}
+          </span>
+        </button>
+      )}
+
+      {/* mobile cart sheet -------------------------------------------------- */}
+      <Dialog open={cartOpen} onOpenChange={setCartOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <ShoppingBag className="size-4" />
+              {t("sell.cart")}
+            </DialogTitle>
+            <DialogDescription>{t("pos.cartLines", { count: totals.count })}</DialogDescription>
+          </DialogHeader>
+          <CartPanel
+            lines={lines}
+            onInc={inc}
+            onDec={dec}
+            onRemove={remove}
+            onCharge={() => {
+              setCartOpen(false);
+              setCheckoutOpen(true);
+            }}
+            onClear={() => {
+              setLines([]);
+              setCartOpen(false);
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+
+      {/* scan dialog -------------------------------------------------------- */}
+      <Dialog open={scanOpen} onOpenChange={setScanOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <ScanLine className="size-4" />
+              {t("sell.scan")}
+            </DialogTitle>
+            <DialogDescription>{t("pos.scanPrompt")}</DialogDescription>
+          </DialogHeader>
+          <Input
+            value={scanValue}
+            onChange={(e) => setScanValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleScanSubmit();
+              }
+            }}
+            autoFocus
+            inputMode="numeric"
+            placeholder="6001234500011"
+            className="h-12 text-center font-mono text-[15px] tabular"
+          />
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setScanOpen(false)} className="flex-1">
+              {t("common.close")}
+            </Button>
+            <Button onClick={handleScanSubmit} disabled={!scanValue} className="flex-1">
+              {t("common.add")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* dialogs ------------------------------------------------------------ */}
+      <VoiceEntryDialog
+        open={voiceOpen}
+        onOpenChange={setVoiceOpen}
+        products={data.products}
+        onAdd={(parsed) => {
+          for (const line of parsed) addProduct(line.product, line.quantity, line.unitPrice);
+        }}
+      />
+
+      <CheckoutDialog
+        open={checkoutOpen}
+        onOpenChange={setCheckoutOpen}
+        lines={lines}
+        onComplete={handleComplete}
+      />
+
+      <ReceiptDialog
+        result={receipt}
+        open={receiptOpen}
+        onClose={() => setReceiptOpen(false)}
+        onNewSale={() => {
+          setReceiptOpen(false);
+          setReceipt(null);
+        }}
+      />
+
+      <EscrowShareDialog
+        data={escrowShare}
+        onClose={() => setEscrowShare(null)}
+        onDone={() => {
+          setEscrowShare(null);
+          setReceiptOpen(true);
+        }}
+      />
+
+      {!can("sale.create") && (
+        <p className="text-center text-[11px] text-destructive">{t("common.notAllowed")}</p>
+      )}
+    </div>
+  );
+}
+
+function PosSkeleton() {
+  return (
+    <div className="space-y-3">
+      <Skeleton className="h-5 w-28" />
+      <Skeleton className="h-11 rounded-xl" />
+      <div className="flex gap-1.5">
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-7 w-20 rounded-full" />
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+        {Array.from({ length: 12 }).map((_, i) => (
+          <Skeleton key={i} className="h-[92px] rounded-xl" />
+        ))}
+      </div>
+    </div>
+  );
+}
+

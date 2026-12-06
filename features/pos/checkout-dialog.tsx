@@ -1,0 +1,425 @@
+"use client";
+
+import * as React from "react";
+import { Banknote, HandCoins, Loader2, Lock, Smartphone, Ticket } from "lucide-react";
+import { toast } from "sonner";
+import { useSession } from "@/components/providers/session-provider";
+import { useI18n } from "@/lib/i18n/provider";
+import { completeSale, isValidUgandanPhone, PosError, type CompletedSale, type TenderInput } from "@/lib/db/pos";
+import { generateOrderRef, generatePin } from "@/lib/pos/pin";
+import { PAYMENT_META } from "@/lib/domain";
+import { ugx } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Input, Label } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import type { PaymentMethod } from "@/lib/domain";
+import type { CartLine } from "./cart-panel";
+import { cartTotals } from "./cart-panel";
+
+const TENDERS: { method: PaymentMethod; icon: React.ElementType }[] = [
+  { method: "cash", icon: Banknote },
+  { method: "mtn_momo", icon: Smartphone },
+  { method: "airtel_money", icon: Smartphone },
+  { method: "credit", icon: HandCoins },
+];
+
+const QUICK = [5_000, 10_000, 20_000, 50_000];
+
+const parseAmount = (v: string) => Number(v.replace(/[^\d]/g, "")) || 0;
+
+export function CheckoutDialog({
+  open,
+  onOpenChange,
+  lines,
+  onComplete,
+}: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  lines: CartLine[];
+  onComplete: (result: CompletedSale, escrowMeta?: { pin: string; orderRef: string }) => void;
+}) {
+  const { t } = useI18n();
+  const { business, branch, staff, role } = useSession();
+  const totals = cartTotals(lines);
+
+  const [cash, setCash] = React.useState("");
+  const [mtn, setMtn] = React.useState("");
+  const [airtel, setAirtel] = React.useState("");
+  const [credit, setCredit] = React.useState("");
+  const [customerName, setCustomerName] = React.useState("");
+  const [customerPhone, setCustomerPhone] = React.useState("");
+  const [escrowMode, setEscrowMode] = React.useState(false);
+  const [buyerName, setBuyerName] = React.useState("");
+  const [buyerPhone, setBuyerPhone] = React.useState("");
+  const [courier, setCourier] = React.useState("");
+  const [note, setNote] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+
+  // Start from "all cash" — the single most common sale in a Kikuubo shop.
+  React.useEffect(() => {
+    if (!open) return;
+    setCash(String(totals.total));
+    setMtn("");
+    setAirtel("");
+    setCredit("");
+    setCustomerName("");
+    setCustomerPhone("");
+    setEscrowMode(false);
+    setBuyerName("");
+    setBuyerPhone("");
+    setCourier("");
+    setNote("");
+  }, [open, totals.total]);
+
+  const cashV = parseAmount(cash);
+  const mtnV = parseAmount(mtn);
+  const airtelV = parseAmount(airtel);
+  const creditV = parseAmount(credit);
+  const paid = cashV + mtnV + airtelV + creditV;
+  const remaining = totals.total - paid;
+  const change = Math.max(0, cashV + mtnV + airtelV - (totals.total - creditV));
+  const creditValid =
+    creditV === 0 ||
+    (customerName.trim().length >= 2 && isValidUgandanPhone(customerPhone));
+  const escrowValid =
+    buyerName.trim().length >= 2 && isValidUgandanPhone(buyerPhone);
+  const canSubmit = escrowMode
+    ? escrowValid
+    : remaining <= 0 && creditValid && Boolean(business && branch && staff);
+
+  const setExact = (setter: (v: string) => void, others: number) => {
+    setter(String(Math.max(0, totals.total - others)));
+  };
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canSubmit || !business || !branch || !staff) return;
+    setBusy(true);
+    try {
+      const tenders: TenderInput[] = escrowMode
+        ? [{ method: "escrow", amount: totals.total }]
+        : ([
+            { method: "cash", amount: cashV },
+            { method: "mtn_momo", amount: mtnV },
+            { method: "airtel_money", amount: airtelV },
+            { method: "credit", amount: creditV },
+          ] satisfies TenderInput[]).filter((x) => x.amount > 0);
+
+      const pin = escrowMode ? generatePin() : "";
+      const orderRef = escrowMode ? generateOrderRef() : "";
+
+      const result = await completeSale({
+        ctx: { business_id: business.id, branch_id: branch.id, staff, role },
+        lines: lines.map((l) => ({
+          product: l.product,
+          quantity: l.quantity,
+          unitPrice: l.unitPrice,
+        })),
+        tenders,
+        customer:
+          creditV > 0 && !escrowMode
+            ? { name: customerName.trim(), phone: customerPhone }
+            : escrowMode
+              ? { name: buyerName.trim(), phone: buyerPhone }
+              : null,
+        note: note.trim() || null,
+        escrow: escrowMode
+          ? {
+              buyer_name: buyerName,
+              buyer_phone: buyerPhone,
+              courier: courier || null,
+              delivery_note: note || null,
+              pin,
+              order_ref: orderRef,
+            }
+          : null,
+      });
+
+      toast.success(t("pos.soldOffline", { ms: Math.round(result.elapsedMs) }), {
+        description: `${result.sale.receipt_no} · ${ugx(result.total)}`,
+      });
+      onComplete(result, escrowMode ? { pin, orderRef } : undefined);
+      onOpenChange(false);
+    } catch (err) {
+      if (err instanceof PosError) {
+        toast.error(err.code === "stock" ? t("pos.stock") : t("pos.paymentShort"), {
+          description: err.message,
+        });
+      } else {
+        toast.error("Could not complete the sale", {
+          description: err instanceof Error ? err.message : undefined,
+        });
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t("sell.checkout")}</DialogTitle>
+          <DialogDescription className="tabular">
+            {t("pos.cartLines", { count: totals.count })} · {ugx(totals.total)}
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={submit} className="space-y-3">
+          <div className="rounded-xl border bg-muted/30 p-3">
+            <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+              {t("common.total")}
+            </div>
+            <div className="font-display text-[26px] font-bold leading-none tabular">
+              {ugx(totals.total)}
+            </div>
+          </div>
+
+          {!escrowMode ? (
+            <>
+              <div className="space-y-1.5">
+                {TENDERS.map(({ method, icon: Icon }) => {
+                  const meta = PAYMENT_META[method];
+                  const value = method === "cash" ? cash : method === "mtn_momo" ? mtn : method === "airtel_money" ? airtel : credit;
+                  const setValue = method === "cash" ? setCash : method === "mtn_momo" ? setMtn : method === "airtel_money" ? setAirtel : setCredit;
+                  const others =
+                    method === "cash"
+                      ? mtnV + airtelV + creditV
+                      : method === "mtn_momo"
+                        ? cashV + airtelV + creditV
+                        : method === "airtel_money"
+                          ? cashV + mtnV + creditV
+                          : cashV + mtnV + airtelV;
+                  return (
+                    <div key={method} className="flex items-center gap-2">
+                      <span
+                        className={cn(
+                          "flex w-[92px] shrink-0 items-center gap-1 rounded-lg border px-1.5 py-1.5 text-[10.5px] font-bold uppercase tracking-wide",
+                          method === "cash" && "border-success/30 bg-success/10 text-success",
+                          method === "mtn_momo" && "border-mtn/40 bg-mtn/15 text-[#6b4e00] dark:text-mtn",
+                          method === "airtel_money" && "border-airtel/30 bg-airtel/10 text-airtel",
+                          method === "credit" && "border-warning/30 bg-warning/10 text-warning",
+                        )}
+                      >
+                        <Icon className="size-3" />
+                        {meta.short}
+                      </span>
+                      <div className="relative flex-1">
+                        <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[9.5px] font-bold uppercase text-muted-foreground">
+                          UGX
+                        </span>
+                        <Input
+                          inputMode="numeric"
+                          value={value ? Number(parseAmount(value)).toLocaleString("en-UG") : ""}
+                          onChange={(e) => setValue(e.target.value)}
+                          placeholder="0"
+                          aria-label={meta.label}
+                          className="h-11 pl-9 text-[13px] font-semibold tabular"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setExact(setValue, others)}
+                        className="h-11 shrink-0 rounded-lg border bg-card px-2.5 text-[10px] font-bold uppercase text-muted-foreground hover:bg-muted"
+                      >
+                        {t("pos.exact")}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-between rounded-lg bg-muted/50 px-2.5 py-2 text-[11.5px]">
+                <span className="font-semibold text-muted-foreground">
+                  {change > 0 ? t("pos.change") : t("pos.remaining")}
+                </span>
+                <span
+                  className={cn(
+                    "font-display text-[15px] font-bold tabular",
+                    change > 0 ? "text-success" : remaining > 0 ? "text-destructive" : "text-success",
+                  )}
+                >
+                  {ugx(change > 0 ? change : Math.max(0, remaining))}
+                </span>
+              </div>
+
+              {cashV > 0 && (
+                <div className="flex gap-1">
+                  {QUICK.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => setCash(String(cashV + q))}
+                      className="flex-1 rounded-md border bg-card py-1 text-[10.5px] font-bold text-muted-foreground hover:bg-muted"
+                    >
+                      +{q / 1000}K
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {creditV > 0 && (
+                <div className="space-y-2 rounded-xl border border-warning/30 bg-warning/[0.06] p-2.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-warning">
+                    <HandCoins className="size-3.5" />
+                    {t("pos.creditDetails")}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div>
+                      <Label htmlFor="c-name" className="text-[11px]">
+                        {t("common.customer")}
+                      </Label>
+                      <Input
+                        id="c-name"
+                        value={customerName}
+                        onChange={(e) => setCustomerName(e.target.value)}
+                        placeholder="Nakato Sarah"
+                        className="mt-1 h-10"
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="c-phone" className="text-[11px]">
+                        {t("common.phone")}
+                      </Label>
+                      <Input
+                        id="c-phone"
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(e.target.value)}
+                        placeholder="0772 345 678"
+                        inputMode="tel"
+                        className={cn(
+                          "mt-1 h-10",
+                          customerPhone && !isValidUgandanPhone(customerPhone) && "border-destructive/60",
+                        )}
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[10px] leading-snug text-muted-foreground">{t("pos.creditHint")}</p>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="space-y-2.5">
+              <div className="rounded-xl border border-info/30 bg-info/[0.06] p-2.5">
+                <p className="text-[11px] leading-snug text-foreground/80">{t("pos.escrowModeHint")}</p>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <div>
+                  <Label htmlFor="e-name" className="text-[11px]">
+                    {t("pos.buyerName")}
+                  </Label>
+                  <Input
+                    id="e-name"
+                    value={buyerName}
+                    onChange={(e) => setBuyerName(e.target.value)}
+                    placeholder="Nabweteme Diana"
+                    className="mt-1 h-10"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="e-phone" className="text-[11px]">
+                    {t("pos.buyerPhone")}
+                  </Label>
+                  <Input
+                    id="e-phone"
+                    value={buyerPhone}
+                    onChange={(e) => setBuyerPhone(e.target.value)}
+                    placeholder="0776 112 233"
+                    inputMode="tel"
+                    className={cn(
+                      "mt-1 h-10",
+                      buyerPhone && !isValidUgandanPhone(buyerPhone) && "border-destructive/60",
+                    )}
+                  />
+                </div>
+              </div>
+              <div>
+                <Label htmlFor="e-courier" className="text-[11px]">
+                  {t("pos.courier")} <span className="font-normal text-muted-foreground">({t("common.optional")})</span>
+                </Label>
+                <Input
+                  id="e-courier"
+                  value={courier}
+                  onChange={(e) => setCourier(e.target.value)}
+                  placeholder="Boda — Kato (Wandegeya stage)"
+                  className="mt-1 h-10"
+                />
+              </div>
+              <div>
+                <Label htmlFor="e-note" className="text-[11px]">
+                  {t("pos.deliveryNote")} <span className="font-normal text-muted-foreground">({t("common.optional")})</span>
+                </Label>
+                <Input
+                  id="e-note"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Deliver to Kikoni, ask for Mama Diana"
+                  className="mt-1 h-10"
+                />
+              </div>
+              <div className="flex items-center justify-between rounded-lg bg-muted/50 px-2.5 py-2 text-[11px]">
+                <span className="text-muted-foreground">{t("pos.escrowFee")}</span>
+                <span className="font-bold tabular">{ugx(Math.round(totals.total * 0.02))}</span>
+              </div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setEscrowMode((v) => !v)}
+            className={cn(
+              "flex w-full items-center justify-between rounded-xl border px-2.5 py-2 text-left transition-colors",
+              escrowMode ? "border-info bg-info/10" : "bg-card hover:bg-muted/50",
+            )}
+          >
+            <span className="flex items-center gap-1.5 text-[11.5px] font-semibold">
+              <Lock className={cn("size-3.5", escrowMode ? "text-info" : "text-muted-foreground")} />
+              {t("pos.escrowMode")}
+            </span>
+            <span
+              className={cn(
+                "relative h-5 w-9 shrink-0 rounded-full transition-colors",
+                escrowMode ? "bg-info" : "bg-muted-foreground/30",
+              )}
+            >
+              <span
+                className={cn(
+                  "absolute top-0.5 size-4 rounded-full bg-white shadow transition-all",
+                  escrowMode ? "left-[18px]" : "left-0.5",
+                )}
+              />
+            </span>
+          </button>
+
+          <div className="flex gap-2 pt-0.5">
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="flex-1">
+              {t("common.cancel")}
+            </Button>
+            <Button type="submit" disabled={!canSubmit || busy} className="flex-[1.6]">
+              {busy ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  {t("pos.saving")}
+                </>
+              ) : escrowMode ? (
+                <>
+                  <Ticket className="size-4" />
+                  {t("pos.completeSale")}
+                </>
+              ) : (
+                t("pos.completeSale")
+              )}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

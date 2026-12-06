@@ -5,7 +5,7 @@ import { getDb, getMeta, setMeta } from "../index";
 import { buildSeed, DEVICE_IDS } from "./build";
 
 /** Bump when the demo dataset changes shape so returning devices re-seed. */
-export const SEED_VERSION = 6;
+export const SEED_VERSION = 7;
 
 export const SESSION_META_KEY = "session";
 export const SEED_META_KEY = "seed_version";

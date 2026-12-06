@@ -255,13 +255,16 @@ insert into momo_parsed_messages (
 
 -- An escrow order held for delivery.
 insert into escrow_transactions (
-  business_id, branch_id, buyer_name, buyer_phone, amount, fee, status,
-  courier, delivery_note, release_code_hash, held_at
+  business_id, branch_id, buyer_name, buyer_phone, order_ref, amount, fee, status,
+  courier, delivery_note, release_code_hint, release_code_hash, pin_attempts, held_at
 ) values (
   'aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001',
-  'Nabweteme Diana', '0776112233', 210000, 4200, 'held',
+  'Nabweteme Diana', '0776112233', 'HX-4K7Q2', 210000, 4200, 'held',
   'Boda — Kato (Wandegeya stage)', 'Deliver 6 bags Hima cement to Kikoni. Ask for Mama Diana.',
-  'sha256:demo', now() - interval '4 hours'
+  '••13',
+  -- sha256('HX-4K7Q2:482913') — the demo PIN is 482913 for this order
+  '7323a28791c5c164cc9276c4c3d5ea0b3a2e00728697aa8adb1909d829befc5c',
+  0, now() - interval '4 hours'
 );
 
 -- Expenses and tax obligations.

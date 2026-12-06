@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { SellPreview } from "@/features/pos/sell-preview";
+import { PosScreen } from "@/features/pos/pos-screen";
 
 export const metadata: Metadata = { title: "Sell" };
 
 export default function SellPage() {
-  return <SellPreview />;
+  return <PosScreen />;
 }

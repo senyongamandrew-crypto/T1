@@ -11,7 +11,7 @@
 import type Dexie from "dexie";
 
 export const DB_NAME = "hax_v1";
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 /** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
 export const STORES = {
@@ -23,7 +23,7 @@ export const STORES = {
     "id, business_id, sku, barcode, name, category_id, [business_id+is_active]",
   stock_levels: "id, business_id, branch_id, product_id, [branch_id+product_id]",
   stock_movements:
-    "id, business_id, branch_id, product_id, movement_type, occurred_at, sync_status, [branch_id+occurred_at]",
+    "id, business_id, branch_id, product_id, movement_type, reference_id, occurred_at, sync_status, [branch_id+occurred_at]",
   sales:
     "id, business_id, branch_id, receipt_no, sale_at, status, customer_id, sync_status, client_uuid, [branch_id+sale_at], [business_id+status]",
   sale_items: "id, sale_id, business_id, product_id, [sale_id+product_id]",

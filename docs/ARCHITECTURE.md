@@ -29,7 +29,7 @@ state is a client component inside `features/`.
 ## 2. Feature-first boundaries
 
 ```
-features/pos/          Module 1 — till, cart, payments, receipts
+features/pos/          Module 1 — till, voice entry, split tender, escrow, receipts
 features/inventory/    Module 2 — products, stock, movements, transfers
 features/ledgers/      Module 3 — customers, kukopa, expenses, cashbook
 features/momo-reconcile/ Module 4 — SMS parsing, matching

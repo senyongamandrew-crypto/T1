@@ -1,0 +1,232 @@
+/**
+ * The till, end to end, offline.
+ *
+ * Seeds a real (fake) IndexedDB then rings up sales the way a cashier would:
+ * cash, split tender, kukopa, and an escrow order released with a PIN. Asserts
+ * the things that keep a shop honest — stock moved exactly once, the ledger
+ * balance is right, the receipt number advanced, and no sale takes anywhere
+ * near the two-second budget.
+ */
+import { indexedDB, IDBKeyRange } from "fake-indexeddb";
+
+(globalThis as any).indexedDB = indexedDB;
+(globalThis as any).IDBKeyRange = IDBKeyRange;
+(globalThis as any).window = globalThis;
+(globalThis as any).localStorage = {
+  getItem: () => null, setItem: () => {}, removeItem: () => {},
+};
+
+let failures = 0;
+const ok = (label: string, cond: boolean, detail = "") => {
+  console.log(`${cond ? "✅" : "❌"} ${label}${detail ? ` — ${detail}` : ""}`);
+  if (!cond) failures += 1;
+};
+
+async function main() {
+  const { seedDatabase } = await import("../lib/db/seed");
+  const { getDb } = await import("../lib/db");
+  const { completeSale, confirmEscrowDelivery, PosError } = await import("../lib/db/pos");
+  const { generateOrderRef, generatePin, hashPin } = await import("../lib/pos/pin");
+
+  await seedDatabase(true);
+  const db = getDb();
+
+  const ctx = {
+    business_id: "biz_kampala_central",
+    branch_id: "br_kikuubo",
+    staff: { id: "usr_owner", full_name: "Ssemakula Andrew" },
+    role: "owner" as const,
+  };
+
+  const products = await db.products.toArray();
+  const sugar = products.find((p) => p.id === "prd_sugar_kabuye_1kg")!;
+  const soda = products.find((p) => p.id === "prd_soda_crate")!;
+  const cement = products.find((p) => p.id === "prd_cement_hima_50kg")!;
+
+  const levelOf = async (id: string) =>
+    (await db.stock_levels.where("[branch_id+product_id]").equals([ctx.branch_id, id]).first())!;
+
+  const sugarBefore = (await levelOf(sugar.id)).quantity;
+
+  /* ------------------------------------------------------------- 1 · cash */
+  const cashSale = await completeSale({
+    ctx,
+    lines: [
+      { product: sugar, quantity: 2 },
+      { product: soda, quantity: 1 },
+    ],
+    tenders: [{ method: "cash", amount: 50_000 }],
+  });
+
+  ok("cash sale totals correctly", cashSale.total === 40_000, String(cashSale.total));
+  ok("change is computed from cash tendered", cashSale.change === 10_000, String(cashSale.change));
+  ok("receipt number is branch-prefixed", /^KKB-\d{4}$/.test(cashSale.sale.receipt_no), cashSale.sale.receipt_no);
+  ok("sale is queued for sync", cashSale.sale.sync_status === "pending");
+  ok("sale completed inside the 2s budget", cashSale.elapsedMs < 2000, `${Math.round(cashSale.elapsedMs)}ms`);
+
+  const sugarAfter = (await levelOf(sugar.id)).quantity;
+  ok("stock deducted exactly once", sugarAfter === sugarBefore - 2, `${sugarBefore} → ${sugarAfter}`);
+
+  const movements = await db.stock_movements.where("reference_id").equals(cashSale.sale.id).toArray();
+  ok("one stock movement per line", movements.length === 2, String(movements.length));
+  const sugarMove = movements.find((m) => m.product_id === sugar.id)!;
+  ok(
+    "movement is negative with a running balance",
+    sugarMove.quantity === -2 && sugarMove.quantity_after === sugarAfter,
+    `${sugarMove.quantity} / ${sugarMove.quantity_after}`,
+  );
+
+  const efris = await db.efris_tax_records.where("sale_id").equals(cashSale.sale.id).first();
+  ok("EFRIS record queued as pending", efris?.status === "pending" && efris?.invoice_no === null);
+  ok("VAT was extracted from the inclusive price", cashSale.sale.tax_total > 0, String(cashSale.sale.tax_total));
+
+  /* ------------------------------------------------------- 2 · split tender */
+  const split = await completeSale({
+    ctx,
+    lines: [{ product: sugar, quantity: 5 }],
+    tenders: [
+      { method: "cash", amount: 10_000 },
+      { method: "mtn_momo", amount: 15_000 },
+    ],
+  });
+  ok("split payment records two tender rows", split.payments.length === 2, `${split.payments.length}`);
+  ok("split payment has no change", split.change === 0);
+  ok("short payment is rejected", Boolean(await rejects(() =>
+    completeSale({
+      ctx,
+      lines: [{ product: sugar, quantity: 5 }],
+      tenders: [{ method: "cash", amount: 1_000 }],
+    }),
+  )));
+
+  /* --------------------------------------------------------- 3 · kukopa */
+  const credit = await completeSale({
+    ctx,
+    lines: [{ product: sugar, quantity: 4 }],
+    tenders: [{ method: "credit", amount: 20_000 }],
+    customer: { name: "Test Buyer", phone: "0700123456" },
+  });
+  ok("credit sale is unpaid", credit.sale.payment_status === "unpaid" && credit.sale.balance_due === 20_000);
+  ok("credit customer was created", credit.customer?.name === "Test Buyer");
+
+  const ledger = await db.customers_credit_ledger
+    .where("customer_id")
+    .equals(credit.customer!.id)
+    .toArray();
+  ok("kukopa ledger opened at the sale amount", ledger[0]?.balance_after === 20_000, String(ledger[0]?.balance_after));
+  ok("kukopa has a due date 14 days out", Boolean(ledger[0]?.due_date));
+
+  ok(
+    "kukopa without a phone is rejected",
+    Boolean(await rejects(() =>
+      completeSale({
+        ctx,
+        lines: [{ product: sugar, quantity: 1 }],
+        tenders: [{ method: "credit", amount: 5_000 }],
+        customer: { name: "No Phone" },
+      }),
+    )),
+  );
+  ok(
+    "kukopa with a malformed phone is rejected",
+    Boolean(await rejects(() =>
+      completeSale({
+        ctx,
+        lines: [{ product: sugar, quantity: 1 }],
+        tenders: [{ method: "credit", amount: 5_000 }],
+        customer: { name: "Bad Phone", phone: "12345" },
+      }),
+    )),
+  );
+
+  /* ----------------------------------------------------------- 4 · stock */
+  const stockErr = await rejects(() =>
+    completeSale({
+      ctx,
+      lines: [{ product: cement, quantity: 9_999 }],
+      tenders: [{ method: "cash", amount: 999_999_999 }],
+    }),
+  );
+  ok(
+    "selling more than the shelf holds is blocked",
+    Boolean(stockErr) && (stockErr as unknown as { code?: string }).code === "stock",
+  );
+
+  /* ---------------------------------------------------------- 5 · escrow */
+  const pin = generatePin();
+  const orderRef = generateOrderRef();
+  const escrowSale = await completeSale({
+    ctx,
+    lines: [{ product: cement, quantity: 1 }],
+    tenders: [{ method: "escrow", amount: 35_000 }],
+    escrow: {
+      buyer_name: "Escrow Buyer",
+      buyer_phone: "0776112233",
+      courier: "Boda — Kato",
+      delivery_note: "Deliver to Kikoni",
+      pin,
+      order_ref: orderRef,
+    },
+  });
+
+  const held = escrowSale.escrow!;
+  ok("escrow order is held, not paid", held.status === "held" && escrowSale.sale.amount_paid === 0);
+  ok("only the PIN hash is stored", held.release_code_hash === (await hashPin(orderRef, pin)), "sha256");
+  ok("PIN hint masks all but the last two digits", held.release_code_hint === `••${pin.slice(-2)}`);
+  const escrowPaymentsBefore = await db.payments.where("sale_id").equals(escrowSale.sale.id).toArray();
+  ok("no merchant payment exists while funds are held", escrowPaymentsBefore.length === 0);
+
+  const wrong = await rejects(() =>
+    confirmEscrowDelivery({ ctx, escrow: held, pin: "000000", confirmedBy: "rider" }),
+  );
+  ok("a wrong PIN is refused", Boolean(wrong) && wrong!.message.toLowerCase().includes("pin"));
+  const afterWrong = (await db.escrow_transactions.get(held.id))!;
+  ok("wrong attempt is counted on the order", afterWrong.pin_attempts === 1, String(afterWrong.pin_attempts));
+  const denied = (await db.audit_logs.toArray()).filter(
+    (a) => a.action === "permission_denied" && a.record_id === held.id,
+  );
+  ok("wrong attempt is written to the audit trail", denied.length === 1);
+
+  const released = await confirmEscrowDelivery({ ctx, escrow: afterWrong, pin, confirmedBy: "rider" });
+  ok("correct PIN releases the funds", released.amount === 35_000);
+  const afterRelease = (await db.escrow_transactions.get(held.id))!;
+  ok("escrow status is released", afterRelease.status === "released" && afterRelease.released_at !== null);
+  const merchantPayments = await db.payments.where("sale_id").equals(escrowSale.sale.id).toArray();
+  ok(
+    "release writes exactly one merchant payment",
+    merchantPayments.length === 1 && merchantPayments[0].method === "escrow",
+    `${merchantPayments.length}`,
+  );
+
+  const replay = await rejects(() =>
+    confirmEscrowDelivery({ ctx, escrow: afterRelease, pin, confirmedBy: "rider" }),
+  );
+  ok("a released order cannot be released twice", Boolean(replay));
+
+  /* ------------------------------------------------------ 6 · receipts */
+  const receipts = [cashSale, split, credit, escrowSale].map((s) => s.sale.receipt_no);
+  ok("receipt numbers advance without collision", new Set(receipts).size === receipts.length, receipts.join(" "));
+
+  const queue = await db.outbox.where("status").equals("pending").count();
+  const audits = await db.audit_logs.count();
+  console.log(`\n${receipts.length} sales · ${queue} queued ops · ${audits} audit rows`);
+  console.log(
+    `slowest sale ${Math.round(Math.max(cashSale.elapsedMs, split.elapsedMs, credit.elapsedMs, escrowSale.elapsedMs))}ms`,
+  );
+  console.log(failures === 0 ? "\n✅ POS offline checkout OK" : `\n❌ ${failures} failure(s)`);
+  process.exit(failures === 0 ? 0 : 1);
+}
+
+async function rejects(fn: () => Promise<unknown>): Promise<Error | null> {
+  try {
+    await fn();
+    return null;
+  } catch (err) {
+    return err as Error;
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

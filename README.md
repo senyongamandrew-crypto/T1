@@ -118,7 +118,7 @@ hard-coded in the components.
 │   └── shared/                       # stat cards, sparklines, section, chips
 │
 ├── features/                         # feature-first modules
-│   ├── pos/                          # Module 1 — till, cart, receipts
+│   ├── pos/                          # Module 1 — till, voice, escrow, receipts
 │   ├── inventory/                    # Module 2 — products, stock, transfers
 │   ├── ledgers/                      # Module 3 — customers, kukopa, expenses
 │   ├── momo-reconcile/               # Module 4 — SMS parsing & matching
@@ -144,6 +144,7 @@ hard-coded in the components.
 │   ├── rbac.ts                       # client UX guard (server is the authority)
 │   ├── analytics.ts                  # summaries, series, kukopa state
 │   ├── shifts.ts                     # cash-up maths + variance verdicts
+│   ├── pos/                          # voice parser, receipt text, PIN hashing
 │   ├── format.ts                     # UGX, phones, MoMo rails, dates
 │   └── utils.ts
 │
