@@ -776,6 +776,32 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     },
   ];
 
+  /* ------------------------------------------- make today's rails realistic */
+  // A demo where "Airtel Money" reads UGX 0 looks broken. Guarantee that both
+  // mobile-money rails took at least one payment at the counter today, by
+  // re-railing a later payment rather than inventing money.
+  const todayKikuubo = payments.filter(
+    (p) =>
+      p.branch_id === "br_kikuubo" &&
+      p.direction === "in" &&
+      new Date(p.paid_at).toDateString() === now.toDateString(),
+  );
+  for (const rail of ["mtn_momo", "airtel_money"] as const) {
+    if (todayKikuubo.some((p) => p.method === rail)) continue;
+    const donor =
+      todayKikuubo.filter((p) => p.method === "cash").at(-1) ??
+      todayKikuubo.filter((p) => p.method === "mtn_momo").at(-1);
+    if (!donor) continue;
+    const prefix = rail === "mtn_momo" ? "MP" : "AT";
+    const tx = `${prefix}${rint(100000000, 999999999)}`;
+    donor.method = rail;
+    donor.reference = tx;
+    donor.provider_tx_id = tx;
+    donor.reconciled = true;
+    donor.momo_sender_name = donor.momo_sender_name ?? "WALK-IN CUSTOMER";
+    donor.momo_sender_phone = donor.momo_sender_phone ?? "0772000111";
+  }
+
   /* --------------------------------------------------------------- shifts */
   // Six closed cash-ups plus the shift that is open right now. Two of the
   // closed shifts are short/over by more than the noise threshold, which is
@@ -848,8 +874,16 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     });
   }
 
-  // Today's shift is still open; the drawer has not been counted yet.
-  const todayOpen = at(now, 0, 8, 30);
+  // Today's shift is still open; the drawer has not been counted yet. It opens
+  // just before the first payment of the day, so the cash-up and the day's
+  // cashflow cards agree with each other.
+  const firstTodayPayment = payments
+    .filter((p) => p.branch_id === kikuubo && new Date(p.paid_at).toDateString() === now.toDateString())
+    .map((p) => new Date(p.paid_at).getTime())
+    .sort((a, b) => a - b)[0];
+  const todayOpen = firstTodayPayment
+    ? new Date(firstTodayPayment - 10 * 60000)
+    : at(now, 0, 8, 30);
   const todayWin = shiftWindow(todayOpen, now);
   const todayCashIn = todayWin.payments
     .filter((p) => p.method === "cash" && p.direction === "in")
