@@ -1,0 +1,409 @@
+/**
+ * Row shapes shared by Postgres (supabase/migrations) and IndexedDB (lib/db).
+ * Field names are snake_case on purpose: a local row can be POSTed to PostgREST
+ * without a mapping layer, which removes a whole class of sync bugs.
+ */
+import type {
+  AuditAction,
+  CreditEntryType,
+  EfrisStatus,
+  EscrowStatus,
+  ExpenseCategory,
+  MomoMessageStatus,
+  MomoProvider,
+  PaymentMethod,
+  SaleStatus,
+  StockMovementType,
+  SyncStatus,
+  TaxKind,
+  UserRole,
+} from "@/lib/domain";
+
+/** Every mutable, syncable row carries this block. */
+export type SyncColumns = {
+  /** Server truth marker for the offline queue. */
+  sync_status: SyncStatus;
+  /** Optimistic-concurrency counter — server rejects stale writes. */
+  version: number;
+  created_at: string;
+  updated_at: string;
+  /** Soft delete: rows are never hard-deleted after a sale references them. */
+  deleted_at: string | null;
+  /** Device that last wrote this row (audit + conflict diagnosis). */
+  last_device_id: string | null;
+};
+
+export type BusinessType =
+  | "retail_shop"
+  | "wholesaler"
+  | "pharmacy"
+  | "hardware"
+  | "social_commerce"
+  | "restaurant"
+  | "mixed";
+
+export type Business = {
+  id: string;
+  name: string;
+  legal_name: string | null;
+  tin: string | null;
+  business_type: BusinessType;
+  currency: "UGX";
+  timezone: string;
+  district: string;
+  address: string | null;
+  phone: string | null;
+  email: string | null;
+  owner_user_id: string;
+  logo_emoji: string;
+  efris_enabled: boolean;
+  efris_device_id: string | null;
+  /** Business can close the day at a set time for cash-ups. */
+  closing_time: string | null;
+  settings: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+};
+
+export type Branch = {
+  id: string;
+  business_id: string;
+  name: string;
+  code: string;
+  address: string | null;
+  district: string | null;
+  phone: string | null;
+  is_default: boolean;
+  opens_at: string | null;
+  closes_at: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+};
+
+export type UserRoleRecord = SyncColumns & {
+  id: string;
+  business_id: string;
+  /** null = access to every branch (owner/manager). */
+  branch_id: string | null;
+  user_id: string;
+  full_name: string;
+  phone: string;
+  role: UserRole;
+  /** Demo-only: real builds store an argon2 hash server-side and never sync it. */
+  pin_hint: string | null;
+  is_active: boolean;
+  last_seen_at: string | null;
+};
+
+export type Category = SyncColumns & {
+  id: string;
+  business_id: string;
+  name: string;
+  name_lg: string | null;
+  emoji: string | null;
+  color: string | null;
+  sort_order: number;
+};
+
+export type ProductUnit = "pcs" | "kg" | "g" | "litre" | "ml" | "box" | "crate" | "pack" | "tablet" | "roll" | "bag";
+
+export type Product = SyncColumns & {
+  id: string;
+  business_id: string;
+  sku: string;
+  barcode: string | null;
+  name: string;
+  name_lg: string | null;
+  category_id: string | null;
+  supplier_id: string | null;
+  unit: ProductUnit;
+  /** All money is a whole-shilling integer (UGX has no minor unit). */
+  cost_price: number;
+  sell_price: number;
+  wholesale_price: number | null;
+  tax_rate: number;
+  track_stock: boolean;
+  reorder_level: number;
+  expiry_tracked: boolean;
+  emoji: string | null;
+  is_active: boolean;
+};
+
+export type StockLevel = {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  product_id: string;
+  quantity: number;
+  /** Reorder point for THIS branch (a small branch orders less stock). */
+  reorder_level: number;
+  avg_cost: number;
+  updated_at: string;
+  sync_status: SyncStatus;
+};
+
+export type StockMovement = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  product_id: string;
+  movement_type: StockMovementType;
+  /** Signed: +3 received, −2 sold. */
+  quantity: number;
+  unit_cost: number;
+  quantity_after: number;
+  reference_type: "sale" | "purchase" | "transfer" | "manual" | "return" | null;
+  reference_id: string | null;
+  reason: string | null;
+  note: string | null;
+  created_by: string;
+  created_by_name: string;
+  occurred_at: string;
+  device_id: string | null;
+};
+
+export type SaleChannel = "walk_in" | "whatsapp" | "phone_call" | "delivery" | "market_day";
+
+export type PaymentStatus = "paid" | "partial" | "unpaid";
+
+export type Sale = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  receipt_no: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  served_by: string;
+  served_by_name: string;
+  channel: SaleChannel;
+  status: SaleStatus;
+  subtotal: number;
+  discount_total: number;
+  tax_total: number;
+  total: number;
+  amount_paid: number;
+  balance_due: number;
+  payment_status: PaymentStatus;
+  cost_total: number;
+  note: string | null;
+  sale_at: string;
+  voided_at: string | null;
+  voided_by: string | null;
+  void_reason: string | null;
+  device_id: string | null;
+  /** Idempotency key: two devices retrying the same sale create one row. */
+  client_uuid: string;
+};
+
+export type SaleItem = SyncColumns & {
+  id: string;
+  sale_id: string;
+  business_id: string;
+  product_id: string;
+  product_name: string;
+  quantity: number;
+  unit_price: number;
+  unit_cost: number;
+  discount: number;
+  line_total: number;
+  is_voided: boolean;
+};
+
+export type PaymentDirection = "in" | "out";
+
+export type Payment = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  sale_id: string | null;
+  customer_id: string | null;
+  expense_id: string | null;
+  direction: PaymentDirection;
+  method: PaymentMethod;
+  amount: number;
+  /** MoMo/Airtel transaction id, cheque no, or "cash". */
+  reference: string | null;
+  provider_tx_id: string | null;
+  momo_sender_name: string | null;
+  momo_sender_phone: string | null;
+  received_by: string;
+  received_by_name: string;
+  paid_at: string;
+  reconciled: boolean;
+  momo_message_id: string | null;
+  escrow_id: string | null;
+  note: string | null;
+};
+
+export type Customer = SyncColumns & {
+  id: string;
+  business_id: string;
+  name: string;
+  phone: string;
+  location: string | null;
+  credit_limit: number;
+  /** 0–100, nudged by repayment behaviour. Seeds the kukopa risk badge. */
+  trust_score: number;
+  notes: string | null;
+  last_activity_at: string | null;
+};
+
+export type CreditEntry = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  customer_id: string;
+  customer_name: string;
+  entry_type: CreditEntryType;
+  /** Signed: + increases what the customer owes, − reduces it. */
+  amount: number;
+  balance_after: number;
+  sale_id: string | null;
+  payment_id: string | null;
+  due_date: string | null;
+  note: string | null;
+  recorded_by: string;
+  recorded_by_name: string;
+  occurred_at: string;
+};
+
+export type Expense = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  category: ExpenseCategory;
+  description: string;
+  amount: number;
+  payment_method: PaymentMethod;
+  paid_to: string | null;
+  spent_by: string;
+  spent_by_name: string;
+  spent_at: string;
+  receipt_ref: string | null;
+  is_recurring: boolean;
+};
+
+export type MomoMessage = SyncColumns & {
+  id: string;
+  business_id: string;
+  provider: MomoProvider;
+  source: "sms" | "notification" | "manual" | "csv_import";
+  raw_text: string;
+  amount: number | null;
+  fee: number | null;
+  balance_after: number | null;
+  transaction_id: string | null;
+  sender_name: string | null;
+  sender_phone: string | null;
+  direction: PaymentDirection;
+  /** 0–1 parser confidence; < 0.75 forces status "needs_review". */
+  confidence: number;
+  status: MomoMessageStatus;
+  matched_payment_id: string | null;
+  message_at: string;
+  parsed_at: string;
+};
+
+export type EfrisRecord = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  sale_id: string;
+  invoice_no: string | null;
+  fiscal_code: string | null;
+  taxable_amount: number;
+  vat_amount: number;
+  total: number;
+  status: EfrisStatus;
+  qr_payload: string | null;
+  submitted_at: string | null;
+  accepted_at: string | null;
+  rejection_reason: string | null;
+  retry_count: number;
+};
+
+export type EscrowTransaction = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  sale_id: string | null;
+  buyer_name: string;
+  buyer_phone: string;
+  amount: number;
+  fee: number;
+  status: EscrowStatus;
+  courier: string | null;
+  delivery_note: string | null;
+  /** Hashed on the server; the demo stores a 4-digit hint only. */
+  release_code_hint: string | null;
+  held_at: string;
+  released_at: string | null;
+  refunded_at: string | null;
+  dispute_reason: string | null;
+};
+
+export type AuditLog = {
+  id: string;
+  business_id: string;
+  branch_id: string | null;
+  actor_id: string;
+  actor_name: string;
+  actor_role: UserRole;
+  action: AuditAction;
+  table_name: string;
+  record_id: string;
+  entity_label: string | null;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  reason: string | null;
+  device_id: string | null;
+  ip: string | null;
+  created_at: string;
+  sync_status: SyncStatus;
+};
+
+export type Device = {
+  id: string;
+  business_id: string;
+  branch_id: string | null;
+  name: string;
+  platform: "android" | "ios" | "web" | "desktop";
+  app_version: string;
+  last_seen_at: string;
+  last_sync_at: string | null;
+};
+
+export type TaxObligation = {
+  id: string;
+  business_id: string;
+  kind: TaxKind;
+  label: string;
+  period: string;
+  amount_due: number;
+  due_date: string;
+  status: "upcoming" | "due" | "paid" | "overdue";
+};
+
+/* -------------------------------------------------------------------------- */
+/* Client-only tables                                                          */
+/* -------------------------------------------------------------------------- */
+
+export type OutboxOpKind = "upsert" | "delete";
+
+export type OutboxOp = {
+  id: string;
+  business_id: string;
+  entity: string;
+  entity_id: string;
+  op: OutboxOpKind;
+  payload: unknown;
+  status: "pending" | "synced" | "conflict" | "failed";
+  attempts: number;
+  last_error: string | null;
+  created_at: string;
+  synced_at: string | null;
+};
+
+export type MetaRow = { key: string; value: unknown; updated_at: string };

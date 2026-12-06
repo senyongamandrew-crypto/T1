@@ -1,0 +1,96 @@
+"use client";
+
+import type { UserRole } from "@/lib/domain";
+import { getDb, getMeta, setMeta } from "../index";
+import { buildSeed, DEVICE_IDS } from "./build";
+
+/** Bump when the demo dataset changes shape so returning devices re-seed. */
+export const SEED_VERSION = 5;
+
+export const SESSION_META_KEY = "session";
+export const SEED_META_KEY = "seed_version";
+
+export type DemoSession = {
+  business_id: string;
+  branch_id: string;
+  /** The staff record we are "signed in" as for this demo. */
+  user_role_id: string;
+  role: UserRole;
+  device_id: string;
+  view_as_role: UserRole;
+};
+
+const ROLE_USER: Record<UserRole, string> = {
+  owner: "usr_owner",
+  manager: "usr_manager",
+  cashier: "usr_cashier_brian",
+};
+
+export function defaultSession(role: UserRole = "owner"): DemoSession {
+  return {
+    business_id: "biz_kampala_central",
+    branch_id: role === "cashier" ? "br_kikuubo" : "br_kikuubo",
+    user_role_id: ROLE_USER[role],
+    role,
+    device_id: DEVICE_IDS.main,
+    view_as_role: role,
+  };
+}
+
+/**
+ * Seeds IndexedDB the first time the app is opened on a device.
+ * Idempotent: safe to call on every mount.
+ */
+export async function seedIfNeeded(force = false): Promise<{ seeded: boolean }> {
+  const existing = await getMeta<number>(SEED_META_KEY);
+  if (existing === SEED_VERSION && !force) return { seeded: false };
+  return seedDatabase(force);
+}
+
+export async function seedDatabase(force = false): Promise<{ seeded: boolean }> {
+  const db = getDb();
+  const bundle = buildSeed(new Date());
+
+  await db.transaction(
+    "rw",
+    db.tables,
+    async () => {
+      for (const table of db.tables) {
+        if (table.name === "meta" && !force) continue;
+        await table.clear();
+      }
+      await db.businesses.bulkPut(bundle.businesses);
+      await db.branches.bulkPut(bundle.branches);
+      await db.users_roles.bulkPut(bundle.users_roles);
+      await db.categories.bulkPut(bundle.categories);
+      await db.products.bulkPut(bundle.products);
+      await db.stock_levels.bulkPut(bundle.stock_levels);
+      await db.stock_movements.bulkPut(bundle.stock_movements);
+      await db.sales.bulkPut(bundle.sales);
+      await db.sale_items.bulkPut(bundle.sale_items);
+      await db.payments.bulkPut(bundle.payments);
+      await db.customers.bulkPut(bundle.customers);
+      await db.customers_credit_ledger.bulkPut(bundle.customers_credit_ledger);
+      await db.expenses.bulkPut(bundle.expenses);
+      await db.momo_parsed_messages.bulkPut(bundle.momo_parsed_messages);
+      await db.efris_tax_records.bulkPut(bundle.efris_tax_records);
+      await db.escrow_transactions.bulkPut(bundle.escrow_transactions);
+      await db.audit_logs.bulkPut(bundle.audit_logs);
+      await db.devices.bulkPut(bundle.devices);
+      await db.tax_obligations.bulkPut(bundle.tax_obligations);
+      await db.outbox.bulkPut(bundle.outbox);
+    },
+  );
+
+  await setMeta("seeded_at", new Date().toISOString());
+  await setMeta(SEED_META_KEY, SEED_VERSION);
+  const session = await getMeta<DemoSession>(SESSION_META_KEY);
+  if (!session) await setMeta(SESSION_META_KEY, defaultSession("owner"));
+
+  return { seeded: true };
+}
+
+/** Wipes everything — used by the "Reset demo data" action in Settings. */
+export async function resetDemoData() {
+  return seedDatabase(true);
+}

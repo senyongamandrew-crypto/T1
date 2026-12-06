@@ -1,0 +1,227 @@
+# Hax database schema
+
+Two databases, one shape.
+
+| | Postgres (Supabase) | IndexedDB (Dexie) |
+| --- | --- | --- |
+| Role | source of truth, multi-device | the shop's working copy on one phone |
+| File | `supabase/migrations/0001_init.sql` | `lib/db/schema.ts` |
+| Types | SQL enums | `lib/domain.ts` + `types/domain.ts` |
+
+Table names, column names and enum values are **identical** on both sides so a
+row can be replayed to PostgREST without a mapping layer.
+
+---
+
+## Entity map
+
+```mermaid
+erDiagram
+  businesses ||--o{ branches : has
+  businesses ||--o{ users_roles : employs
+  branches   ||--o{ users_roles : "pins cashier to"
+  businesses ||--o{ categories : groups
+  businesses ||--o{ suppliers : buys_from
+  categories ||--o{ products : contains
+  suppliers  ||--o{ products : supplies
+  products   ||--o{ stock_levels : "counted at"
+  branches   ||--o{ stock_levels : holds
+  products   ||--o{ stock_movements : moves
+  branches   ||--o{ sales : records
+  sales      ||--o{ sale_items : contains
+  sales      ||--o{ payments : settled_by
+  businesses ||--o{ customers : serves
+  customers  ||--o{ customers_credit_ledger : owes
+  sales      ||--o{ customers_credit_ledger : "credit sale"
+  businesses ||--o{ expenses : spends
+  businesses ||--o{ momo_parsed_messages : reconciles
+  sales      ||--o{ efris_tax_records : "files with URA"
+  sales      ||--o{ escrow_transactions : "protected order"
+  businesses ||--o{ audit_logs : "immutable trail"
+  businesses ||--o{ devices : "syncs from"
+  businesses ||--o{ sync_operations : replays
+```
+
+---
+
+## The sync block
+
+Every mutable table carries the same six columns. This is what makes a week
+offline survivable.
+
+| Column | Type | Purpose |
+| --- | --- | --- |
+| `sync_status` | `sync_status` enum | `pending` → `synced`, or `conflict` |
+| `version` | `integer` | optimistic concurrency; server rejects stale writes |
+| `created_at` | `timestamptz` | row birth, never changes |
+| `updated_at` | `timestamptz` | touched by `fn_touch()` on every update |
+| `deleted_at` | `timestamptz` | soft delete — history is never destroyed |
+| `last_device_id` | `text` | which phone wrote it (conflict forensics) |
+
+Idempotency lives in one column: `sales.client_uuid` is globally unique.
+A till that retries after a dropped response hits the unique constraint and the
+server returns the existing sale instead of charging twice.
+
+---
+
+## Tables
+
+### Tenancy
+
+| Table | Key columns | Notes |
+| --- | --- | --- |
+| `businesses` | `name`, `tin`, `business_type`, `currency`, `district`, `owner_user_id`, `efris_device_id`, `settings jsonb` | `tin` is validated as 10 digits |
+| `branches` | `business_id`, `code`, `is_default`, `opens_at`, `closes_at` | unique `(business_id, code)`; a partial unique index allows only one default branch |
+| `users_roles` | `business_id`, `branch_id`, `user_id`, `role`, `pin_hash`, `is_active` | unique `(business_id, user_id)`; `branch_id = NULL` means all branches |
+
+### Catalogue
+
+| Table | Key columns | Notes |
+| --- | --- | --- |
+| `categories` | `name`, `name_lg`, `emoji`, `sort_order` | |
+| `suppliers` | `name`, `phone`, `district` | |
+| `products` | `sku`, `barcode`, `cost_price`, `sell_price`, `wholesale_price`, `tax_rate`, `reorder_level`, `track_stock`, `expiry_tracked` | money is `bigint`; unique `(business_id, sku)`, partial unique on barcode; trigram index on `name` for search |
+| `product_batches` | `product_id`, `batch_no`, `expiry_date`, `quantity` | pharmacy/hardware expiry tracking |
+
+### Stock — movements are the truth
+
+| Table | Notes |
+| --- | --- |
+| `stock_levels` | one row per `(branch_id, product_id)`; carries its **own** `reorder_level` because a satellite shop reorders less than the main store |
+| `stock_movements` | signed `quantity`; a `CHECK` enforces direction per movement type (`sale_out` must be negative, `purchase_in` positive); the running `quantity_after` is stamped by `fn_stock_before_insert()`; `fn_apply_stock_movement()` keeps `stock_levels` in step |
+
+Movements are append-only. A wrong count is corrected with an `adjustment`,
+never an edit — which is exactly what makes the audit trail reconcilable.
+
+### Sales & money
+
+| Table | Notes |
+| --- | --- |
+| `sales` | `receipt_no` unique per business; `CHECK (total = subtotal - discount_total)`; void requires `voided_at` + `void_reason`; `client_uuid` unique |
+| `sale_items` | **snapshots** `product_name`, `unit_price`, `unit_cost` — a later price change never rewrites history; `CHECK (line_total = quantity * unit_price - discount)` |
+| `payments` | one row per movement of money; `direction in/out`; MoMo/Airtel rows must carry `provider_tx_id`, unique per business |
+| `expenses` | operating costs, `category` enum, optional supplier link |
+| `customers_credit_ledger` | **signed** `amount` (+ debt, − repayment) with `balance_after`; `CHECK` enforces sign per entry type; `entry_type` ∈ credit_sale, repayment, adjustment, writeoff |
+| `customers` | `credit_limit`, `trust_score` 0–100, unique phone per business |
+
+Kukopa is a ledger, never a "balance field". The balance is
+`balance_after` of the newest entry, and it can always be proven from the rows.
+
+### Reconciliation & compliance
+
+| Table | Notes |
+| --- | --- |
+| `momo_parsed_messages` | raw SMS preserved verbatim + parsed `amount`, `sender_phone`, `transaction_id`, `balance_after`, `confidence`; `CHECK (confidence >= 0.75 OR status IN ('needs_review','ignored'))`; unique `(business_id, transaction_id)` |
+| `efris_tax_records` | one per sale; `invoice_no` + `accepted_at` required when `status = 'accepted'`; stores the fiscal QR payload |
+| `tax_obligations` | VAT, presumptive, PAYE, KCCA — due dates drive the Growth tab |
+| `escrow_transactions` | money held until delivery; `release_code_hash`, courier, dispute reason |
+
+### Trust & sync
+
+| Table | Notes |
+| --- | --- |
+| `audit_logs` | append-only (trigger raises on UPDATE/DELETE); `before`/`after` JSONB, actor + role + device + IP |
+| `devices` | which phones sync, when they last did |
+| `sync_operations` | server-side inbox: unique `(business_id, client_op_id)` makes replay idempotent |
+| `document_sequences` | per-branch receipt counter; **no RLS policies at all**, only `fn_next_receipt_no()` (SECURITY DEFINER) can advance it, so receipt numbers cannot be forged |
+
+---
+
+## Enums (shared vocabulary)
+
+`user_role` · `business_type` · `product_unit` · `sync_status` · `sale_status` ·
+`sale_channel` · `payment_status` · `payment_method` · `payment_direction` ·
+`stock_movement_type` · `reference_type` · `credit_entry_type` ·
+`expense_category` · `momo_provider` · `momo_message_status` · `momo_source` ·
+`efris_status` · `escrow_status` · `tax_kind` · `tax_status` · `audit_action` ·
+`outbox_status`
+
+The same lists exist in `lib/domain.ts`; the UI reads labels from
+`PAYMENT_META`, `ROLE_META`, `EXPENSE_LABELS`, `STOCK_MOVEMENT_LABELS`.
+
+---
+
+## Access control matrix
+
+Enforced by RLS in `0002_rls.sql`. `⛔` = no policy exists for that verb.
+
+| Table | Select | Insert | Update | Delete |
+| --- | --- | --- | --- | --- |
+| `businesses` | member | self (owner) | owner | ⛔ |
+| `branches` | member | manager+ | manager+ | ⛔ |
+| `users_roles` | member | owner | owner | ⛔ |
+| `products` | member (cashier: not deleted) | manager+ | manager+ *(cost guard)* | owner |
+| `stock_levels` | member | manager+ | manager+ | ⛔ |
+| `stock_movements` | member | manager+ **or** cashier `sale_out` | ⛔ immutable | ⛔ immutable |
+| `sales` | member | member (own branch) | manager+ *(void guard)* | ⛔ immutable |
+| `sale_items` | member | member | manager+ | ⛔ immutable |
+| `payments` | member | member | manager+ | ⛔ immutable |
+| `customers` | member | member | manager+ | ⛔ |
+| `customers_credit_ledger` | member | credit_sale/repayment by member, others manager+ | ⛔ immutable | ⛔ immutable |
+| `expenses` | manager+ | manager+ | manager+ | manager+ |
+| `momo_parsed_messages` | member | member | manager+ | ⛔ |
+| `efris_tax_records` | member | member | manager+ | ⛔ |
+| `tax_obligations` | member | manager+ | manager+ | ⛔ |
+| `escrow_transactions` | member | member | manager+ | ⛔ |
+| `audit_logs` | manager+ | member | ⛔ immutable | ⛔ immutable |
+| `devices` / `sync_operations` | member | member | member | ⛔ / member |
+| `document_sequences` | ⛔ | ⛔ | ⛔ | ⛔ |
+
+Helpers: `current_user_role(business)`, `is_member()`, `is_owner()`,
+`is_manager_up()`, `can_access_branch()` — all `SECURITY DEFINER` with a pinned
+`search_path` to prevent search-path hijacking.
+
+### Trigger-level guards
+
+| Trigger | Effect |
+| --- | --- |
+| `fn_guard_product_cost` | Cashier updating `cost_price`, `wholesale_price` or `supplier_id` → `PERMISSION_DENIED` |
+| `fn_guard_sale_void` | Cashier void → writes a `permission_denied` audit row, then raises |
+| `fn_guard_sale_void` | Void without a ≥5-character reason → `check_violation` |
+| `fn_immutable` | Any UPDATE/DELETE on audit, sales, sale_items, payments, movements, credit ledger |
+| `fn_audit` | Auto-writes an audit row for products, stock, expenses, escrow, staff |
+| `fn_stock_before_insert` / `fn_apply_stock_movement` | Stamps the running balance, then upserts `stock_levels` |
+
+### Owner-only profit
+
+`get_profit_summary(business, from, to, branch?)` raises
+`PERMISSION_DENIED` unless `is_owner()` is true. Revenue, COGS, gross profit,
+VAT, operating costs, net profit, sale count and average ticket come back in one
+row. Stock purchases are excluded from operating costs because they are already
+in COGS.
+
+---
+
+## Views
+
+| View | Purpose |
+| --- | --- |
+| `v_low_stock` | products at or below their **branch** reorder point, with `is_out_of_stock` |
+| `v_credit_balances` | per-customer balance, overdue amount, days overdue and `over_limit`, derived from the ledger (newest balance minus invoices not yet due) |
+| `v_sales_daily` | daily revenue, cost, gross profit, VAT and credit given per branch (Africa/Kampala day boundary) |
+
+All three use `security_invoker = true`, so RLS applies to the caller.
+
+---
+
+## Indexing strategy
+
+Written for the two queries a shop actually runs: "today's sales at this
+branch" and "what is running out".
+
+- `sales (branch_id, sale_at desc)` and `(business_id, status, sale_at desc)`
+- `sales (sync_status, updated_at) WHERE sync_status <> 'synced'` — the outbox scan
+- `stock_movements (product_id, occurred_at desc)`, `(branch_id, occurred_at desc)`
+- `customers_credit_ledger (customer_id, occurred_at desc)` and `(business_id, due_date)`
+- `stock_levels` partial index `WHERE quantity <= reorder_level`
+- `products` trigram index on `name` for counter search
+
+---
+
+## Translation review status
+
+The Luganda dictionary (`lib/i18n/lg.ts`) is written in shop-floor Luganda and is
+type-complete (all ~150 keys). Before public launch it needs a native speaker
+pass on: `ledgers.trustScore`, `stock.reorder`, `growth.creditAging`,
+`escrow.released`, and the tax vocabulary (`tax.presumptive`,
+`tax.obligations`), where Ugandan usage varies by region.

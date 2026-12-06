@@ -1,0 +1,79 @@
+/**
+ * Dexie schema — the offline mirror of the Postgres database.
+ *
+ * Rules:
+ *  - Table names match the Postgres table names exactly (1:1 sync mapping).
+ *  - Index every field the UI filters or sorts on, so a shop with 5,000
+ *    products still opens instantly on a 1GB-RAM Android.
+ *  - Compound indexes use Dexie's `[a+b]` syntax, e.g. `[branch_id+sale_at]`.
+ *  - No index on JSON blobs (settings/payload) — they are read as whole rows.
+ */
+import type Dexie from "dexie";
+
+export const DB_NAME = "hax_v1";
+export const SCHEMA_VERSION = 1;
+
+/** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
+export const STORES = {
+  businesses: "id, name",
+  branches: "id, business_id, is_default, code",
+  users_roles: "id, business_id, user_id, role, branch_id",
+  categories: "id, business_id, sort_order",
+  products:
+    "id, business_id, sku, barcode, name, category_id, [business_id+is_active]",
+  stock_levels: "id, business_id, branch_id, product_id, [branch_id+product_id]",
+  stock_movements:
+    "id, business_id, branch_id, product_id, movement_type, occurred_at, sync_status, [branch_id+occurred_at]",
+  sales:
+    "id, business_id, branch_id, receipt_no, sale_at, status, customer_id, sync_status, client_uuid, [branch_id+sale_at], [business_id+status]",
+  sale_items: "id, sale_id, business_id, product_id, [sale_id+product_id]",
+  payments:
+    "id, business_id, branch_id, sale_id, method, paid_at, direction, sync_status, reconciled",
+  customers: "id, business_id, phone, name, [business_id+phone]",
+  customers_credit_ledger:
+    "id, business_id, branch_id, customer_id, entry_type, occurred_at, sync_status, [customer_id+occurred_at]",
+  expenses:
+    "id, business_id, branch_id, category, spent_at, sync_status, [branch_id+spent_at]",
+  momo_parsed_messages:
+    "id, business_id, provider, status, message_at, transaction_id",
+  efris_tax_records: "id, business_id, branch_id, sale_id, status, submitted_at",
+  escrow_transactions: "id, business_id, branch_id, sale_id, status, held_at",
+  audit_logs: "id, business_id, branch_id, action, table_name, created_at, [business_id+created_at]",
+  devices: "id, business_id, last_seen_at",
+  tax_obligations: "id, business_id, kind, due_date, status",
+  /** Client-only: the write-ahead queue that drains to Postgres. */
+  outbox: "id, business_id, entity, entity_id, status, created_at, [status+created_at]",
+  /** Client-only: seed version, session prefs, last pull cursor. */
+  meta: "key",
+} satisfies Record<string, string>;
+
+export type TableName = keyof typeof STORES;
+
+/**
+ * Tables the Cashier role must not be able to read locally.
+ * Mirrors the RLS policies in supabase/migrations/0002_rls.sql.
+ */
+export const CASHIER_RESTRICTED_TABLES: TableName[] = ["audit_logs"];
+
+export const SYNCABLE_TABLES: TableName[] = [
+  "branches",
+  "users_roles",
+  "categories",
+  "products",
+  "stock_levels",
+  "stock_movements",
+  "sales",
+  "sale_items",
+  "payments",
+  "customers",
+  "customers_credit_ledger",
+  "expenses",
+  "momo_parsed_messages",
+  "efris_tax_records",
+  "escrow_transactions",
+  "audit_logs",
+];
+
+export function buildStores(db: Dexie) {
+  return STORES;
+}

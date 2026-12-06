@@ -1,0 +1,181 @@
+# Architecture notes
+
+Why the code is shaped this way, and what to keep true as modules land.
+
+---
+
+## 1. Rendering & data flow
+
+Hax is a client-rendered app shell with static routes.
+
+```
+Next.js App Router (all routes prerendered)
+   └── <AppProviders>            theme · i18n · session · sync · toasts
+         └── AppShell            sidebar (≥lg) / masthead + bottom tabs (<lg)
+               └── feature screen
+                     └── useLiveQuery(...)  ──▶ Dexie  ──▶ IndexedDB
+```
+
+No server round-trip is required to render anything. That is deliberate: the
+first paint must not depend on a network the shop does not have. `SessionProvider`
+seeds IndexedDB on mount; every screen reads through `useLiveQuery`, so a write
+anywhere re-renders everywhere.
+
+The only server components are route files that export metadata. Anything with
+state is a client component inside `features/`.
+
+---
+
+## 2. Feature-first boundaries
+
+```
+features/pos/          Module 1 — till, cart, payments, receipts
+features/inventory/    Module 2 — products, stock, movements, transfers
+features/ledgers/      Module 3 — customers, kukopa, expenses, cashbook
+features/momo-reconcile/ Module 4 — SMS parsing, matching
+features/credit-tax/   Module 5 — credit control, EFRIS, tax obligations
+features/escrow/       Module 6 — protected orders
+features/growth/       owner insights (reads across modules)
+features/home/         dashboard (composes read-only summaries)
+features/settings/     business, branches, staff, devices
+```
+
+Rules:
+
+1. **A feature never imports another feature.** Composition happens in a page.
+   `features/ledgers/ledgers-preview.tsx` composes the MoMo, tax and escrow
+   panels because the Ledgers tab is their host — that is a page-level
+   composition, not a cross-feature dependency.
+2. **Shared logic goes to `lib/`**, shared chrome to `components/`.
+3. **A screen owns its queries.** Hooks in `lib/hooks/*` are per-screen read
+   models, not a global store. There is no Redux, and there should not be:
+   IndexedDB *is* the store, and Dexie already notifies subscribers.
+
+---
+
+## 3. The offline layer
+
+`lib/db/schema.ts` is the contract. Every store declares exactly the indexes the
+UI filters on, because scanning 5,000 products on a 1 GB phone is not free.
+
+Writes follow one pattern — **row + outbox row in the same Dexie transaction**:
+
+```ts
+await db.transaction("rw", db.sales, db.outbox, async () => {
+  await db.sales.put({ ...sale, sync_status: "pending" });
+  await db.outbox.add({ id: opId, entity: "sales", entity_id: sale.id, op: "upsert", ... });
+});
+```
+
+`drainQueue()` replays oldest-first and stops at the first hard failure so
+ordering is preserved: a sale must reach the server before the stock movement it
+caused. Conflicts are *kept*, not swallowed — they surface in the sync drawer
+until a human decides which version matches the cash drawer.
+
+The transport is a single object:
+
+```ts
+export const demoTransport: Transport = { async push(op) { ... } };
+```
+
+Swapping it for Supabase is a ~15-line change; retries, backoff, conflict
+marking and the UI all keep working.
+
+---
+
+## 4. Session, roles and the demo switch
+
+`SessionProvider` holds the tenant context (business, branches, current branch,
+current staff, role) and persists it to IndexedDB `meta`, so a reload restores
+the shop.
+
+Role switching is a **demo affordance** (there is no auth backend yet). It is
+honest about it in the UI, and it exercises the real permission matrix from
+`lib/domain.ts`. When auth lands, `role` comes from the JWT and the switch is
+deleted — nothing else changes, because every consumer already asks
+`can("sale.void")` rather than checking `role === "owner"` inline.
+
+**Client RBAC is UX only.** The server's RLS policies and triggers are the
+authority; see `docs/SCHEMA.md`.
+
+---
+
+## 5. Theme system
+
+Two independent axes on `<html>`:
+
+| Axis | Mechanism | Values |
+| --- | --- | --- |
+| Appearance | `class="dark"` via `next-themes` | light · dark · system |
+| Contrast | `class="outdoor"` via `OutdoorProvider` | on · off |
+
+All colour lives in CSS custom properties in `app/globals.css`, consumed by
+Tailwind (`bg-card`, `text-muted-foreground`, `bg-brand`). Components never
+hard-code hex values — the only exceptions are fixed brand accents on the
+payment-rail chips, where MTN yellow and Airtel red are trademarks.
+
+Because tokens are HSL triples, opacity modifiers work everywhere
+(`bg-success/12`), which is how the entire "quiet badge" language is built.
+
+---
+
+## 6. i18n
+
+`lg.ts` is typed as `Record<TranslationKey, string>`, so:
+
+- adding a key to `en.ts` breaks the build until Luganda is added;
+- removing a key leaves an unused-string warning in review;
+- components call `t("nav.sell")` and never concatenate translations.
+
+Interpolation is `{count}` style. Number/date formatting stays in `lib/format.ts`
+(UGX, phone normalisation, MoMo rail detection from prefix) rather than in the
+dictionary, because currency rules are not language rules.
+
+The language choice is stored in both `localStorage` and a cookie so a future
+server-rendered surface can read it without a flash.
+
+---
+
+## 7. Performance budget
+
+The target device is a 1–2 GB Android on 3G.
+
+- No charting library: sparklines and bars are CSS/SVG (`components/shared/sparkbars.tsx`).
+- No icon font: `lucide-react` tree-shakes to the icons used.
+- No data library on the server; Dexie live queries replace fetch waterfalls.
+- Fonts are two variable WOFF2 files via `@fontsource` (self-hosted, no Google
+  Fonts request), subset by the browser.
+- Route JS is 7–11 kB per tab on top of a 103 kB shared baseline.
+- The service worker caches the shell only; **data is never cached there** — it
+  lives in IndexedDB where the app can reason about it.
+
+---
+
+## 8. QA scripts (no browser needed)
+
+| Script | What it proves |
+| --- | --- |
+| `scripts/check-seed.ts` | 750+ sales, unique ids, referential integrity, `total = subtotal − discount`, every customer's running balance equals the sum of their entries |
+| `scripts/check-credit.ts` | kukopa balances, overdue split, 30-day revenue vs COGS vs opex |
+| `scripts/check-branches.ts` | per-branch sales, low stock and stock value |
+| `scripts/check-db.ts` | seeds a real (fake) IndexedDB, runs every query shape the UI uses, then drains the sync queue and asserts the conflict survives |
+| `scripts/make-icons.mjs` | renders the PWA icon set from one SVG |
+
+These exist because the interesting failures in an offline app are data
+failures, and they reproduce faster in Node than in a browser.
+
+---
+
+## 9. Decisions log
+
+| Decision | Why |
+| --- | --- |
+| Money as `bigint` whole shillings | UGX has no practical minor unit; floats lose shillings over a month of trading |
+| Snapshot cost/price on `sale_items` | margins must survive a price change |
+| Append-only financial tables | a shop that can edit its own history cannot be audited, and cannot reconcile cash |
+| Per-branch `reorder_level` on `stock_levels` | a Nakawa stall does not reorder a Kikuubo warehouse quantity |
+| `client_uuid` for idempotency | the classic offline bug is a double-charged retry |
+| `document_sequences` with no client policy | receipt numbers are a fraud surface |
+| Soft deletes everywhere | voided/archived rows must still reconcile against cash |
+| Simulated sync transport | proves the queue without pretending a backend exists |
+| Luganda typed, not optional | a half-translated app is worse than an English one |

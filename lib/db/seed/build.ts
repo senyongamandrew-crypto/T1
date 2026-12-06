@@ -1,0 +1,931 @@
+/**
+ * Demo data builder. Pure functions: given a "now", it returns every row that
+ * the app needs, so the same shop can be rebuilt deterministically in tests.
+ *
+ * The story it tells:
+ *   - A Kikuubo general trader, 3 branches, 4 staff, 30 products.
+ *   - 30 days of trading with a believable mix of cash / MoMo / kukopa.
+ *   - Wandegeya branch opened 10 days ago (so branch comparison has a story).
+ *   - A handful of today's rows are still "pending" / "conflict" to exercise
+ *     the offline sync badge.
+ */
+import type {
+  AuditLog, Branch, Business, Category, CreditEntry, Customer, Device,
+  EfrisRecord, EscrowTransaction, Expense, MomoMessage, OutboxOp, Payment,
+  Product, Sale, SaleItem, StockLevel, StockMovement, TaxObligation,
+  UserRoleRecord,
+} from "@/types/domain";
+import type { PaymentMethod, UserRole } from "@/lib/domain";
+import { BUSINESS, BRANCHES, BUSINESS_ID, CATEGORIES, CUSTOMERS, EXPENSES, PRODUCTS, STAFF, SUPPLIERS } from "./catalog";
+
+/* -------------------------------------------------------------------------- */
+/* helpers                                                                     */
+/* -------------------------------------------------------------------------- */
+
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const rand = mulberry32(20251206);
+const rint = (min: number, max: number) => Math.floor(rand() * (max - min + 1)) + min;
+const pick = <T>(arr: readonly T[]): T => arr[Math.floor(rand() * arr.length)];
+const chance = (p: number) => rand() < p;
+const roundTo = (n: number, step: number) => Math.round(n / step) * step;
+
+function weightedPick<T extends { weight: number }>(items: T[]): T {
+  const total = items.reduce((s, i) => s + i.weight, 0);
+  let r = rand() * total;
+  for (const item of items) {
+    r -= item.weight;
+    if (r <= 0) return item;
+  }
+  return items[items.length - 1];
+}
+
+const at = (base: Date, daysAgo: number, hour: number, minute = 0) => {
+  const d = new Date(base);
+  d.setDate(d.getDate() - daysAgo);
+  const h = Math.floor(hour);
+  const m = Math.floor((hour - h) * 60) + minute;
+  d.setHours(h, m, rint(0, 59), 0);
+  return d;
+};
+
+const iso = (d: Date) => d.toISOString();
+
+function syncCols(atIso: string, opts: { pending?: boolean; conflict?: boolean } = {}) {
+  return {
+    sync_status: opts.conflict ? "conflict" as const : opts.pending ? "pending" as const : "synced" as const,
+    version: 1,
+    created_at: atIso,
+    updated_at: atIso,
+    deleted_at: null,
+    last_device_id: "dev_techo_kkb",
+  };
+}
+
+export const DEVICE_IDS = {
+  main: "dev_techo_kkb",
+  manager: "dev_samsung_nkw",
+  web: "dev_web_desktop",
+};
+
+/* -------------------------------------------------------------------------- */
+/* build                                                                       */
+/* -------------------------------------------------------------------------- */
+
+export type SeedBundle = {
+  businesses: Business[];
+  branches: Branch[];
+  users_roles: UserRoleRecord[];
+  categories: Category[];
+  products: Product[];
+  stock_levels: StockLevel[];
+  stock_movements: StockMovement[];
+  sales: Sale[];
+  sale_items: SaleItem[];
+  payments: Payment[];
+  customers: Customer[];
+  customers_credit_ledger: CreditEntry[];
+  expenses: Expense[];
+  momo_parsed_messages: MomoMessage[];
+  efris_tax_records: EfrisRecord[];
+  escrow_transactions: EscrowTransaction[];
+  audit_logs: AuditLog[];
+  devices: Device[];
+  tax_obligations: TaxObligation[];
+  outbox: OutboxOp[];
+};
+
+type StaffRef = { id: string; name: string; phone: string };
+
+const STAFF_BY_ROLE: Record<UserRole, StaffRef> = {
+  owner: { id: "usr_owner", name: "Ssemakula Andrew", phone: "+256772401882" },
+  manager: { id: "usr_manager", name: "Namuli Patricia", phone: "+256700233109" },
+  cashier: { id: "usr_cashier_brian", name: "Okello Brian", phone: "+256782661004" },
+};
+
+const CASHIER_BY_BRANCH: Record<string, StaffRef> = {
+  br_kikuubo: { id: "usr_cashier_brian", name: "Okello Brian", phone: "+256782661004" },
+  br_nakawa: { id: "usr_cashier_joan", name: "Nakimuli Joan", phone: "+256759118730" },
+  br_wandegeya: { id: "usr_manager", name: "Namuli Patricia", phone: "+256700233109" },
+};
+
+export function buildSeed(now: Date = new Date()): SeedBundle {
+  /* ---------------------------------------------------------------- tenancy */
+  const business: Business = {
+    ...BUSINESS,
+    settings: {
+      low_stock_alerts: true,
+      receipt_footer: "Thank you — Webale nyo! Goods sold are not returnable after 7 days.",
+      vat_registered: true,
+      vat_rate: 18,
+      default_reorder_window_days: 7,
+    },
+    created_at: iso(at(now, 420, 9)),
+    updated_at: iso(at(now, 1, 18)),
+    deleted_at: null,
+  };
+
+  const branches: Branch[] = BRANCHES.map((b) => ({
+    ...b,
+    business_id: BUSINESS_ID,
+    created_at: iso(at(now, b.id === "br_wandegeya" ? 10 : 400, 9)),
+    updated_at: iso(at(now, 2, 12)),
+    deleted_at: null,
+  }));
+
+  const users_roles: UserRoleRecord[] = STAFF.map((s, i) => ({
+    ...s,
+    business_id: BUSINESS_ID,
+    user_id: s.id,
+    last_seen_at: iso(at(now, 0, 8 + i)),
+    ...syncCols(iso(at(now, 300, 9))),
+  }));
+
+  const categories: Category[] = CATEGORIES.map((c, i) => ({
+    ...c,
+    business_id: BUSINESS_ID,
+    sort_order: i,
+    ...syncCols(iso(at(now, 400, 8))),
+  }));
+
+  const products: Product[] = PRODUCTS.map((p) => ({
+    id: p.id,
+    business_id: BUSINESS_ID,
+    sku: p.sku,
+    barcode: p.barcode,
+    name: p.name,
+    name_lg: p.name_lg,
+    category_id: p.category_id,
+    supplier_id: p.supplier_id,
+    unit: p.unit,
+    cost_price: p.cost_price,
+    sell_price: p.sell_price,
+    wholesale_price: p.wholesale_price,
+    tax_rate: p.tax_rate,
+    track_stock: true,
+    reorder_level: p.reorder_level,
+    expiry_tracked: p.expiry_tracked,
+    emoji: p.emoji,
+    is_active: true,
+    ...syncCols(iso(at(now, 380, 9))),
+  }));
+
+  const customers: Customer[] = CUSTOMERS.map((c, i) => ({
+    ...c,
+    business_id: BUSINESS_ID,
+    last_activity_at: iso(at(now, 24 - i, 12)),
+    ...syncCols(iso(at(now, 200 - i * 7, 10))),
+  }));
+
+  /* ------------------------------------------------------------------ sales */
+  const sales: Sale[] = [];
+  const saleItems: SaleItem[] = [];
+  const payments: Payment[] = [];
+  const creditEntries: CreditEntry[] = [];
+  const receiptCounters: Record<string, number> = { KKB: 118, NKW: 46, WDG: 3 };
+  const branchByCode: Record<string, Branch> = Object.fromEntries(branches.map((b) => [b.code, b]));
+
+  type PendingCredit = { saleId: string; customerId: string; amount: number; at: Date; dueDate: string; branchId: string; customerName: string };
+  const pendingCredits: PendingCredit[] = [];
+
+  const saleVolume: { branch: Branch; perDay: [number, number]; windowDays: number }[] = [
+    { branch: branchByCode.KKB, perDay: [14, 19], windowDays: 30 },
+    { branch: branchByCode.NKW, perDay: [7, 10], windowDays: 30 },
+    { branch: branchByCode.WDG, perDay: [3, 5], windowDays: 10 },
+  ];
+
+  const openHour = 7.5;
+  const closeHour = 20;
+  const nowHour = now.getHours() + now.getMinutes() / 60;
+
+  for (let daysAgo = 29; daysAgo >= 0; daysAgo--) {
+    for (const { branch, perDay, windowDays } of saleVolume) {
+      if (daysAgo > windowDays) continue;
+
+      let count = rint(perDay[0], perDay[1]);
+      // Sunday in Kikuubo is a thin day.
+      const dow = new Date(at(now, daysAgo, 12)).getDay();
+      if (dow === 0) count = Math.max(3, Math.round(count * 0.6));
+      if (daysAgo === 0) count = Math.max(4, Math.round(count * 0.8));
+
+      for (let s = 0; s < count; s++) {
+        // Peak hours: 10:00–13:00 and 16:00–19:00
+        let hour: number;
+        if (chance(0.62)) hour = rint(10, 13) + rand();
+        else hour = rint(16, 19) + rand();
+        if (daysAgo === 0) {
+          const start = Math.max(openHour, nowHour - 6);
+          const end = Math.max(start + 0.25, Math.min(nowHour, closeHour));
+          hour = start + rand() * (end - start);
+        } else {
+          hour = Math.min(closeHour - 0.2, Math.max(openHour + 0.2, hour));
+        }
+
+        const saleAt = at(now, daysAgo, hour);
+        const code = branch.code;
+        receiptCounters[code] += 1;
+        const seq = receiptCounters[code];
+        const receiptNo = `${code}-${String(seq).padStart(4, "0")}`;
+
+        const isManager = chance(0.18);
+        const staff = isManager
+          ? (chance(0.35) ? STAFF_BY_ROLE.owner : STAFF_BY_ROLE.manager)
+          : CASHIER_BY_BRANCH[branch.id];
+
+        // basket
+        const lineCount = weightedPick([
+          { weight: 42, n: 1 }, { weight: 32, n: 2 }, { weight: 18, n: 3 }, { weight: 8, n: 4 },
+        ]).n;
+        const chosen = new Map<string, number>();
+        for (let l = 0; l < lineCount; l++) {
+          const p = weightedPick(PRODUCTS.filter((x) => x.stock > 0 || (chance(0.02))));
+          const qty = p.cost_price > 25000 ? rint(1, 2) : p.cost_price > 8000 ? rint(1, 3) : rint(1, 5);
+          chosen.set(p.id, (chosen.get(p.id) ?? 0) + qty);
+        }
+
+        const saleId = `sale_${code.toLowerCase()}_${String(seq).padStart(4, "0")}`;
+        let subtotal = 0;
+        let costTotal = 0;
+        let taxTotal = 0;
+
+        for (const [productId, qty] of chosen) {
+          const p = PRODUCTS.find((x) => x.id === productId)!;
+          const discount = chance(0.1) && isManager ? roundTo(rint(300, 2500), 100) : 0;
+          const lineTotal = p.sell_price * qty - discount;
+          const lineCost = p.cost_price * qty;
+          subtotal += lineTotal;
+          costTotal += lineCost;
+          taxTotal += Math.round((lineTotal * p.tax_rate) / (100 + p.tax_rate));
+          const itemAt = iso(saleAt);
+          saleItems.push({
+            id: `si_${saleId}_${p.id}`,
+            sale_id: saleId,
+            business_id: BUSINESS_ID,
+            product_id: p.id,
+            product_name: p.name,
+            quantity: qty,
+            unit_price: p.sell_price,
+            unit_cost: p.cost_price,
+            discount,
+            line_total: lineTotal,
+            is_voided: false,
+            ...syncCols(itemAt),
+          });
+        }
+
+        // payment mix
+        const methodRoll = rand();
+        let method: PaymentMethod;
+        if (methodRoll < 0.57) method = "cash";
+        else if (methodRoll < 0.75) method = "mtn_momo";
+        else if (methodRoll < 0.84) method = "airtel_money";
+        else if (methodRoll < 0.87) method = "escrow";
+        else method = "credit";
+
+        let customer: { id: string; name: string; phone: string } | null = null;
+        if (method === "credit" || method === "escrow" || chance(0.12)) {
+          customer = weightedPick([
+            { weight: 9, ...CUSTOMERS[0] }, { weight: 2, ...CUSTOMERS[1] },
+            { weight: 6, ...CUSTOMERS[2] }, { weight: 11, ...CUSTOMERS[3] },
+            { weight: 3, ...CUSTOMERS[4] }, { weight: 1, ...CUSTOMERS[5] },
+            { weight: 4, ...CUSTOMERS[6] },
+          ]);
+        }
+
+        const total = subtotal;
+        let amountPaid = total;
+        let status: Sale["status"] = "completed";
+        let paymentStatus: Sale["payment_status"] = "paid";
+        let balanceDue = 0;
+
+        if (method === "credit") {
+          // 30% of credit sales get a cash deposit
+          const deposit = chance(0.3) ? roundTo(total * (0.2 + rand() * 0.4), 500) : 0;
+          amountPaid = Math.min(deposit, total);
+          balanceDue = total - amountPaid;
+          paymentStatus = amountPaid > 0 ? "partial" : "unpaid";
+          pendingCredits.push({
+            saleId, customerId: customer!.id, amount: balanceDue,
+            at: saleAt, dueDate: iso(new Date(saleAt.getTime() + 14 * 86400000)),
+            branchId: branch.id, customerName: customer!.name,
+          });
+          if (amountPaid > 0) {
+            payments.push({
+              id: `pay_${saleId}_dep`,
+              business_id: BUSINESS_ID, branch_id: branch.id, sale_id: saleId,
+              customer_id: customer!.id, expense_id: null, direction: "in",
+              method: "cash", amount: amountPaid, reference: "cash deposit",
+              provider_tx_id: null, momo_sender_name: null, momo_sender_phone: null,
+              received_by: staff.id, received_by_name: staff.name,
+              paid_at: iso(saleAt), reconciled: true, momo_message_id: null,
+              escrow_id: null, note: "Deposit on kukopa sale",
+              ...syncCols(iso(saleAt)),
+            });
+          }
+        } else if (method === "cash" || method === "mtn_momo" || method === "airtel_money") {
+          const txRef = method === "cash"
+            ? "cash"
+            : `${method === "mtn_momo" ? "MP" : "AT"}${rint(100000000, 999999999)}`;
+          payments.push({
+            id: `pay_${saleId}`,
+            business_id: BUSINESS_ID, branch_id: branch.id, sale_id: saleId,
+            customer_id: customer?.id ?? null, expense_id: null, direction: "in",
+            method, amount: total, reference: txRef,
+            provider_tx_id: method === "cash" ? null : txRef,
+            momo_sender_name: method === "cash" ? null : (customer?.name ?? staff.name.toUpperCase()),
+            momo_sender_phone: method === "cash" ? null : (customer?.phone ?? staff.phone),
+            received_by: staff.id, received_by_name: staff.name,
+            paid_at: iso(saleAt), reconciled: method === "cash" ? true : chance(0.86),
+            momo_message_id: null, escrow_id: null, note: null,
+            ...syncCols(iso(saleAt)),
+          });
+        } else {
+          // escrow: buyer paid Hax, funds held until delivery
+          amountPaid = 0; balanceDue = 0; paymentStatus = "paid";
+        }
+
+        const isToday = daysAgo === 0;
+        const isMainCounter = branch.id === "br_kikuubo";
+        const pending = isToday && (isMainCounter ? s >= count - 3 : s === 0);
+        const conflict = isToday && isMainCounter && s === count - 2;
+
+        sales.push({
+          id: saleId,
+          business_id: BUSINESS_ID,
+          branch_id: branch.id,
+          receipt_no: receiptNo,
+          customer_id: customer?.id ?? null,
+          customer_name: customer?.name ?? null,
+          served_by: staff.id,
+          served_by_name: staff.name,
+          channel: weightedPick([
+            { weight: 78, v: "walk_in" as const }, { weight: 10, v: "whatsapp" as const },
+            { weight: 5, v: "phone_call" as const }, { weight: 5, v: "delivery" as const },
+            { weight: 2, v: "market_day" as const },
+          ]).v,
+          status,
+          subtotal: total,
+          discount_total: 0,
+          tax_total: taxTotal,
+          total,
+          amount_paid: amountPaid,
+          balance_due: balanceDue,
+          payment_status: paymentStatus,
+          cost_total: costTotal,
+          note: null,
+          sale_at: iso(saleAt),
+          voided_at: null,
+          voided_by: null,
+          void_reason: null,
+          device_id: branch.id === "br_kikuubo" ? DEVICE_IDS.main : DEVICE_IDS.manager,
+          client_uuid: `cu_${saleId}`,
+          ...syncCols(iso(saleAt), { pending, conflict }),
+        });
+      }
+    }
+  }
+
+  /* --------------------------------------------------- voids & parked sales */
+  // Voids are historical (yesterday and earlier) so today's dashboard stays whole.
+  const voidTargets = sales
+    .filter((s) => s.status === "completed" && new Date(s.sale_at).toDateString() !== now.toDateString())
+    .slice(-4);
+  for (const [idx, sale] of voidTargets.entries()) {
+    const when = new Date(new Date(sale.sale_at).getTime() + 45 * 60000);
+    sale.status = "voided";
+    sale.voided_at = iso(when);
+    sale.voided_by = "Namuli Patricia";
+    sale.void_reason = idx === 0 ? "Customer changed mind before leaving" : "Wrong price keyed at counter";
+    sale.updated_at = iso(when);
+    sale.sync_status = "synced";
+  }
+
+  // Two held (parked) sales from this morning
+  for (let i = 0; i < 2; i++) {
+    const src = sales[sales.length - 1 - i * 3];
+    sales.push({
+      ...src,
+      id: `sale_park_${i + 1}`,
+      receipt_no: `HOLD-${i + 1}`,
+      status: "parked",
+      note: i === 0 ? "Waiting for customer to bring balance" : "Customer went to M-Pesa agent",
+      sale_at: iso(at(now, 0, Math.max(8, nowHour - 1.5))),
+      amount_paid: 0,
+      payment_status: "unpaid",
+      voided_at: null,
+      voided_by: null,
+      void_reason: null,
+      sync_status: "synced",
+      version: 1,
+    });
+  }
+
+  /* ------------------------------------------------------- credit ledger */
+  const scheduledRepayDays = [22, 15, 8, 2];
+  const SLOW_PAYERS = new Set(["cus_ssempala", "cus_mukasa"]);
+  const byCustomer = new Map<string, PendingCredit[]>();
+  for (const c of pendingCredits) {
+    if (!byCustomer.has(c.customerId)) byCustomer.set(c.customerId, []);
+    byCustomer.get(c.customerId)!.push(c);
+  }
+
+  // Seeded legacy balances so the ageing report has real overdue debt.
+  const legacy: Record<string, { daysAgo: number; amount: number; branch: string; note: string }[]> = {
+    cus_ssempala: [{ daysAgo: 44, amount: 165000, branch: "br_kikuubo", note: "Cement on credit — site at Ttula" }],
+    cus_mukasa: [{ daysAgo: 33, amount: 118000, branch: "br_nakawa", note: "Iron sheets for school repair" }],
+    cus_kato: [{ daysAgo: 22, amount: 260000, branch: "br_kikuubo", note: "Restaurant weekly stock" }],
+    cus_nakato: [{ daysAgo: 27, amount: 140000, branch: "br_kikuubo", note: "Sugar & posho for the food stall" }],
+  };
+
+  for (const customer of customers) {
+    const events: { at: Date; kind: "credit_sale" | "repayment"; amount: number; saleId?: string; branchId: string; note: string; dueDate?: string }[] = [];
+
+    for (const l of legacy[customer.id] ?? []) {
+      events.push({
+        at: at(now, l.daysAgo, 11), kind: "credit_sale", amount: l.amount,
+        branchId: l.branch, note: l.note,
+        dueDate: iso(new Date(at(now, l.daysAgo, 11).getTime() + 14 * 86400000)),
+      });
+    }
+    for (const c of byCustomer.get(customer.id) ?? []) {
+      events.push({ at: c.at, kind: "credit_sale", amount: c.amount, saleId: c.saleId, branchId: c.branchId, note: "Kukopa at counter", dueDate: c.dueDate });
+    }
+    // Two customers stopped paying — this is the ageing report's reason to exist.
+    const isSlowPayer = SLOW_PAYERS.has(customer.id);
+    if (!isSlowPayer) {
+      for (const d of scheduledRepayDays) {
+        events.push({ at: at(now, d, 17, 30), kind: "repayment", amount: 0, branchId: "br_kikuubo", note: "Repayment received" });
+      }
+    }
+    events.sort((a, b) => a.at.getTime() - b.at.getTime());
+
+    let balance = 0;
+    for (const e of events) {
+      let amount = e.amount;
+      if (e.kind === "repayment") {
+        if (balance <= 0) continue;
+        if (balance < 25000) continue;
+        // A paying customer clears 80–90% of the balance each settlement.
+        amount = -Math.max(1000, roundTo(balance * (0.8 + rand() * 0.1), 1000));
+        amount = Math.max(amount, -balance);
+      }
+      balance += amount;
+      const entry: CreditEntry = {
+        id: `cr_${customer.id}_${creditEntries.length}`,
+        business_id: BUSINESS_ID,
+        branch_id: e.branchId,
+        customer_id: customer.id,
+        customer_name: customer.name,
+        entry_type: e.kind,
+        amount,
+        balance_after: balance,
+        sale_id: e.saleId ?? null,
+        payment_id: null,
+        due_date: e.kind === "credit_sale" ? (e.dueDate ?? null) : null,
+        note: e.note,
+        recorded_by: "usr_manager",
+        recorded_by_name: "Namuli Patricia",
+        occurred_at: iso(e.at),
+        ...syncCols(iso(e.at)),
+      };
+      creditEntries.push(entry);
+    }
+    customer.last_activity_at = iso(events.at(-1)?.at ?? at(now, 20, 12));
+  }
+  // Newest customers with zero activity
+  for (const c of customers) {
+    if (!c.last_activity_at) c.last_activity_at = iso(at(now, 6, 12));
+  }
+
+  /* -------------------------------------------------------------- expenses */
+  const expenses: Expense[] = EXPENSES.map((e, i) => {
+    const when = at(now, e.days_ago, 9 + (i % 8));
+    return {
+      id: `exp_${i + 1}`,
+      business_id: BUSINESS_ID,
+      branch_id: e.category === "rent" || e.category === "licensing" ? "br_kikuubo" : (i % 3 === 0 ? "br_nakawa" : "br_kikuubo"),
+      category: e.category,
+      description: e.description,
+      amount: e.amount,
+      payment_method: e.method,
+      paid_to: e.paid_to,
+      spent_by: i % 4 === 0 ? "usr_manager" : "usr_owner",
+      spent_by_name: i % 4 === 0 ? "Namuli Patricia" : "Ssemakula Andrew",
+      spent_at: iso(when),
+      receipt_ref: `RCPT-${1000 + i}`,
+      is_recurring: e.recurring,
+      ...syncCols(iso(when)),
+    };
+  });
+
+  /* ------------------------------------------------------- stock movements */
+  const stockLevels: StockLevel[] = [];
+  const stockMovements: StockMovement[] = [];
+
+  for (const branch of branches) {
+    // Nakawa and Wandegeya hold roughly a third of main-shop stock
+    const scale = branch.id === "br_kikuubo" ? 1 : branch.id === "br_nakawa" ? 0.58 : 0.4;
+    const reorderScale = branch.id === "br_kikuubo" ? 1 : branch.id === "br_nakawa" ? 0.6 : 0.4;
+    for (const p of PRODUCTS) {
+      const qty = branch.id === "br_kikuubo" ? p.stock : Math.round(p.stock * scale);
+      stockLevels.push({
+        id: `sl_${branch.id}_${p.id}`,
+        business_id: BUSINESS_ID, branch_id: branch.id, product_id: p.id,
+        quantity: qty,
+        reorder_level: Math.max(1, Math.round(p.reorder_level * reorderScale)),
+        avg_cost: p.cost_price,
+        updated_at: iso(at(now, 0, Math.min(19, nowHour))),
+        sync_status: "synced",
+      });
+    }
+  }
+
+  // Last 6 days of movements for the main branch, walked backwards so the
+  // final quantity_after equals the curated on-hand number exactly.
+  const recentSales = sales
+    .filter((s) => s.branch_id === "br_kikuubo" && s.status === "completed")
+    .filter((s) => now.getTime() - new Date(s.sale_at).getTime() < 6 * 86400000)
+    .sort((a, b) => new Date(a.sale_at).getTime() - new Date(b.sale_at).getTime());
+
+  const unitsByProduct = new Map<string, number>();
+  for (const sale of recentSales) {
+    for (const item of saleItems.filter((i) => i.sale_id === sale.id)) {
+      unitsByProduct.set(item.product_id, (unitsByProduct.get(item.product_id) ?? 0) + item.quantity);
+    }
+  }
+
+  let mvIdx = 0;
+  for (const p of PRODUCTS) {
+    const sold = unitsByProduct.get(p.id) ?? 0;
+    const restock = chance(0.5) ? rint(10, 40) : 0;
+    let running = p.stock - restock + sold;
+
+    const events: { at: Date; qty: number; type: StockMovement["movement_type"]; note: string; ref?: string; refType?: StockMovement["reference_type"] }[] = [];
+    if (restock > 0) {
+      events.push({ at: at(now, rint(2, 5), 8), qty: restock, type: "purchase_in", note: "Restock delivered", ref: `GRN-${rint(2000, 2999)}`, refType: "purchase" });
+    }
+    for (const sale of recentSales) {
+      const items = saleItems.filter((i) => i.sale_id === sale.id && i.product_id === p.id);
+      for (const item of items) {
+        events.push({ at: new Date(sale.sale_at), qty: -item.quantity, type: "sale_out", note: `Sale ${sale.receipt_no}`, ref: sale.id, refType: "sale" });
+      }
+    }
+    if (p.id === "prd_pvc_pipe_half") {
+      events.push({ at: at(now, 3, 16), qty: 0, type: "adjustment", note: "Stock count: 6 pipes missing after lorry offload", refType: "manual" });
+    }
+    if (p.id === "prd_cough_syrup") {
+      events.push({ at: at(now, 4, 18), qty: -1, type: "expiry_writeoff", note: "Batch 4471 expired — written off", refType: "manual" });
+    }
+    events.sort((a, b) => a.at.getTime() - b.at.getTime());
+
+    for (const e of events) {
+      running += e.qty;
+      mvIdx += 1;
+      stockMovements.push({
+        id: `mv_${String(mvIdx).padStart(5, "0")}`,
+        business_id: BUSINESS_ID,
+        branch_id: "br_kikuubo",
+        product_id: p.id,
+        movement_type: e.type,
+        quantity: e.qty,
+        unit_cost: p.cost_price,
+        quantity_after: running,
+        reference_type: e.refType ?? null,
+        reference_id: e.ref ?? null,
+        reason: e.type === "adjustment" ? "Stock count variance" : e.type === "expiry_writeoff" ? "Expired stock" : null,
+        note: e.note,
+        created_by: "usr_manager",
+        created_by_name: "Namuli Patricia",
+        occurred_at: iso(e.at),
+        device_id: DEVICE_IDS.manager,
+        ...syncCols(iso(e.at)),
+      });
+    }
+  }
+
+  /* ---------------------------------------------------------------- EFRIS */
+  const efris: EfrisRecord[] = [];
+  const todaySales = sales.filter((s) => s.status === "completed" && new Date(s.sale_at).toDateString() === now.toDateString());
+  todaySales.slice(-7).forEach((sale, i) => {
+    const pending = i >= 4;
+    const rejected = i === 3;
+    efris.push({
+      id: `efris_${sale.id}`,
+      business_id: BUSINESS_ID,
+      branch_id: sale.branch_id,
+      sale_id: sale.id,
+      invoice_no: pending ? null : `EFRIS-${now.getFullYear()}-${String(40001 + i)}`,
+      fiscal_code: pending ? null : `F${rint(100000, 999999)}${rint(10, 99)}`,
+      taxable_amount: sale.total - sale.tax_total,
+      vat_amount: sale.tax_total,
+      total: sale.total,
+      status: rejected ? "rejected" : pending ? "pending" : "accepted",
+      qr_payload: pending ? null : `URA|${sale.receipt_no}|${sale.total}`,
+      submitted_at: pending ? null : iso(new Date(new Date(sale.sale_at).getTime() + 120000)),
+      accepted_at: pending || rejected ? null : iso(new Date(new Date(sale.sale_at).getTime() + 240000)),
+      rejection_reason: rejected ? "TIN on invoice does not match registered device" : null,
+      retry_count: rejected ? 2 : 0,
+      ...syncCols(sale.sale_at, { pending }),
+    });
+  });
+
+  /* ----------------------------------------------------------------- MoMo */
+  const momoMessages: MomoMessage[] = [];
+  const momoPayments = payments
+    .filter((p) => p.method !== "cash" && p.method !== "credit" && new Date(p.paid_at).getTime() > now.getTime() - 3 * 86400000)
+    .slice(0, 6);
+
+  momoPayments.forEach((pay, i) => {
+    const provider = pay.method === "mtn_momo" ? "mtn" : "airtel";
+    const atTime = new Date(pay.paid_at);
+    const msgId = `momo_msg_${i + 1}`;
+    const name = (pay.momo_sender_name ?? "CUSTOMER").toUpperCase();
+    const phone = (pay.momo_sender_phone ?? "0772000000").replace(/^\+?256/, "0");
+    const raw = provider === "mtn"
+      ? `Y'ello. You have received UGX ${pay.amount.toLocaleString("en-US")} from ${name} ${phone.replace(/^0/, "256")}. Ref: ${pay.reference}. Your new balance is UGX ${rint(180000, 2400000).toLocaleString("en-US")}.`
+      : `Airtel Money: You have received UGX ${pay.amount.toLocaleString("en-US")} from ${phone} ${name}. TID ${pay.reference}. Balance UGX ${rint(90000, 900000).toLocaleString("en-US")}.`;
+    momoMessages.push({
+      id: msgId,
+      business_id: BUSINESS_ID,
+      provider,
+      source: "sms",
+      raw_text: raw,
+      amount: pay.amount,
+      fee: provider === "mtn" ? roundTo(pay.amount * 0.01, 100) : 0,
+      balance_after: rint(180000, 2400000),
+      transaction_id: pay.reference,
+      sender_name: name,
+      sender_phone: phone,
+      direction: "in",
+      confidence: 0.97,
+      status: "matched",
+      matched_payment_id: pay.id,
+      message_at: iso(atTime),
+      parsed_at: iso(new Date(atTime.getTime() + 4000)),
+      ...syncCols(iso(atTime)),
+    });
+    pay.momo_message_id = msgId;
+    pay.reconciled = true;
+  });
+
+  const unmatched = [
+    {
+      provider: "mtn" as const,
+      raw: "Y'ello. You have received UGX 45,000 from NAKATO SARAH 256772345678. Ref: MP882134905. Your new balance is UGX 1,254,300.",
+      amount: 45000, name: "NAKATO SARAH", phone: "0772345678", ref: "MP882134905", conf: 0.96,
+      status: "parsed" as const, hoursAgo: 3,
+    },
+    {
+      provider: "airtel" as const,
+      raw: "Airtel Money: You have received UGX 30,000 from 0759887665 AISHA NABIRYE. TID 7734100221. Balance UGX 486,000.",
+      amount: 30000, name: "AISHA NABIRYE", phone: "0759887665", ref: "7734100221", conf: 0.94,
+      status: "parsed" as const, hoursAgo: 5,
+    },
+    {
+      provider: "mtn" as const,
+      raw: "You have received UGX 120,000 from Ssemakula Andrew 256772401882. Ref: MP771002344. Balance UGX 3,120,400.",
+      amount: 120000, name: "SSEMAKULA ANDREW", phone: "0772401882", ref: "MP771002344", conf: 0.91,
+      status: "needs_review" as const, hoursAgo: 9,
+    },
+    {
+      provider: "airtel" as const,
+      raw: "Airtel Money: UGX 18,500 received from 0703445990. TID 7733990012. Balance UGX 512,000.",
+      amount: 18500, name: null, phone: "0703445990", ref: "7733990012", conf: 0.72,
+      status: "needs_review" as const, hoursAgo: 26,
+    },
+  ];
+
+  unmatched.forEach((m, i) => {
+    const when = new Date(now.getTime() - m.hoursAgo * 3600000);
+    momoMessages.push({
+      id: `momo_unmatched_${i + 1}`,
+      business_id: BUSINESS_ID,
+      provider: m.provider,
+      source: "sms",
+      raw_text: m.raw,
+      amount: m.amount,
+      fee: 0,
+      balance_after: null,
+      transaction_id: m.ref,
+      sender_name: m.name,
+      sender_phone: m.phone,
+      direction: "in",
+      confidence: m.conf,
+      status: m.status,
+      matched_payment_id: null,
+      message_at: iso(when),
+      parsed_at: iso(new Date(when.getTime() + 5000)),
+      ...syncCols(iso(when), { pending: i === 0 }),
+    });
+  });
+
+  /* --------------------------------------------------------------- escrow */
+  const escrow: EscrowTransaction[] = [
+    {
+      id: "esc_1", business_id: BUSINESS_ID, branch_id: "br_kikuubo",
+      sale_id: sales[sales.length - 6]?.id ?? null,
+      buyer_name: "Nabweteme Diana", buyer_phone: "0776112233",
+      amount: 210000, fee: 4200, status: "held",
+      courier: "Boda — Kato (Wandegeya stage)", delivery_note: "Deliver 6 bags Hima cement to Kikoni. Ask for Mama Diana.",
+      release_code_hint: "••41", held_at: iso(new Date(now.getTime() - 4 * 3600000)),
+      released_at: null, refunded_at: null, dispute_reason: null,
+      ...syncCols(iso(new Date(now.getTime() - 4 * 3600000))),
+    },
+    {
+      id: "esc_2", business_id: BUSINESS_ID, branch_id: "br_nakawa",
+      sale_id: null,
+      buyer_name: "Tumusiime Allan", buyer_phone: "0788456123",
+      amount: 320000, fee: 6400, status: "held",
+      courier: "G4S Uganda",
+      delivery_note: "Iron sheets for a school in Kireka. Buyer pays on delivery inspection.",
+      release_code_hint: "••07", held_at: iso(new Date(now.getTime() - 26 * 3600000)),
+      released_at: null, refunded_at: null, dispute_reason: null,
+      ...syncCols(iso(new Date(now.getTime() - 26 * 3600000))),
+    },
+    {
+      id: "esc_3", business_id: BUSINESS_ID, branch_id: "br_kikuubo",
+      sale_id: null,
+      buyer_name: "Kirabo Sandra", buyer_phone: "0700223344",
+      amount: 96000, fee: 1900, status: "released",
+      courier: "Boda — Sula", delivery_note: "3 crates soda delivered to Bakuli bar.",
+      release_code_hint: "••88", held_at: iso(new Date(now.getTime() - 52 * 3600000)),
+      released_at: iso(new Date(now.getTime() - 44 * 3600000)), refunded_at: null, dispute_reason: null,
+      ...syncCols(iso(new Date(now.getTime() - 52 * 3600000))),
+    },
+    {
+      id: "esc_4", business_id: BUSINESS_ID, branch_id: "br_wandegeya",
+      sale_id: null,
+      buyer_name: "Ochieng Peter", buyer_phone: "0759001122",
+      amount: 150000, fee: 3000, status: "disputed",
+      courier: "Boda — Musa", delivery_note: "Paint delivered short: buyer says 2 tins missing.",
+      release_code_hint: "••63", held_at: iso(new Date(now.getTime() - 70 * 3600000)),
+      released_at: null, refunded_at: null,
+      dispute_reason: "Buyer reports 2 of 4 paint tins missing in the delivery.",
+      ...syncCols(iso(new Date(now.getTime() - 70 * 3600000))),
+    },
+  ];
+
+  /* ------------------------------------------------------------- audit log */
+  const audit: AuditLog[] = [];
+  let auditIdx = 0;
+  const pushAudit = (a: Partial<AuditLog> & { action: AuditLog["action"]; at: Date; table_name: string; record_id: string; reason?: string }) => {
+    auditIdx += 1;
+    audit.push({
+      id: `aud_${String(auditIdx).padStart(4, "0")}`,
+      business_id: BUSINESS_ID,
+      branch_id: a.branch_id ?? "br_kikuubo",
+      actor_id: a.actor_id ?? "usr_manager",
+      actor_name: a.actor_name ?? "Namuli Patricia",
+      actor_role: a.actor_role ?? "manager",
+      action: a.action,
+      table_name: a.table_name,
+      record_id: a.record_id,
+      entity_label: a.entity_label ?? null,
+      before: a.before ?? null,
+      after: a.after ?? null,
+      reason: a.reason ?? null,
+      device_id: DEVICE_IDS.manager,
+      ip: "196.43.150.22",
+      created_at: iso(a.at),
+      sync_status: "synced",
+    });
+  };
+
+  for (const [i, sale] of voidTargets.entries()) {
+    pushAudit({
+      action: "void", table_name: "sales", record_id: sale.id,
+      entity_label: `Receipt ${sale.receipt_no} · UGX ${sale.total.toLocaleString()}`,
+      at: new Date(sale.voided_at!), reason: sale.void_reason!,
+      before: { status: "completed", total: sale.total },
+      after: { status: "voided" },
+    });
+    if (i === 0) {
+      pushAudit({
+        action: "permission_denied", table_name: "sales", record_id: sale.id,
+        entity_label: "Cashier Okello Brian tried to void a sale",
+        at: new Date(new Date(sale.sale_at).getTime() + 20 * 60000),
+        actor_id: "usr_cashier_brian", actor_name: "Okello Brian", actor_role: "cashier",
+        reason: "role cashier lacks sale.void",
+      });
+    }
+  }
+
+  pushAudit({
+    action: "price_change", table_name: "products", record_id: "prd_cement_hima_50kg",
+    entity_label: "Hima Cement 50kg", at: at(now, 4, 16),
+    before: { sell_price: 34000 }, after: { sell_price: 35000 },
+    reason: "Depot price increased by UGX 1,500 per bag",
+  });
+  pushAudit({
+    action: "stock_adjustment", table_name: "stock_movements", record_id: "stock:prd_pvc_pipe_half",
+    entity_label: 'PVC Pipe 1/2" — 6 units missing',
+    at: at(now, 3, 16), reason: "Physical count variance after lorry offload",
+    before: { quantity: 6 }, after: { quantity: 0 },
+  });
+  pushAudit({
+    action: "delete", table_name: "products", record_id: "prd_wheelbarrow",
+    entity_label: "Attempted delete of Wheelbarrow", at: at(now, 2, 11),
+    actor_id: "usr_cashier_brian", actor_name: "Okello Brian", actor_role: "cashier",
+    reason: "role cashier lacks product.delete",
+  });
+  pushAudit({
+    action: "login", table_name: "users_roles", record_id: "usr_owner",
+    entity_label: "Owner signed in on Tecno Spark 8C", at: at(now, 0, 7.4),
+    actor_id: "usr_owner", actor_name: "Ssemakula Andrew", actor_role: "owner",
+  });
+  pushAudit({
+    action: "refund", table_name: "payments", record_id: "pay_refund_1",
+    entity_label: "Refund UGX 35,000 · broken padlocks returned",
+    at: at(now, 6, 15), reason: "Faulty goods returned with receipt",
+  });
+
+  /* -------------------------------------------------------------- devices */
+  const devices: Device[] = [
+    {
+      id: DEVICE_IDS.main, business_id: BUSINESS_ID, branch_id: "br_kikuubo",
+      name: "Tecno Spark 8C (counter)", platform: "android", app_version: "1.0.0",
+      last_seen_at: iso(now), last_sync_at: iso(new Date(now.getTime() - 4 * 60000)),
+    },
+    {
+      id: DEVICE_IDS.manager, business_id: BUSINESS_ID, branch_id: "br_nakawa",
+      name: "Samsung A14 (Patricia)", platform: "android", app_version: "1.0.0",
+      last_seen_at: iso(new Date(now.getTime() - 38 * 60000)),
+      last_sync_at: iso(new Date(now.getTime() - 41 * 60000)),
+    },
+    {
+      id: DEVICE_IDS.web, business_id: BUSINESS_ID, branch_id: null,
+      name: "Office laptop (Chrome)", platform: "web", app_version: "1.0.0",
+      last_seen_at: iso(new Date(now.getTime() - 5 * 3600000)),
+      last_sync_at: iso(new Date(now.getTime() - 5 * 3600000)),
+    },
+  ];
+
+  /* ----------------------------------------------------- tax obligations */
+  const taxObligations: TaxObligation[] = [
+    {
+      id: "tax_vat_q4", business_id: BUSINESS_ID, kind: "vat",
+      label: "VAT return — Q4 2025", period: "Oct–Dec 2025",
+      amount_due: efris.filter((e) => e.status === "accepted").reduce((s, e) => s + e.vat_amount, 0) + 412000,
+      due_date: iso(new Date(now.getTime() + 15 * 86400000)), status: "upcoming",
+    },
+    {
+      id: "tax_presumptive", business_id: BUSINESS_ID, kind: "presumptive",
+      label: "Presumptive tax — Dec 2025", period: "December 2025",
+      amount_due: 120000, due_date: iso(new Date(now.getTime() + 4 * 86400000)), status: "due",
+    },
+    {
+      id: "tax_kcca", business_id: BUSINESS_ID, kind: "local_levy",
+      label: "KCCA trading licence 2026", period: "Jan–Dec 2026",
+      amount_due: 125000, due_date: iso(new Date(now.getTime() + 26 * 86400000)), status: "upcoming",
+    },
+    {
+      id: "tax_paye", business_id: BUSINESS_ID, kind: "withholding",
+      label: "PAYE — November payroll", period: "November 2025",
+      amount_due: 68000, due_date: iso(new Date(now.getTime() - 6 * 86400000)), status: "overdue",
+    },
+  ];
+
+  /* ---------------------------------------------------------------- outbox */
+  const pendingSales = sales.filter((s) => s.sync_status === "pending").slice(0, 3);
+  const conflictSale = sales.find((s) => s.sync_status === "conflict");
+  const outbox: OutboxOp[] = [];
+  pendingSales.forEach((s, i) => {
+    outbox.push({
+      id: `op_${1 + i}`, business_id: BUSINESS_ID, entity: "sales", entity_id: s.id,
+      op: "upsert", payload: { receipt_no: s.receipt_no, total: s.total },
+      status: "pending", attempts: 0, last_error: null,
+      created_at: iso(new Date(now.getTime() - (3 - i) * 60000)), synced_at: null,
+    });
+  });
+  if (conflictSale) {
+    // Starts queued. The first sync attempt will come back as a version
+    // conflict, which is exactly the state the sync drawer is built for.
+    outbox.push({
+      id: "op_conflict", business_id: BUSINESS_ID, entity: "sales", entity_id: conflictSale.id,
+      op: "upsert", payload: { receipt_no: conflictSale.receipt_no, total: conflictSale.total },
+      status: "pending", attempts: 2, last_error: null,
+      created_at: iso(new Date(now.getTime() - 12 * 60000)), synced_at: null,
+    });
+  }
+
+  return {
+    businesses: [business], branches, users_roles, categories, products,
+    stock_levels: stockLevels, stock_movements: stockMovements,
+    sales, sale_items: saleItems, payments, customers,
+    customers_credit_ledger: creditEntries, expenses,
+    momo_parsed_messages: momoMessages, efris_tax_records: efris,
+    escrow_transactions: escrow, audit_logs: audit, devices,
+    tax_obligations: taxObligations, outbox,
+    // suppliers are stored inside business settings for step 1 (module 2 owns them)
+  };
+}
+
+export { SUPPLIERS };

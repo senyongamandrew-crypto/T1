@@ -1,0 +1,293 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================================================
+   HAX THEME SYSTEM
+   Two axes:
+     1. Appearance : light | dark            (class="dark" on <html>)
+     2. Contrast   : standard | outdoor      (class="outdoor" on <html>)
+   "outdoor" is the shopfront mode: near-pure white paper, pure-black text,
+   thicker borders — designed to be read in direct Kampala sunlight.
+   All color decisions live here so feature screens never hard-code hex values.
+   ========================================================================= */
+
+@layer base {
+  :root {
+    /* ---- surfaces ---- */
+    --background: 40 33% 98%;
+    --foreground: 200 24% 8%;
+    --card: 0 0% 100%;
+    --card-foreground: 200 24% 8%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 200 24% 8%;
+
+    /* ---- brand: Uganda gold ---- */
+    --brand: 41 91% 52%;
+    --brand-foreground: 200 30% 7%;
+    --brand-soft: 44 100% 94%;
+
+    /* ---- ink (always dark, used for the masthead + deep chrome) ---- */
+    --ink: 200 26% 7%;
+    --ink-soft: 200 12% 30%;
+
+    /* ---- semantic ---- */
+    --primary: 200 26% 7%;
+    --primary-foreground: 40 33% 98%;
+    --secondary: 40 22% 93%;
+    --secondary-foreground: 200 20% 12%;
+    --muted: 40 20% 94%;
+    --muted-foreground: 200 10% 36%;
+    --accent: 44 100% 94%;
+    --accent-foreground: 32 78% 22%;
+
+    --destructive: 6 68% 44%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 158 76% 26%;
+    --success-foreground: 0 0% 100%;
+    --warning: 30 92% 34%;
+    --warning-foreground: 0 0% 100%;
+    --info: 218 68% 44%;
+    --info-foreground: 0 0% 100%;
+
+    --border: 40 14% 86%;
+    --input: 40 14% 84%;
+    --ring: 41 91% 52%;
+
+    /* ---- app chrome ---- */
+    --sidebar: 0 0% 100%;
+    --sidebar-foreground: 200 24% 8%;
+    --sidebar-muted: 200 10% 40%;
+    --sidebar-border: 40 14% 90%;
+
+    /* ---- payment rails ---- */
+    --mtn: 48 100% 50%;
+    --airtel: 0 100% 50%;
+    --cash: 158 76% 26%;
+
+    --radius: 0.875rem;
+
+    --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+    --font-display: "Space Grotesk Variable", "Space Grotesk", var(--font-sans);
+    --font-mono: "Space Grotesk Variable", ui-monospace, monospace;
+
+    color-scheme: light;
+  }
+
+  .dark {
+    --background: 200 24% 5%;
+    --foreground: 40 26% 96%;
+    --card: 200 20% 8%;
+    --card-foreground: 40 26% 96%;
+    --popover: 200 20% 9%;
+    --popover-foreground: 40 26% 96%;
+
+    --brand: 41 95% 56%;
+    --brand-foreground: 200 30% 6%;
+    --brand-soft: 40 40% 14%;
+
+    --ink: 40 26% 96%;
+    --ink-soft: 40 10% 66%;
+
+    --primary: 41 95% 56%;
+    --primary-foreground: 200 30% 6%;
+    --secondary: 200 14% 16%;
+    --secondary-foreground: 40 26% 94%;
+    --muted: 200 14% 14%;
+    --muted-foreground: 40 8% 62%;
+    --accent: 40 40% 15%;
+    --accent-foreground: 41 95% 70%;
+
+    --destructive: 6 74% 55%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 158 62% 43%;
+    --success-foreground: 160 40% 6%;
+    --warning: 36 92% 55%;
+    --warning-foreground: 30 40% 8%;
+    --info: 214 82% 62%;
+    --info-foreground: 220 40% 8%;
+
+    --border: 200 12% 18%;
+    --input: 200 12% 22%;
+    --ring: 41 95% 56%;
+
+    --sidebar: 200 22% 7%;
+    --sidebar-foreground: 40 26% 94%;
+    --sidebar-muted: 40 8% 58%;
+    --sidebar-border: 200 12% 16%;
+
+    --mtn: 48 100% 55%;
+    --airtel: 0 90% 58%;
+    --cash: 158 62% 45%;
+
+    color-scheme: dark;
+  }
+
+  /* Outdoor / sunlight mode — maximum legibility, thicker chrome */
+  .outdoor {
+    --background: 0 0% 100%;
+    --foreground: 0 0% 0%;
+    --card: 0 0% 100%;
+    --card-foreground: 0 0% 0%;
+    --muted: 40 12% 95%;
+    --muted-foreground: 0 0% 22%;
+    --secondary: 40 12% 94%;
+    --secondary-foreground: 0 0% 0%;
+    --border: 40 8% 72%;
+    --input: 40 8% 68%;
+    --primary: 0 0% 0%;
+    --primary-foreground: 0 0% 100%;
+    --ink: 0 0% 0%;
+    --ink-soft: 0 0% 18%;
+    --sidebar: 0 0% 100%;
+    --sidebar-foreground: 0 0% 0%;
+    --sidebar-muted: 0 0% 25%;
+    --sidebar-border: 40 8% 76%;
+    --accent: 44 100% 90%;
+    --accent-foreground: 0 0% 0%;
+  }
+
+  .dark.outdoor {
+    --background: 0 0% 0%;
+    --foreground: 0 0% 100%;
+    --card: 0 0% 6%;
+    --card-foreground: 0 0% 100%;
+    --muted: 0 0% 13%;
+    --muted-foreground: 0 0% 82%;
+    --secondary: 0 0% 14%;
+    --secondary-foreground: 0 0% 100%;
+    --border: 0 0% 34%;
+    --input: 0 0% 40%;
+    --primary: 44 100% 58%;
+    --primary-foreground: 0 0% 0%;
+    --ink: 0 0% 100%;
+    --ink-soft: 0 0% 78%;
+    --sidebar: 0 0% 3%;
+    --sidebar-foreground: 0 0% 100%;
+    --sidebar-muted: 0 0% 76%;
+    --sidebar-border: 0 0% 26%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "ss01";
+    /* iOS safe areas for the fixed bottom nav */
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  /* Money never shifts width when digits change */
+  .tabular,
+  .font-display {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /*
+   * Touch targets: primary controls (buttons, nav rows, list rows) are built
+   * at >= 44px in their components. This opt-in helper is for bespoke rows.
+   */
+  .tap {
+    min-height: 44px;
+  }
+
+  ::selection {
+    background: hsl(var(--brand) / 0.35);
+  }
+}
+
+@layer components {
+  /* Card used across every feature module */
+  .hax-card {
+    @apply rounded-xl border bg-card text-card-foreground shadow-card;
+  }
+
+  /* Sticky section label */
+  .hax-eyebrow {
+    @apply text-2xs font-semibold uppercase tracking-[0.14em] text-muted-foreground;
+  }
+
+  /* Subtle dotted grid used on the Home hero */
+  .hax-grid {
+    background-image: radial-gradient(
+      hsl(var(--foreground) / 0.09) 1px,
+      transparent 1px
+    );
+    background-size: 18px 18px;
+  }
+
+  .hax-scroll-x {
+    @apply flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1;
+    scrollbar-width: none;
+  }
+  .hax-scroll-x::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Skeleton shimmer for offline / loading states */
+  .hax-skeleton {
+    @apply relative overflow-hidden rounded-md bg-muted;
+  }
+  .hax-skeleton::after {
+    content: "";
+    @apply absolute inset-0 -translate-x-full animate-shimmer;
+    background-image: linear-gradient(
+      90deg,
+      transparent,
+      hsl(var(--foreground) / 0.06),
+      transparent
+    );
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer utilities {
+  .pb-safe {
+    padding-bottom: calc(env(safe-area-inset-bottom) + 0.5rem);
+  }
+  .pt-safe {
+    padding-top: env(safe-area-inset-top);
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .text-balance {
+    text-wrap: balance;
+  }
+  .text-pretty {
+    text-wrap: pretty;
+  }
+}
+
+/* Respect users who ask for reduced motion (common on low-end Androids) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

@@ -1,0 +1,219 @@
+"use client";
+
+import * as React from "react";
+import { useLiveQuery } from "dexie-react-hooks";
+import {
+  AlertTriangle, CheckCircle2, CloudOff, Loader2, RefreshCw, Smartphone, WifiOff,
+} from "lucide-react";
+import { useSync } from "@/components/providers/sync-provider";
+import { useI18n } from "@/lib/i18n/provider";
+import { getDb } from "@/lib/db";
+import { timeAgo } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
+} from "@/components/ui/dialog";
+import { Separator } from "@/components/ui/separator";
+
+type SyncState = "offline" | "syncing" | "conflict" | "pending" | "synced";
+
+function useSyncState(): SyncState {
+  const { online, syncing, conflicts, pending } = useSync();
+  if (!online) return "offline";
+  if (syncing) return "syncing";
+  if (conflicts > 0) return "conflict";
+  if (pending > 0) return "pending";
+  return "synced";
+}
+
+const STATE_STYLE: Record<SyncState, { dot: string; text: string; ring: string; label: string }> = {
+  synced: { dot: "bg-success", text: "text-success", ring: "border-success/30 bg-success/8", label: "sync.synced" },
+  pending: { dot: "bg-warning", text: "text-warning", ring: "border-warning/35 bg-warning/8", label: "sync.pending" },
+  syncing: { dot: "bg-info", text: "text-info", ring: "border-info/30 bg-info/8", label: "sync.syncing" },
+  conflict: { dot: "bg-destructive", text: "text-destructive", ring: "border-destructive/35 bg-destructive/8", label: "sync.conflict" },
+  offline: { dot: "bg-muted-foreground", text: "text-muted-foreground", ring: "border-border bg-muted/60", label: "sync.offline" },
+};
+
+export function SyncIndicator({ compact = false }: { compact?: boolean }) {
+  const { pending, conflicts } = useSync();
+  const state = useSyncState();
+  const { t } = useI18n();
+  const style = STATE_STYLE[state];
+
+  const count = state === "conflict" ? conflicts : state === "pending" ? pending : 0;
+  const label =
+    state === "pending" || state === "conflict"
+      ? t(style.label as "sync.pending", { count })
+      : t(style.label as "sync.synced");
+
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <button
+          type="button"
+          aria-label={`${t("sync.queue")}: ${label}`}
+          className={cn(
+            "inline-flex h-10 items-center gap-1.5 rounded-lg border px-2 text-[11px] font-bold transition-colors",
+            style.ring,
+            style.text,
+            "hover:brightness-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          )}
+        >
+          <span className="relative flex size-2.5 items-center justify-center">
+            {state === "syncing" ? (
+              <Loader2 className="size-3 animate-spin" />
+            ) : state === "offline" ? (
+              <CloudOff className="size-3" />
+            ) : state === "conflict" ? (
+              <AlertTriangle className="size-3" />
+            ) : (
+              <>
+                <span className={cn("absolute inline-flex size-2.5 rounded-full opacity-60", style.dot, state === "pending" && "animate-ping")} />
+                <span className={cn("relative inline-flex size-2 rounded-full", style.dot)} />
+              </>
+            )}
+          </span>
+          {!compact && <span className="whitespace-nowrap">{label}</span>}
+          {compact && count > 0 && <span className="tabular">{count}</span>}
+        </button>
+      </DialogTrigger>
+      <SyncSheet />
+    </Dialog>
+  );
+}
+
+function SyncSheet() {
+  const { t } = useI18n();
+  const {
+    online, syncing, pending, conflicts, failed, lastSyncedAt, syncNow, simulateOffline, toggleSimulateOffline,
+  } = useSync();
+
+  const queue = useLiveQuery(
+    async () => (await getDb().outbox.orderBy("created_at").reverse().limit(6).toArray()),
+    [],
+    [],
+  );
+
+  const state = useSyncState();
+
+  return (
+    <DialogContent className="max-w-md">
+      <DialogHeader>
+        <DialogTitle>{t("sync.queue")}</DialogTitle>
+        <DialogDescription>
+          {online ? t("sync.allGood") : t("sync.offlineHint")}
+        </DialogDescription>
+      </DialogHeader>
+
+      <div className="mt-4 grid grid-cols-3 gap-2">
+        <Stat label={t("sync.pendingShort")} value={pending} tone={pending ? "warning" : "default"} />
+        <Stat label={t("sync.conflictsShort")} value={conflicts} tone={conflicts ? "danger" : "default"} />
+        <Stat label={t("sync.lastSynced")} value={lastSyncedAt ? timeAgo(lastSyncedAt) : t("sync.never")} tone="default" small />
+      </div>
+
+      <div className="mt-4 rounded-xl border bg-muted/40 p-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <Smartphone className="mt-0.5 size-4 text-muted-foreground" />
+            <div>
+              <div className="text-[13px] font-semibold">This phone keeps working</div>
+              <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
+                Every sale is written to the local queue first. The queue uploads in order — nothing is lost if the network drops.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-4">
+        <div className="hax-eyebrow mb-2">Queued changes</div>
+        <ul className="space-y-1.5">
+          {queue.length === 0 && (
+            <li className="rounded-lg border border-dashed p-3 text-center text-xs text-muted-foreground">
+              Queue is empty.
+            </li>
+          )}
+          {queue.map((op) => (
+            <li key={op.id} className="flex items-center justify-between gap-2 rounded-lg border bg-card px-2.5 py-2">
+              <div className="min-w-0">
+                <div className="truncate text-[13px] font-semibold">
+                  {op.entity.replace(/_/g, " ")} · {op.entity_id.slice(0, 14)}
+                </div>
+                <div className="text-[11px] text-muted-foreground">
+                  {timeAgo(op.created_at)} · {op.attempts} attempt{op.attempts === 1 ? "" : "s"}
+                </div>
+              </div>
+              <StatusChip status={op.status} />
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {state === "conflict" && (
+        <div className="mt-3 flex gap-2 rounded-lg border border-destructive/30 bg-destructive/8 p-3 text-xs leading-snug text-destructive">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+          <span>
+            A conflict means the same record changed on two devices. Open the sale to compare, then keep the version that matches the money in the drawer.
+          </span>
+        </div>
+      )}
+
+      <Separator className="my-4" />
+
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <WifiOff className="size-4 text-muted-foreground" />
+          <div>
+            <div className="text-[13px] font-semibold">Demo: force offline</div>
+            <div className="text-[11px] text-muted-foreground">See the queue build up at the counter</div>
+          </div>
+        </div>
+        <Switch checked={simulateOffline} onCheckedChange={toggleSimulateOffline} aria-label="Force offline mode" />
+      </div>
+
+      <DialogFooter>
+        <Button variant="outline" onClick={() => void syncNow()} disabled={!online || syncing}>
+          {syncing ? <Loader2 className="animate-spin" /> : <RefreshCw />}
+          {t("sync.syncNow")}
+        </Button>
+      </DialogFooter>
+    </DialogContent>
+  );
+}
+
+function Stat({
+  label, value, tone, small,
+}: {
+  label: string; value: string | number; tone: "default" | "warning" | "danger"; small?: boolean;
+}) {
+  const toneClass =
+    tone === "warning" ? "text-warning" : tone === "danger" ? "text-destructive" : "text-foreground";
+  return (
+    <div className="rounded-xl border bg-card p-2.5">
+      <div className={cn("font-display font-bold leading-none tabular", small ? "text-[13px]" : "text-xl", toneClass)}>
+        {value}
+      </div>
+      <div className="mt-1 line-clamp-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+        {label}
+      </div>
+    </div>
+  );
+}
+
+function StatusChip({ status }: { status: "pending" | "synced" | "conflict" | "failed" }) {
+  const map = {
+    pending: { cls: "bg-warning/12 text-warning", icon: Loader2, label: "pending" },
+    synced: { cls: "bg-success/12 text-success", icon: CheckCircle2, label: "synced" },
+    conflict: { cls: "bg-destructive/12 text-destructive", icon: AlertTriangle, label: "conflict" },
+    failed: { cls: "bg-muted text-muted-foreground", icon: CloudOff, label: "failed" },
+  } as const;
+  const { cls, icon: Icon, label } = map[status];
+  return (
+    <span className={cn("inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase", cls)}>
+      <Icon className="size-3" />
+      {label}
+    </span>
+  );
+}

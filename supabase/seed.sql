@@ -1,0 +1,285 @@
+-- ============================================================================
+--  HAX · seed.sql  —  demo tenant "Kampala Central General Traders"
+--
+--  This is NOT a migration. Apply it only to a scratch database:
+--      psql "$DATABASE_URL" -f supabase/migrations/0001_init.sql
+--      psql "$DATABASE_URL" -f supabase/migrations/0002_rls.sql
+--      psql "$DATABASE_URL" -f supabase/seed.sql
+--
+--  On Supabase, the equivalent demo data is generated on-device by
+--  lib/db/seed/build.ts so that the PWA has something to show before the
+--  first successful sync.
+-- ============================================================================
+
+begin;
+
+-- ---------------------------------------------------------------------------
+-- Demo identities. On Supabase, replace these with real auth.users ids.
+-- ---------------------------------------------------------------------------
+insert into auth.users (id, email) values
+  ('11111111-1111-4111-8111-111111111111', 'andrew@kampalacentral.co.ug'),
+  ('22222222-2222-4222-8222-222222222222', 'patricia@kampalacentral.co.ug'),
+  ('33333333-3333-4333-8333-333333333333', 'brian@kampalacentral.co.ug'),
+  ('44444444-4444-4444-8444-444444444444', 'joan@kampalacentral.co.ug')
+on conflict (id) do nothing;
+
+-- ---------------------------------------------------------------------------
+-- Business
+-- ---------------------------------------------------------------------------
+insert into businesses (
+  id, name, legal_name, tin, business_type, district, address, phone, email,
+  owner_user_id, logo_emoji, efris_enabled, efris_device_id, closing_time, settings
+) values (
+  'aaaaaaaa-0000-4000-8000-000000000001',
+  'Kampala Central General Traders',
+  'Kampala Central General Traders Ltd',
+  '1002345678',
+  'mixed', 'Kampala', 'Shop 14, Kikuubo Lane, Kampala',
+  '+256772401882', 'accounts@kampalacentral.co.ug',
+  '11111111-1111-4111-8111-111111111111',
+  '🏪', true, 'EFRIS-UG-KLA-88213', '20:00',
+  '{"vat_registered": true, "vat_rate": 18, "low_stock_alerts": true}'::jsonb
+);
+
+insert into branches (id, business_id, name, code, address, district, phone, is_default, opens_at, closes_at) values
+  ('bbbbbbbb-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000001',
+   'Kikuubo Main', 'KKB', 'Shop 14, Kikuubo Lane', 'Kampala Central', '+256772401882', true, '07:30', '20:00'),
+  ('bbbbbbbb-0000-4000-8000-000000000002', 'aaaaaaaa-0000-4000-8000-000000000001',
+   'Nakawa Market', 'NKW', 'Block B, Stall 22, Nakawa Market', 'Nakawa', '+256759118730', false, '08:00', '19:00'),
+  ('bbbbbbbb-0000-4000-8000-000000000003', 'aaaaaaaa-0000-4000-8000-000000000001',
+   'Wandegeya Kikoni', 'WDG', 'Kikoni Junction, Wandegeya', 'Kawempe', '+256700233109', false, '08:30', '20:30');
+
+insert into users_roles (id, business_id, branch_id, user_id, full_name, phone, role, is_active) values
+  ('cccccccc-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000001', null,
+   '11111111-1111-4111-8111-111111111111', 'Ssemakula Andrew', '+256772401882', 'owner', true),
+  ('cccccccc-0000-4000-8000-000000000002', 'aaaaaaaa-0000-4000-8000-000000000001', null,
+   '22222222-2222-4222-8222-222222222222', 'Namuli Patricia', '+256700233109', 'manager', true),
+  ('cccccccc-0000-4000-8000-000000000003', 'aaaaaaaa-0000-4000-8000-000000000001',
+   'bbbbbbbb-0000-4000-8000-000000000001', '33333333-3333-4333-8333-333333333333',
+   'Okello Brian', '+256782661004', 'cashier', true),
+  ('cccccccc-0000-4000-8000-000000000004', 'aaaaaaaa-0000-4000-8000-000000000001',
+   'bbbbbbbb-0000-4000-8000-000000000002', '44444444-4444-4444-8444-444444444444',
+   'Nakimuli Joan', '+256759118730', 'cashier', true);
+
+-- ---------------------------------------------------------------------------
+-- Catalogue
+-- ---------------------------------------------------------------------------
+insert into categories (id, business_id, name, name_lg, emoji, sort_order) values
+  ('dddddddd-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000001', 'Groceries',   'Ebyokulya',   '🌾', 0),
+  ('dddddddd-0000-4000-8000-000000000002', 'aaaaaaaa-0000-4000-8000-000000000001', 'Hardware',    'Ebizimba',    '🔧', 1),
+  ('dddddddd-0000-4000-8000-000000000003', 'aaaaaaaa-0000-4000-8000-000000000001', 'Pharmacy',    'Eddagala',    '💊', 2),
+  ('dddddddd-0000-4000-8000-000000000004', 'aaaaaaaa-0000-4000-8000-000000000001', 'Beverages',   'Ebyokunywa',  '🥤', 3),
+  ('dddddddd-0000-4000-8000-000000000005', 'aaaaaaaa-0000-4000-8000-000000000001', 'Household',   'Ebya awaka',  '🧼', 4);
+
+insert into suppliers (business_id, name, phone, district) values
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'Mukwano Industries', '+256414234567', 'Kampala'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'Kakira Sugar Depot', '+256772501234', 'Jinja'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'Hima Cement Depot Ntinda', '+256782114455', 'Kampala'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'Unilever Uganda (Kikuubo)', '+256414301889', 'Kampala'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'Maganjo Grain Millers', '+256752993311', 'Wakiso'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'Joint Medical Store', '+256414510100', 'Kampala');
+
+-- Products with deterministic ids derived from the SKU.
+with p (sku, barcode, name, name_lg, category, unit, cost_price, sell_price, tax_rate, reorder_level, emoji, qty) as (
+  values
+    ('GRO-001', '6001234500011', 'Kabuye Sugar 1kg',            'Sukali Kabuye 1kg',  'Groceries', 'kg',     4300,  5000, 18, 24, '🧂', 96),
+    ('GRO-002', '6001234500028', 'Kakira Sugar 2kg',            'Sukali Kakira 2kg',  'Groceries', 'kg',     8800, 10000, 18, 12, '🧂', 42),
+    ('GRO-003', '6001234500035', 'Posho (Maize Flour) 2kg',     'Posho 2kg',          'Groceries', 'kg',     5600,  6500,  0, 20, '🌽', 61),
+    ('GRO-004', '6001234500042', 'Super Konson Rice 5kg',       'Musi Konson 5kg',    'Groceries', 'kg',    24000, 28000,  0,  8, '🍚',  6),
+    ('GRO-005', '6001234500059', 'Mukwano Cooking Oil 1L',      'Mafuta Mukwano 1L',  'Groceries', 'litre',  8900, 10500, 18, 10, '🫗', 34),
+    ('GRO-006', '6001234500066', 'Blue Band 250g',              'Blue Band 250g',     'Groceries', 'pcs',    4200,  5000, 18, 10, '🧈', 22),
+    ('GRO-007', '6001234500080', 'Top Score Salt 500g',         'Omunnyu 500g',       'Groceries', 'pcs',    1400,  2000, 18, 20, '🧂', 84),
+    ('GRO-008', '6001234500097', 'Riham Baking Flour 1kg',      'Buliwa Riham 1kg',   'Groceries', 'kg',     4600,  5500, 18, 10, '🥖', 29),
+    ('HOU-001', '6001234500073', 'Omo Washing Powder 500g',     'Omo 500g',           'Household', 'pcs',    5100,  6000, 18, 12, '🧺', 48),
+    ('HOU-002', '6001234500264', 'Matchbox (pack of 10)',       'Ebibiriiti (10)',    'Household', 'pack',   2500,  4000, 18, 10, '🔥', 26),
+    ('HOU-003', '6001234500271', 'Candles (pack of 6)',         'Amakandulo (6)',     'Household', 'pack',   3200,  4500, 18,  8, '🕯️', 14),
+    ('HOU-004', '6001234500288', 'Always Sanitary Pads',        'Padi Always',        'Household', 'pcs',    4800,  6000, 18, 10, '🩷', 18),
+    ('HOU-005', '6001234500295', 'Lux Bar Soap 100g',           'Sabbuuni Lux',       'Household', 'pcs',    2800,  3500, 18, 12, '🧼', 32),
+    ('HOU-006', '6001234500301', 'Broom (soft)',                'Kyesaniriro',        'Household', 'pcs',    5000,  7000, 18,  4, '🧹',  9),
+    ('HRD-001', '6001234500110', 'Hima Cement 50kg',            'Simenti Hima 50kg',  'Hardware',  'bag',   31000, 35000, 18, 10, '🧱', 38),
+    ('HRD-002', '6001234500127', 'Iron Sheet G28 (2m)',         'Mabaati G28 (2m)',   'Hardware',  'pcs',   27500, 32000, 18, 10, '🪟', 31),
+    ('HRD-003', '6001234500134', 'Nails 4 inch 1kg',            'Ensonzi 1kg',        'Hardware',  'kg',     7200,  9000, 18,  8, '🔨', 24),
+    ('HRD-004', '6001234500141', 'Padlock 50mm',                'Ekkufulu 50mm',      'Hardware',  'pcs',    8500, 12000, 18,  6, '🔒',  4),
+    ('HRD-005', '6001234500158', 'Jembe (Hoe)',                 'Ejjembe',            'Hardware',  'pcs',   12000, 16000, 18,  5, '⛏️',  9),
+    ('HRD-006', '6001234500165', 'Wheelbarrow',                 'Akagaawo',           'Hardware',  'pcs',   68000, 85000, 18,  2, '🛞',  1),
+    ('HRD-007', '6001234500172', 'PVC Pipe 1/2" (3m)',          'Pipa ya PVC 1/2"',   'Hardware',  'pcs',    6500,  8500, 18,  6, '🚰',  0),
+    ('HRD-008', '6001234500189', 'Gloss Paint 4L (Crown)',      'Langi 4L',           'Hardware',  'pcs',   42000, 52000, 18,  3, '🎨',  2),
+    ('PHR-001', '6001234500196', 'Panadol 500mg (10 tabs)',     'Panadol (10)',       'Pharmacy',  'tablet', 1800,  2500,  0, 15, '💊', 38),
+    ('PHR-002', '6001234500202', 'ORS Sachet',                  'ORS',                'Pharmacy',  'pcs',     700,  1000,  0, 20, '💧', 58),
+    ('PHR-003', '6001234500219', 'Coartem 20/120 (6 tabs)',     'Coartem (6)',        'Pharmacy',  'tablet', 5500,  8000,  0, 10, '🦟',  6),
+    ('PHR-004', '6001234500226', 'Cough Syrup 100ml',           'Eddagala ly''Okukolola', 'Pharmacy', 'pcs', 6000,  8500,  0,  5, '🍯',  3),
+    ('BEV-001', '6001234500103', 'Fresh Dairy Milk 500ml',      'Amata 500ml',        'Beverages', 'pcs',    2300,  3000, 18, 12, '🥛', 19),
+    ('BEV-002', '6001234500233', 'Coca-Cola 300ml (crate 24)',  'Soda (kereeti 24)',  'Beverages', 'crate', 26000, 30000, 18,  3, '🥤',  7),
+    ('BEV-003', '6001234500240', 'Rwenzori Water 500ml (pack 12)', 'Amazzi Rwenzori (12)', 'Beverages', 'pack', 12000, 15000, 18, 5, '🚰', 11),
+    ('BEV-004', '6001234500257', 'Uganda Waragi 200ml',         'Waragi 200ml',       'Beverages', 'pcs',    8000, 10000, 18,  6, '🥃',  5)
+)
+insert into products (
+  id, business_id, sku, barcode, name, name_lg, category_id, unit,
+  cost_price, sell_price, tax_rate, reorder_level, emoji, expiry_tracked
+)
+select
+  md5('hax:product:' || p.sku)::uuid,
+  'aaaaaaaa-0000-4000-8000-000000000001',
+  p.sku, p.barcode, p.name, p.name_lg, c.id, p.unit::product_unit,
+  p.cost_price, p.sell_price, p.tax_rate, p.reorder_level, p.emoji,
+  p.category in ('Pharmacy', 'Groceries')
+from p
+join categories c on c.name = p.category and c.business_id = 'aaaaaaaa-0000-4000-8000-000000000001';
+
+-- Stock on hand for all three branches (main full, satellite stores leaner).
+insert into stock_levels (business_id, branch_id, product_id, quantity, reorder_level, avg_cost)
+select
+  'aaaaaaaa-0000-4000-8000-000000000001',
+  b.id,
+  p.id,
+  greatest(0, round(
+    (case p.sku
+      when 'GRO-004' then 6   when 'HRD-004' then 4   when 'PHR-004' then 3
+      when 'HRD-006' then 1   when 'HRD-008' then 2   when 'HRD-007' then 0
+      when 'BEV-004' then 5   when 'PHR-003' then 6   else 30
+    end) * (case b.code when 'KKB' then 1.0 when 'NKW' then 0.58 else 0.4 end)
+  ))::int,
+  greatest(1, round(
+    p.reorder_level * (case b.code when 'KKB' then 1.0 when 'NKW' then 0.6 else 0.4 end)
+  ))::int,
+  p.cost_price
+from branches b
+cross join products p
+where b.business_id = 'aaaaaaaa-0000-4000-8000-000000000001'
+  and p.business_id = 'aaaaaaaa-0000-4000-8000-000000000001'
+on conflict (branch_id, product_id) do nothing;
+
+-- ---------------------------------------------------------------------------
+-- Customers / kukopa
+-- ---------------------------------------------------------------------------
+insert into customers (id, business_id, name, phone, location, credit_limit, trust_score, notes) values
+  ('eeeeeeee-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000001', 'Nakato Sarah',    '0772345678', 'Kikuubo Lane, stall 41', 300000, 82, 'Buys sugar & posho for her food stall. Pays every Saturday.'),
+  ('eeeeeeee-0000-4000-8000-000000000002', 'aaaaaaaa-0000-4000-8000-000000000001', 'Mukasa John',     '0700112233', 'Nakawa, Block C',        150000, 58, 'Construction foreman. Slow payer — follow up weekly.'),
+  ('eeeeeeee-0000-4000-8000-000000000003', 'aaaaaaaa-0000-4000-8000-000000000001', 'Aisha Nabirye',   '0759887665', 'Bwaise II',              500000, 91, 'Wholesale customer, buys cement by the pallet.'),
+  ('eeeeeeee-0000-4000-8000-000000000004', 'aaaaaaaa-0000-4000-8000-000000000001', 'Kato Emmanuel',   '0782990011', 'Kalerwe, Restaurant',    800000, 88, 'Runs Kalerwe Eats. Weekly settlement on Mondays.'),
+  ('eeeeeeee-0000-4000-8000-000000000005', 'aaaaaaaa-0000-4000-8000-000000000001', 'Namusoke Grace',  '0704556778', 'Wandegeya',              100000, 95, 'Cash-only regular.'),
+  ('eeeeeeee-0000-4000-8000-000000000006', 'aaaaaaaa-0000-4000-8000-000000000001', 'Ssempala Robert', '0776221334', 'Kawempe Ttula',          200000, 41, 'Overdue since last month. Manager to visit.'),
+  ('eeeeeeee-0000-4000-8000-000000000007', 'aaaaaaaa-0000-4000-8000-000000000001', 'Byaruhanga Moses','0703445990', 'Ntinda Kigoowa',         250000, 77, 'Hardware contractor.');
+
+-- Opening kukopa balances (two of these are the shop's problem cases).
+insert into customers_credit_ledger (
+  business_id, branch_id, customer_id, customer_name, entry_type, amount, balance_after,
+  due_date, note, recorded_by, recorded_by_name, occurred_at
+) values
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001',
+   'eeeeeeee-0000-4000-8000-000000000006', 'Ssempala Robert', 'credit_sale', 165000, 165000,
+   current_date - 30, 'Cement on credit — site at Ttula',
+   'cccccccc-0000-4000-8000-000000000002', 'Namuli Patricia', now() - interval '44 days'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000002',
+   'eeeeeeee-0000-4000-8000-000000000002', 'Mukasa John', 'credit_sale', 118000, 118000,
+   current_date - 19, 'Iron sheets for school repair',
+   'cccccccc-0000-4000-8000-000000000002', 'Namuli Patricia', now() - interval '33 days'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001',
+   'eeeeeeee-0000-4000-8000-000000000001', 'Nakato Sarah', 'credit_sale', 69000, 69000,
+   current_date + 9, 'Sugar & posho for the food stall',
+   'cccccccc-0000-4000-8000-000000000003', 'Okello Brian', now() - interval '5 days'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001',
+   'eeeeeeee-0000-4000-8000-000000000001', 'Nakato Sarah', 'repayment', -20000, 49000,
+   null, 'Part payment received at counter',
+   'cccccccc-0000-4000-8000-000000000003', 'Okello Brian', now() - interval '2 days');
+
+-- ---------------------------------------------------------------------------
+-- One worked sale, end to end (offline-created, then synced)
+-- ---------------------------------------------------------------------------
+insert into sales (
+  id, business_id, branch_id, receipt_no, customer_id, customer_name,
+  served_by, served_by_name, channel, status,
+  subtotal, discount_total, tax_total, total, amount_paid, balance_due,
+  payment_status, cost_total, sale_at, device_id, client_uuid, sync_status
+) values (
+  'ffffffff-0000-4000-8000-000000000001',
+  'aaaaaaaa-0000-4000-8000-000000000001',
+  'bbbbbbbb-0000-4000-8000-000000000001',
+  'KKB-0119',
+  'eeeeeeee-0000-4000-8000-000000000001', 'Nakato Sarah',
+  'cccccccc-0000-4000-8000-000000000003', 'Okello Brian',
+  'walk_in', 'completed',
+  45000, 0, 6864, 45000, 45000, 0, 'paid', 37000,
+  now() - interval '35 minutes', 'dev_techo_kkb', 'cu_demo_sale_1', 'synced'
+);
+
+insert into sale_items (sale_id, business_id, product_id, product_name, quantity, unit_price, unit_cost, discount, line_total)
+values
+  ('ffffffff-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000001',
+   md5('hax:product:GRO-001')::uuid, 'Kabuye Sugar 1kg', 2, 5000, 4300, 0, 10000),
+  ('ffffffff-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000001',
+   md5('hax:product:HRD-001')::uuid, 'Hima Cement 50kg', 1, 35000, 31000, 0, 35000);
+
+insert into payments (
+  business_id, branch_id, sale_id, customer_id, direction, method, amount,
+  reference, received_by, received_by_name, paid_at, reconciled
+) values (
+  'aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001',
+  'ffffffff-0000-4000-8000-000000000001', 'eeeeeeee-0000-4000-8000-000000000001',
+  'in', 'cash', 45000, 'cash',
+  'cccccccc-0000-4000-8000-000000000003', 'Okello Brian', now() - interval '35 minutes', true
+);
+
+-- Stock movement for that sale is written by the till; the trigger keeps
+-- stock_levels in step.
+insert into stock_movements (
+  business_id, branch_id, product_id, movement_type, quantity, unit_cost,
+  reference_type, reference_id, note, created_by, created_by_name, device_id
+) values
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001',
+   md5('hax:product:GRO-001')::uuid, 'sale_out', -2, 4300, 'sale',
+   'ffffffff-0000-4000-8000-000000000001', 'Sale KKB-0119',
+   'cccccccc-0000-4000-8000-000000000003', 'Okello Brian', 'dev_techo_kkb'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001',
+   md5('hax:product:HRD-001')::uuid, 'sale_out', -1, 31000, 'sale',
+   'ffffffff-0000-4000-8000-000000000001', 'Sale KKB-0119',
+   'cccccccc-0000-4000-8000-000000000003', 'Okello Brian', 'dev_techo_kkb');
+
+-- EFRIS invoice queued for that sale.
+insert into efris_tax_records (
+  business_id, branch_id, sale_id, taxable_amount, vat_amount, total, status
+) values (
+  'aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001',
+  'ffffffff-0000-4000-8000-000000000001', 38136, 6864, 45000, 'pending'
+);
+
+-- A parsed MTN MoMo SMS waiting to be matched.
+insert into momo_parsed_messages (
+  business_id, provider, source, raw_text, amount, transaction_id,
+  sender_name, sender_phone, confidence, status, message_at
+) values (
+  'aaaaaaaa-0000-4000-8000-000000000001', 'mtn', 'sms',
+  'Y''ello. You have received UGX 45,000 from NAKATO SARAH 256772345678. Ref: MP882134905. Your new balance is UGX 1,254,300.',
+  45000, 'MP882134905', 'NAKATO SARAH', '0772345678', 0.96, 'parsed', now() - interval '3 hours'
+);
+
+-- An escrow order held for delivery.
+insert into escrow_transactions (
+  business_id, branch_id, buyer_name, buyer_phone, amount, fee, status,
+  courier, delivery_note, release_code_hash, held_at
+) values (
+  'aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001',
+  'Nabweteme Diana', '0776112233', 210000, 4200, 'held',
+  'Boda — Kato (Wandegeya stage)', 'Deliver 6 bags Hima cement to Kikoni. Ask for Mama Diana.',
+  'sha256:demo', now() - interval '4 hours'
+);
+
+-- Expenses and tax obligations.
+insert into expenses (business_id, branch_id, category, description, amount, payment_method, paid_to, spent_by, spent_by_name, spent_at, is_recurring) values
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001', 'rent',        'Shop rent — Kikuubo',            900000, 'cash',      'Landlord: Hajj Ssemwanga', 'cccccccc-0000-4000-8000-000000000001', 'Ssemakula Andrew', now() - interval '4 days',  true),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001', 'salaries',    'Staff salaries (3 attendants)',  780000, 'mtn_momo',  'Payroll',                 'cccccccc-0000-4000-8000-000000000001', 'Ssemakula Andrew', now() - interval '3 days',  true),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001', 'utilities',   'UMEME electricity token',        180000, 'mtn_momo',  'UMEME',                   'cccccccc-0000-4000-8000-000000000002', 'Namuli Patricia', now() - interval '6 days',  true),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000002', 'transport',   'Boda deliveries to Kalerwe',      60000, 'cash',      'Boda stage',              'cccccccc-0000-4000-8000-000000000002', 'Namuli Patricia', now() - interval '1 day',   false);
+
+insert into tax_obligations (business_id, kind, label, period, amount_due, due_date, status) values
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'presumptive', 'Presumptive tax — December', 'December', 120000, current_date + 4,  'due'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'vat',         'VAT return — Q4',            'Q4',       412000, current_date + 15, 'upcoming'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'withholding', 'PAYE — November payroll',    'November',  68000, current_date - 6,  'overdue');
+
+-- Devices seen at the shop.
+insert into devices (id, business_id, branch_id, name, platform, app_version, last_seen_at) values
+  ('dev_techo_kkb',  'aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001', 'Tecno Spark 8C (counter)', 'android', '1.0.0', now()),
+  ('dev_samsung_nkw','aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000002', 'Samsung A14 (Patricia)',   'android', '1.0.0', now() - interval '38 minutes'),
+  ('dev_web_desktop','aaaaaaaa-0000-4000-8000-000000000001', null,                                   'Office laptop (Chrome)',   'web',     '1.0.0', now() - interval '5 hours');
+
+commit;
