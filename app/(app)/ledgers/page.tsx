@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { LedgersPreview } from "@/features/ledgers/ledgers-preview";
+import { LedgersScreen } from "@/features/ledgers/ledgers-screen";
 
 export const metadata: Metadata = { title: "Ledgers" };
 
 export default function LedgersPage() {
-  return <LedgersPreview />;
+  return <LedgersScreen />;
 }

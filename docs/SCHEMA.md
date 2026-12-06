@@ -117,6 +117,7 @@ Kukopa is a ledger, never a "balance field". The balance is
 | `momo_parsed_messages` | raw SMS preserved verbatim + parsed `amount`, `sender_phone`, `transaction_id`, `balance_after`, `confidence`; `CHECK (confidence >= 0.75 OR status IN ('needs_review','ignored'))`; unique `(business_id, transaction_id)` |
 | `efris_tax_records` | one per sale; `invoice_no` + `accepted_at` required when `status = 'accepted'`; stores the fiscal QR payload |
 | `tax_obligations` | VAT, presumptive, PAYE, KCCA — due dates drive the Growth tab |
+| `momo_parsed_messages` | `match_kind` (sale / kukopa / personal), `matched_sale_id`, `matched_customer_id`, `reviewed_by`; unique on `(business_id, transaction_id)` |
 | `escrow_transactions` | money held until delivery; `order_ref` (HX-4K7Q2), `release_code_hash` = sha256(order_ref + ':' + pin), `pin_attempts`, `confirmed_by`, courier, dispute reason |
 
 ### Trust & sync
@@ -187,6 +188,8 @@ Helpers: `current_user_role(business)`, `is_member()`, `is_owner()`,
 | `fn_audit` | Auto-writes an audit row for products, stock, expenses, escrow, staff |
 | `fn_stock_before_insert` / `fn_apply_stock_movement` | Stamps the running balance, then upserts `stock_levels` (weighted average) and maintains `product_batches` |
 | `fn_next_po_no(business)` | Allocates PO-0007 server-side so two phones cannot print the same reference |
+| `fn_apply_kukopa_payment(customer, amount, method, ref, when, note)` | Locks the customer's ledger, books the repayment and returns the new balance |
+| `fn_reconcile_momo(message, kind, target, note)` | Turns a parsed SMS into a payment against a sale or a debt, or marks it personal (audited, no ledger row) |
 | `fn_shift_before_close` | Recomputes expected cash/MoMo from payments, forces a written reason for a material variance, flags the shift |
 | `fn_shift_audit` | Writes every cash-up to `audit_logs` (`shift_close` / `cash_variance`) |
 | `fn_confirm_escrow(ref, pin)` | Hashes the PIN server-side; releases held funds, writes the merchant payment and the audit row; 5 wrong attempts locks the order |

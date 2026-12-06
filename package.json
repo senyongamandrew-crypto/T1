@@ -19,7 +19,8 @@
     "check:shifts": "tsx scripts/check-shifts.ts",
     "check:pos": "tsx scripts/check-pos.ts",
     "check:voice": "tsx scripts/check-voice.ts",
-    "check:inventory": "tsx scripts/check-inventory.ts"
+    "check:inventory": "tsx scripts/check-inventory.ts",
+    "check:ledgers": "tsx scripts/check-ledgers.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",

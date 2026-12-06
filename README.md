@@ -57,7 +57,8 @@ psql "$DATABASE_URL" -f supabase/seed.sql
 | PostgreSQL schema + RLS + triggers | **Written and parse-verified** |
 | **Module 1 · Sell** — cart, voice entry, split tender, escrow, receipts | **Working** |
 | **Module 2 · Stock** — master list, stock-in, wastage, supplier orders | **Working** |
-| Ledgers & Growth tabs | Preview shells, still to be commanded |
+| **Module 3 · Ledgers** — kukopa reminders/repayments, MoMo reconciler, expenses | **Working** |
+| Growth tab | Preview shell, still to be commanded |
 
 ### The demo shop
 
@@ -121,10 +122,7 @@ hard-coded in the components.
 ├── features/                         # feature-first modules
 │   ├── pos/                          # Module 1 — till, voice, escrow, receipts
 │   ├── inventory/                    # Module 2 — master list, stock-in, wastage, POs
-│   ├── ledgers/                      # Module 3 — customers, kukopa, expenses
-│   ├── momo-reconcile/               # Module 4 — SMS parsing & matching
-│   ├── credit-tax/                   # Module 5 — credit control, EFRIS, URA
-│   ├── escrow/                       # Module 6 — protected social commerce
+│   ├── ledgers/                      # Module 3 — kukopa, MoMo reconciler, expenses
 │   ├── growth/                       # owner insights
 │   ├── dashboard/                    # Home tab — cashflow, cash-up, alerts
 │   └── settings/                     # business, branches, staff, devices
