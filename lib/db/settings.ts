@@ -95,7 +95,14 @@ export async function updateBusiness(args: {
     ...args.business,
     ...args.patch,
     settings: { ...args.business.settings, ...(args.patch.settings ?? {}) },
-    phone: args.patch.phone ? normalizePhone(args.patch.phone) || null : args.business.phone,
+    // An explicit phone (including an empty one) is normalised; omitting the
+    // field leaves the stored number untouched.
+    phone:
+      args.patch.phone === undefined
+        ? args.business.phone
+        : args.patch.phone
+          ? normalizePhone(args.patch.phone) || null
+          : null,
     updated_at: at,
   };
 
