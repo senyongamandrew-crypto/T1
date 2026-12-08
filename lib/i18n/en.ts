@@ -643,6 +643,7 @@ export const en = {
   /* --- offer */
   "growth.offerTitle": "Unlock Working Capital Offer",
   "growth.offerEligible": "Eligible for {amount}",
+  "growth.offerEligibleLabel": "Eligible for",
   "growth.offerBlocked": "No offer at this score",
   "growth.offerBlockedHint": "Reach 55 points to unlock the first tier.",
   "growth.offerProvider": "via {provider}",

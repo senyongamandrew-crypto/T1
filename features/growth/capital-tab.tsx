@@ -175,6 +175,9 @@ export function CapitalTab({ data }: { data: GrowthData }) {
 
         {offer.eligible ? (
           <div className="p-3.5">
+            <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+              {t("growth.offerEligibleLabel")}
+            </p>
             <p className="font-display text-[26px] font-extrabold leading-none tabular text-[#7a5300] dark:text-brand">
               {ugx(offer.amount)}
             </p>

@@ -649,6 +649,7 @@ export const lg: Dictionary = {
 
   "growth.offerTitle": "Funa Ssente z'Okukozesa",
   "growth.offerEligible": "Osaanidde {amount}",
+  "growth.offerEligibleLabel": "Oweebwa",
   "growth.offerBlocked": "Tewali kuweebwa ku bwesige buno",
   "growth.offerBlockedHint": "Tuuka ku 55 okuggula ekifo ekisooka.",
   "growth.offerProvider": "okuva {provider}",

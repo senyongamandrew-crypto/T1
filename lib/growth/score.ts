@@ -337,7 +337,7 @@ export function offerFor(
     weeklyInstalment: 0,
     totalRepayable: 0,
     interest: 0,
-    purpose: "Inventory restock",
+    purpose: "Inventory restock loan",
     basis: "",
   };
 
@@ -374,7 +374,7 @@ export function offerFor(
     weeklyInstalment,
     totalRepayable,
     interest: totalRepayable - amount,
-    purpose: "Inventory restock",
+    purpose: "Inventory restock loan",
     basis:
       amount < tier.amount
         ? `Capped at half of monthly takings (UGX ${cap.toLocaleString("en-UG")}).`
