@@ -117,6 +117,7 @@ Kukopa is a ledger, never a "balance field". The balance is
 | `momo_parsed_messages` | raw SMS preserved verbatim + parsed `amount`, `sender_phone`, `transaction_id`, `balance_after`, `confidence`; `CHECK (confidence >= 0.75 OR status IN ('needs_review','ignored'))`; unique `(business_id, transaction_id)` |
 | `efris_tax_records` | one per sale; `invoice_no` + `accepted_at` required when `status = 'accepted'`; stores the fiscal QR payload |
 | `tax_obligations` | VAT, presumptive, PAYE, KCCA — due dates drive the Growth tab |
+| `products.vat_class` | `standard` / `zero_rated` / `exempt`; a `CHECK` keeps `standard` at a rate above zero. Derived from `tax_rate` only once, at backfill |
 | `momo_parsed_messages` | `match_kind` (sale / kukopa / personal), `matched_sale_id`, `matched_customer_id`, `reviewed_by`; unique on `(business_id, transaction_id)` |
 | `escrow_transactions` | money held until delivery; `order_ref` (HX-4K7Q2), `release_code_hash` = sha256(order_ref + ':' + pin), `pin_attempts`, `confirmed_by`, courier, dispute reason |
 
@@ -139,7 +140,7 @@ Kukopa is a ledger, never a "balance field". The balance is
 `stock_movement_type` · `reference_type` · `credit_entry_type` ·
 `expense_category` · `momo_provider` · `momo_message_status` · `momo_source` ·
 `efris_status` · `escrow_status` · `tax_kind` · `tax_status` · `audit_action` ·
-`outbox_status`
+`outbox_status` · `vat_class`
 
 The same lists exist in `lib/domain.ts`; the UI reads labels from
 `PAYMENT_META`, `ROLE_META`, `EXPENSE_LABELS`, `STOCK_MOVEMENT_LABELS`.
@@ -194,6 +195,14 @@ Helpers: `current_user_role(business)`, `is_member()`, `is_owner()`,
 | `fn_shift_audit` | Writes every cash-up to `audit_logs` (`shift_close` / `cash_variance`) |
 | `fn_confirm_escrow(ref, pin)` | Hashes the PIN server-side; releases held funds, writes the merchant payment and the audit row; 5 wrong attempts locks the order |
 
+### VAT status and EFRIS
+
+`fn_set_vat_registration(business, boolean)` is Owner-only and writes both states
+to `audit_logs` as `vat_registration`; `fn_queue_efris(record)` needs Manager and
+above and logs the push as `efris_submitted`. `fn_confirm_delivery(po_no, pin)`
+takes the delivery note PIN, stores only a bcrypt hash on the order, audits a
+wrong guess as `permission_denied`, and is idempotent on a repeat.
+
 ### Owner-only profit
 
 `get_profit_summary(business, from, to, branch?)` raises
@@ -211,6 +220,10 @@ in COGS.
 | `v_low_stock` | products at or below their **branch** reorder point, with `is_out_of_stock` |
 | `v_credit_balances` | per-customer balance, overdue amount, days overdue and `over_limit`, derived from the ledger (newest balance minus invoices not yet due) |
 | `v_sales_daily` | daily revenue, cost, gross profit, VAT and credit given per branch (Africa/Kampala day boundary) |
+| `v_vat_month` | turnover and output VAT per branch per month, split standard / zero-rated / exempt (`fn_vat_of` = 18/118) |
+| `v_input_vat_month` | VAT recoverable on stock purchases that carry a supplier invoice |
+| `v_efris_queue` | receipts URA has not accepted, with retry count and rejection reason |
+| `v_kukopa_debtors` | (0006) every customer who owes money, with days overdue |
 
 All three use `security_invoker = true`, so RLS applies to the caller.
 

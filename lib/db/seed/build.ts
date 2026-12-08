@@ -16,7 +16,7 @@ import type {
   StockMovement, Supplier, TaxObligation, UserRoleRecord,
 } from "@/types/domain";
 import type { PaymentMethod, UserRole } from "@/lib/domain";
-import { BUSINESS, BRANCHES, BUSINESS_ID, CATEGORIES, CUSTOMERS, EXPENSES, EXPIRY_PLAN, PRODUCTS, STAFF, SUPPLIERS } from "./catalog";
+import { BUSINESS, BRANCHES, BUSINESS_ID, CATEGORIES, CUSTOMERS, EXEMPT_SKUS, EXPENSES, EXPIRY_PLAN, PRODUCTS, STAFF, SUPPLIERS } from "./catalog";
 import { cashPaidFromDrawer } from "@/lib/shifts";
 
 /* -------------------------------------------------------------------------- */
@@ -177,6 +177,7 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     sell_price: p.sell_price,
     wholesale_price: p.wholesale_price,
     tax_rate: p.tax_rate,
+    vat_class: p.vat_class ?? (EXEMPT_SKUS.has(p.sku) ? "exempt" : "standard"),
     track_stock: true,
     reorder_level: p.reorder_level,
     expiry_tracked: p.expiry_tracked,
@@ -640,8 +641,13 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
 
   /* ---------------------------------------------------------------- EFRIS */
   const efris: EfrisRecord[] = [];
-  const todaySales = sales.filter((s) => s.status === "completed" && new Date(s.sale_at).toDateString() === now.toDateString());
-  todaySales.slice(-7).forEach((sale, i) => {
+  // The demo opens on the main branch, so its EFRIS queue must not be empty:
+  // fiscalise today's main-branch receipts first, then pad from other branches.
+  const todayAll = sales.filter((s) => s.status === "completed" && new Date(s.sale_at).toDateString() === now.toDateString());
+  const todayMain = todayAll.filter((s) => s.branch_id === BRANCHES[0].id);
+  const others = todayAll.filter((s) => s.branch_id !== BRANCHES[0].id);
+  const todaySales = [...todayMain.slice(-5), ...others].slice(0, 7);
+  todaySales.forEach((sale, i) => {
     const pending = i >= 4;
     const rejected = i === 3;
     efris.push({

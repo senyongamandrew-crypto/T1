@@ -158,6 +158,7 @@ The target device is a 1–2 GB Android on 3G.
 | `scripts/check-branches.ts` | per-branch sales, low stock and stock value |
 | `scripts/check-inventory.ts` | weighted average cost, FEFO batches, mandatory write-off reason, PO message, `*284#` session |
 | `scripts/check-ledgers.ts` | SMS parsing across telco formats, matching, personal-transfer exclusion, reminders, repayments |
+| `scripts/check-growth.ts` | VAT inside vs on top of the price, presumptive bands, weighted score vs offer, the whole `*284#` tree, PIN lockout, and the three audited writes |
 | `scripts/check-db.ts` | seeds a real (fake) IndexedDB, runs every query shape the UI uses, then drains the sync queue and asserts the conflict survives |
 | `scripts/make-icons.mjs` | renders the PWA icon set from one SVG |
 
@@ -180,3 +181,8 @@ failures, and they reproduce faster in Node than in a browser.
 | Cash-up variance recomputed from payments, never trusted from the client | a rooted phone cannot report a clean drawer |
 | Simulated sync transport | proves the queue without pretending a backend exists |
 | Luganda typed, not optional | a half-translated app is worse than an English one |
+| VAT computed as 18/118 of the shelf price | Ugandan VAT is inclusive; charging 18% on top overstates the liability by a fifth of the tax |
+| `products.vat_class` as an explicit enum | "0% tax" means exempt *or* zero-rated, and only one of them keeps the input credit |
+| Capital score is pure and explainable | a shop must be able to see which of five inputs moved and why, or the offer is just a rumour |
+| The offer is capped at half a month's takings | a high score on a thin till is still a repayment risk |
+| Delivery PIN stored as a bcrypt hash | the PIN authorises a courier; the database should not be able to leak it |

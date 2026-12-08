@@ -58,7 +58,8 @@ psql "$DATABASE_URL" -f supabase/seed.sql
 | **Module 1 · Sell** — cart, voice entry, split tender, escrow, receipts | **Working** |
 | **Module 2 · Stock** — master list, stock-in, wastage, supplier orders | **Working** |
 | **Module 3 · Ledgers** — kukopa reminders/repayments, MoMo reconciler, expenses | **Working** |
-| Growth tab | Preview shell, still to be commanded |
+| **Module 4 · Growth** — capital score + offer, URA/EFRIS centre, `*284#` & WhatsApp bot | **Working** |
+| Settings tab | Preview shell, still to be commanded |
 
 ### The demo shop
 
@@ -123,7 +124,7 @@ hard-coded in the components.
 │   ├── pos/                          # Module 1 — till, voice, escrow, receipts
 │   ├── inventory/                    # Module 2 — master list, stock-in, wastage, POs
 │   ├── ledgers/                      # Module 3 — kukopa, MoMo reconciler, expenses
-│   ├── growth/                       # owner insights
+│   ├── growth/                       # Module 4 — capital score, URA centre, *284# bot
 │   ├── dashboard/                    # Home tab — cashflow, cash-up, alerts
 │   └── settings/                     # business, branches, staff, devices
 │
@@ -144,13 +145,19 @@ hard-coded in the components.
 │   ├── analytics.ts                  # summaries, series, kukopa state
 │   ├── shifts.ts                     # cash-up maths + variance verdicts
 │   ├── pos/                          # voice parser, receipt text, PIN hashing
+│   ├── growth/                       # weighted capital score, VAT bands, USSD reducer
 │   ├── format.ts                     # UGX, phones, MoMo rails, dates
 │   └── utils.ts
 │
 ├── supabase/
 │   ├── migrations/
 │   │   ├── 0001_init.sql             # enums, 22 tables, indexes, FKs
-│   │   └── 0002_rls.sql              # role helpers, guards, triggers, RLS
+│   │   ├── 0002_rls.sql              # role helpers, guards, triggers, RLS
+│   │   ├── 0003_shifts.sql           # cash-up, variance verdicts
+│   │   ├── 0004_pos_escrow.sql       # split tender, escrow release
+│   │   ├── 0005_inventory.sql        # movements, batches, purchase orders
+│   │   ├── 0006_ledgers.sql          # MoMo matching, kukopa repayments
+│   │   └── 0007_growth.sql           # VAT class, EFRIS queue, delivery PINs
 │   └── seed.sql                      # Postgres demo tenant
 │
 ├── types/domain.ts                   # row shapes shared by both databases
@@ -196,8 +203,8 @@ or iconography).
 
 Two typed dictionaries — `lib/i18n/en.ts` and `lib/i18n/lg.ts` — with a shared
 key type, so **a missing Luganda string is a compile error**, not a silent
-English fallback. ~150 keys cover navigation, sync states, payments, kukopa,
-tax and escrow.
+English fallback. ~680 keys cover navigation, sync states, payments, kukopa,
+tax, EFRIS and the phone bot.
 
 Luganda is shop-floor Luganda, not academic: *Kukopa* (credit), *Ebintu*
 (stock), *Emyaka*→*Amagoba* (profit), *Risiti* (receipt), *Omusolo* (tax).
@@ -248,6 +255,8 @@ Phones normalise to `+256` but display as `0772 345 678`.
 | Write off a debt | ✅ | ✅ | ❌ |
 | See net profit | ✅ | ❌ | ❌ |
 | Expenses, MoMo reconciliation | ✅ | ✅ | ❌ |
+| URA centre: VAT status, EFRIS queue, tax due | ✅ | ✅ | ❌ |
+| Capital score & phone bot (`*284#`) | ✅ | ✅ | ✅ (profit hidden) |
 | Staff, settings, audit trail | ✅ | ⚠️ audit read-only | ❌ |
 
 The React layer only *hides* what a role cannot do. Postgres enforces it:
@@ -260,13 +269,20 @@ profit and voids disappear).
 
 ---
 
-## What Module 1 will build
+## What is next
 
-The **Sell** tab keeps its layout and gains behaviour: barcode scanning, cart
-line editing, discounts with role checks, the payment sheet (split payments
-across cash + MoMo + kukopa), receipt printing/WhatsApp, held sales, and the
-stock movement each line writes.
+Four modules are live: **Sell**, **Stock**, **Ledgers** and **Growth**. The
+Settings tab is still a preview shell and will be built on command (business
+profile, branches, staff and roles, devices and sync).
 
-Then: Module 3
-ledgers (kukopa statements, expenses), Module 4 MoMo reconciliation, Module 5
-credit control + EFRIS, Module 6 escrow.
+The integrations that are still simulated have their contracts written down
+where they would be swapped in:
+
+- **Sync transport** — `lib/db/sync.ts → demoTransport.push`. Point it at
+  `supabase.from(op.entity).upsert(op.payload)` and nothing else changes.
+- **USSD gateway** — `lib/growth/ussd.ts`. A real aggregator (Africa's Talking,
+  Yo! Payments) posts `sessionId` + `text` and expects a `CON`/`END` string;
+  `press()` already takes that `text` and returns that string.
+- **EFRIS device** — `fn_queue_efris()` in `0007_growth.sql` is the single write
+  path; the fake scheduler that moves `submitted → accepted` is the only part
+  still missing.

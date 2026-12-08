@@ -107,6 +107,9 @@ export const AUDIT_ACTIONS = [
   "stock_adjustment",
   "shift_close",
   "cash_variance",
+  /* URA-facing actions: a lender may ask, so they must be provable. */
+  "vat_registration",
+  "efris_submitted",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

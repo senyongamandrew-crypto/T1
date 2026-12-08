@@ -5,7 +5,7 @@
  *
  * Prices are realistic Kampala shelf prices (Dec 2025) in whole shillings.
  */
-import type { ProductUnit } from "@/types/domain";
+import type { ProductUnit, VatClass } from "@/types/domain";
 import type { ExpenseCategory, PaymentMethod, UserRole } from "@/lib/domain";
 
 export const BUSINESS_ID = "biz_kampala_central";
@@ -122,6 +122,14 @@ export const CATEGORIES = [
   { id: "cat_household", name: "Household", name_lg: "Ebya awaka", emoji: "🧼", color: "#7C3AED" },
 ];
 
+/**
+ * Which products are VAT-exempt. Medicines and unprocessed food are exempt in
+ * Uganda; everything else on this shelf is standard-rated. No exports yet, so
+ * the zero-rated bucket is genuinely empty — the dashboard says so rather than
+ * inventing a number.
+ */
+export const EXEMPT_SKUS = new Set(["GRO-003", "GRO-004", "PHR-001", "PHR-002", "PHR-003", "PHR-004"]);
+
 export type ProductSeed = {
   id: string;
   sku: string;
@@ -134,6 +142,8 @@ export type ProductSeed = {
   sell_price: number;
   wholesale_price: number | null;
   tax_rate: number;
+  /** Optional per-product override; defaults from EXEMPT_SKUS + tax_rate. */
+  vat_class?: VatClass;
   reorder_level: number;
   /** Curated on-hand quantity at Kikuubo Main. */
   stock: number;

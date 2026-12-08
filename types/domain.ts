@@ -109,6 +109,9 @@ export type Category = SyncColumns & {
 
 export type ProductUnit = "pcs" | "kg" | "g" | "litre" | "ml" | "box" | "crate" | "pack" | "tablet" | "roll" | "bag";
 
+/** Uganda VAT treatment: standard 18%, zero-rated (exports), or exempt. */
+export type VatClass = "standard" | "zero_rated" | "exempt";
+
 export type Product = SyncColumns & {
   id: string;
   business_id: string;
@@ -124,6 +127,12 @@ export type Product = SyncColumns & {
   sell_price: number;
   wholesale_price: number | null;
   tax_rate: number;
+  /**
+   * How URA treats this product. Kept explicit rather than inferred from
+   * tax_rate, because "0%" means two very different things: exempt (no VAT,
+   * no credit) and zero-rated (0% but still taxable and creditable).
+   */
+  vat_class: VatClass;
   track_stock: boolean;
   reorder_level: number;
   expiry_tracked: boolean;

@@ -20,7 +20,8 @@
     "check:pos": "tsx scripts/check-pos.ts",
     "check:voice": "tsx scripts/check-voice.ts",
     "check:inventory": "tsx scripts/check-inventory.ts",
-    "check:ledgers": "tsx scripts/check-ledgers.ts"
+    "check:ledgers": "tsx scripts/check-ledgers.ts",
+    "check:growth": "tsx scripts/check-growth.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",

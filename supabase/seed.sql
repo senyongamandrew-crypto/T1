@@ -119,13 +119,18 @@ with p (sku, barcode, name, name_lg, category, unit, cost_price, sell_price, tax
 )
 insert into products (
   id, business_id, sku, barcode, name, name_lg, category_id, unit,
-  cost_price, sell_price, tax_rate, reorder_level, emoji, expiry_tracked
+  cost_price, sell_price, tax_rate, vat_class, reorder_level, emoji, expiry_tracked
 )
 select
   md5('hax:product:' || p.sku)::uuid,
   'aaaaaaaa-0000-4000-8000-000000000001',
   p.sku, p.barcode, p.name, p.name_lg, c.id, p.unit::product_unit,
-  p.cost_price, p.sell_price, p.tax_rate, p.reorder_level, p.emoji,
+  p.cost_price, p.sell_price, p.tax_rate,
+  -- Unprocessed food and medicines are exempt in Uganda; everything else on
+  -- this shelf is standard-rated. Keep in step with EXEMPT_SKUS in the app seed.
+  case when p.sku in ('GRO-003', 'GRO-004', 'PHR-001', 'PHR-002', 'PHR-003', 'PHR-004')
+       then 'exempt'::vat_class else 'standard'::vat_class end,
+  p.reorder_level, p.emoji,
   p.category in ('Pharmacy', 'Groceries')
 from p
 join categories c on c.name = p.category and c.business_id = 'aaaaaaaa-0000-4000-8000-000000000001';
