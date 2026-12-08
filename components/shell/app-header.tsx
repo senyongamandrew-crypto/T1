@@ -7,7 +7,7 @@ import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
 import { NAV_ITEMS } from "./nav-items";
 import { BranchSwitcher } from "./branch-switcher";
-import { LanguageSwitcher } from "./language-switcher";
+import { LanguagePicker } from "./language-picker";
 import { SyncIndicator } from "./sync-indicator";
 import { UserMenu } from "./user-menu";
 import { RoleBadge } from "./role-badge";
@@ -24,7 +24,7 @@ export function MobileHeader() {
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <SyncIndicator compact />
-          <LanguageSwitcher compact />
+          <LanguagePicker compact />
           <UserMenu />
         </div>
       </div>
@@ -52,7 +52,7 @@ export function DesktopHeader() {
       <div className="ml-auto flex items-center gap-2">
         <RoleBadge role={role} label={t(`role.${role}` as "role.owner")} />
         <SyncIndicator />
-        <LanguageSwitcher />
+        <LanguagePicker />
         {can("sale.create") && (
           <Button asChild variant="brand" size="sm" className="ml-1">
             <Link href="/sell">

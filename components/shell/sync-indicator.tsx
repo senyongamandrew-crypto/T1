@@ -166,11 +166,11 @@ function SyncSheet() {
         <div className="flex items-center gap-2">
           <WifiOff className="size-4 text-muted-foreground" />
           <div>
-            <div className="text-[13px] font-semibold">Demo: force offline</div>
-            <div className="text-[11px] text-muted-foreground">See the queue build up at the counter</div>
+            <div className="text-[13px] font-semibold">{t("sync.demoForce")}</div>
+            <div className="text-[11px] text-muted-foreground">{t("sync.demoForceHint")}</div>
           </div>
         </div>
-        <Switch checked={simulateOffline} onCheckedChange={toggleSimulateOffline} aria-label="Force offline mode" />
+        <Switch checked={simulateOffline} onCheckedChange={toggleSimulateOffline} aria-label={t("sync.forceOffline")} />
       </div>
 
       <DialogFooter>

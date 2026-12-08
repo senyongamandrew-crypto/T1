@@ -29,6 +29,7 @@ async function main() {
   const { matchMomo, namesMatch } = await import("../lib/ledgers/match-momo");
   const { buildDebtors, summariseDebtors, reliabilityOf } = await import("../lib/ledgers/debtors");
   const { buildReminderMessage, smsSegments } = await import("../lib/ledgers/reminder");
+  const { loadDictionary } = await import("../lib/i18n/dictionaries");
   const { creditState } = await import("../lib/analytics");
   const {
     saveMomoMessage, applyMomoMatch, ignoreMomoMessage, logReminderSent, LedgerError,
@@ -228,6 +229,7 @@ async function main() {
   ok("a cashier cannot reconcile mobile money", cashierBlocked instanceof LedgerError, String((cashierBlocked as any)?.code));
 
   /* ------------------------------------------------------- 12 · reminders */
+  const lgPack = await loadDictionary("lg");
   const en = buildReminderMessage({
     customerName: nakato.customer.name, businessName: "Kampala Central General Traders", branchName: "Kikuubo",
     balance: 45_000, daysOverdue: 12, dueDate: "24 Nov 2025",
@@ -237,6 +239,7 @@ async function main() {
     customerName: nakato.customer.name, businessName: "Kampala Central General Traders", branchName: "Kikuubo",
     balance: 45_000, daysOverdue: 12, dueDate: "24 Nov 2025",
     momoPhone: "0772 401 882", momoName: "Ssemakula Andrew", ownerName: "Ssemakula Andrew", lang: "lg", tone: "polite",
+    pack: lgPack,
   });
   ok("reminder states the exact balance", en.includes("UGX 45,000"));
   ok("reminder gives the MoMo number to pay into", en.includes("0772 401 882"));

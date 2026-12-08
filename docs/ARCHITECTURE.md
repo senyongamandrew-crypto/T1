@@ -119,18 +119,46 @@ Because tokens are HSL triples, opacity modifiers work everywhere
 
 ## 6. i18n
 
-`lg.ts` is typed as `Record<TranslationKey, string>`, so:
+Three layers, each with one job:
 
-- adding a key to `en.ts` breaks the build until Luganda is added;
-- removing a key leaves an unused-string warning in review;
-- components call `t("nav.sell")` and never concatenate translations.
+1. **`locales/languages.ts`** — the registry: code, English and native name,
+   region, Intl tag, speech tag (or `null`), review status, key count. The
+   picker, the region grouping, the coverage badge and the voice mapping are
+   all derived from it. No component knows a language's name.
+2. **`locales/<code>.json`** — one flat JSON object per language, `en` being the
+   reference. Packs are `import()`ed on demand by `lib/i18n/dictionaries.ts`
+   and cached in `localStorage` (`hax_pack:<code>`) so the second launch is
+   instant and the first launch offline still works once seeded.
+3. **`lib/i18n/index.ts`** — `translate(key, vars, pack)` resolves
+   pack → English → key, and interpolates `{count}`. TypeScript still types the
+   key against `en.json`, so `t("nav.sell")` cannot be spelled wrong; a
+   *missing translation* is a runtime fallback rather than a compile error,
+   which is what makes partial packs shippable.
 
-Interpolation is `{count}` style. Number/date formatting stays in `lib/format.ts`
-(UGX, phone normalisation, MoMo rail detection from prefix) rather than in the
-dictionary, because currency rules are not language rules.
+Two consequences worth stating:
 
-The language choice is stored in both `localStorage` and a cookie so a future
-server-rendered surface can read it without a flash.
+- **Adding a language touches no page component.** A registry entry plus a JSON
+  file is the whole change; every screen already reads keys. The only places
+  that know about specific languages are the voice mapping (a BCP-47 tag per
+  language) and `REMINDER_LANGUAGES`, the packs whose SMS copy is reviewed
+  enough to send.
+- **Nothing is blank.** A key that a pack has not translated renders the English
+  sentence, not `t(nav.sell)` and not an empty string — verified per key by
+  `scripts/check-i18n.ts`.
+
+Vocabulary that is not prose — payment rails, expense categories, stock movement
+types, roles — lives in `lib/domain.ts` as key maps (`PAYMENT_LABEL_KEY`,
+`EXPENSE_LABEL_KEY`, …) and is read through `useLabels()`, so receipts, chips,
+selects and CSV exports cannot drift apart. `PAYMENT_META` keeps the colour and
+nothing else.
+
+Number/date formatting stays in `lib/format.ts` (UGX, phone normalisation, MoMo
+rail detection from prefix) rather than in the dictionary, because currency
+rules are not language rules.
+
+The choice is persisted three ways: cookie (next request), `localStorage`
+(instant paint) and IndexedDB (`businesses.settings.locale` + the staff row,
+through the outbox) so an offline phone opens in the right language.
 
 ---
 
@@ -159,6 +187,7 @@ The target device is a 1–2 GB Android on 3G.
 | `scripts/check-inventory.ts` | weighted average cost, FEFO batches, mandatory write-off reason, PO message, `*284#` session |
 | `scripts/check-ledgers.ts` | SMS parsing across telco formats, matching, personal-transfer exclusion, reminders, repayments |
 | `scripts/check-growth.ts` | VAT inside vs on top of the price, presumptive bands, weighted score vs offer, the whole `*284#` tree, PIN lockout, and the three audited writes |
+| `scripts/check-i18n.ts` | registry ↔ loaders ↔ JSON agree, no invented keys, `{placeholder}` parity, no dead keys, no hardcoded receipt/reminder English, coverage badge is truthful, and `--todo <code>` prints the next keys to translate |
 | `scripts/check-db.ts` | seeds a real (fake) IndexedDB, runs every query shape the UI uses, then drains the sync queue and asserts the conflict survives |
 | `scripts/make-icons.mjs` | renders the PWA icon set from one SVG |
 

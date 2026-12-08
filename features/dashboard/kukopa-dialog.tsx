@@ -6,7 +6,8 @@ import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
 import { recordCreditPayment } from "@/lib/db/mutations";
-import { PAYMENT_META, type PaymentMethod } from "@/lib/domain";
+import type { PaymentMethod } from "@/lib/domain";
+import { useLabels } from "@/lib/i18n/labels";
 import { prettyPhone, ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ export function KukopaDialog({
   debtors: DebtorRow[];
 }) {
   const { t } = useI18n();
+  const labels = useLabels();
   const { business, branch, staff, role } = useSession();
 
   const [customerId, setCustomerId] = React.useState<string>("");
@@ -79,12 +81,12 @@ export function KukopaDialog({
         note,
       });
       toast.success(t("dash.kukopaSaved", { amount: ugx(result.balance_after) }), {
-        description: `${selected.customer.name} · ${ugx(value)} ${PAYMENT_META[method].short}`,
+        description: `${selected.customer.name} · ${ugx(value)} ${labels.paymentShort(method)}`,
       });
       reset();
       onOpenChange(false);
     } catch (err) {
-      toast.error("Could not record the repayment", {
+      toast.error(t("err.repayment"), {
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
@@ -190,7 +192,7 @@ export function KukopaDialog({
                         : "border-input bg-card text-muted-foreground hover:bg-muted",
                     )}
                   >
-                    {PAYMENT_META[m].short}
+                    {labels.paymentShort(m)}
                   </button>
                 ))}
               </div>

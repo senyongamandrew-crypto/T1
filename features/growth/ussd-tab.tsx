@@ -227,6 +227,7 @@ function Keypad({
   onOk: () => void;
   okLabel: string;
 }) {
+  const { t } = useI18n();
   return (
     <div className="grid grid-cols-3 gap-1">
       {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
@@ -242,7 +243,7 @@ function Keypad({
       <button
         type="button"
         onClick={onDelete}
-        aria-label="Delete"
+        aria-label={t("common.delete")}
         className="flex h-10 items-center justify-center rounded-md bg-muted text-foreground shadow-sm transition active:scale-95"
       >
         <Delete className="size-4" />

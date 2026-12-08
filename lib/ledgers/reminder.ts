@@ -4,9 +4,20 @@
  * Rules the shop asked for: say the exact balance, say the exact phone to pay
  * into, keep it short enough to arrive as one SMS, and never insult the person
  * — the kukopa relationship is worth more than the 20,000 shillings.
+ *
+ * The wording lives in the language packs (`reminder.*`), not in this file, so
+ * a Lusoga shop sends Lusoga. A pack that has not translated a line falls back
+ * to English rather than sending a sentence with a hole in it.
  */
+import { translate } from "@/lib/i18n";
+import type { TranslationKey } from "@/lib/i18n";
+import type { PartialDictionary } from "@/lib/i18n/dictionaries";
+import type { LocaleCode } from "@/locales/languages";
 
-export type ReminderLang = "en" | "lg";
+export type ReminderLang = LocaleCode;
+/** Packs whose reminder copy is written and reviewed enough to send. */
+export const REMINDER_LANGUAGES: LocaleCode[] = ["en", "lg", "sw"];
+
 export type ReminderTone = "polite" | "firm" | "thanks";
 
 export type ReminderInput = {
@@ -31,57 +42,32 @@ function firstName(full: string): string {
   return parts.length > 1 ? parts[0] : full;
 }
 
-function dueLineEn(input: ReminderInput): string {
-  if (input.daysOverdue > 0) {
-    return `That is ${input.daysOverdue} day${input.daysOverdue === 1 ? "" : "s"} past ${input.dueDate ? `the ${input.dueDate} due date` : "the agreed date"}.`;
-  }
-  return "It is due this week.";
-}
-
-function dueLineLg(input: ReminderInput): string {
-  if (input.daysOverdue > 0) {
-    return `Ennaku ${input.daysOverdue} eziyise okuva lwe gwali gukoma${input.dueDate ? ` (${input.dueDate})` : ""}.`;
-  }
-  return "Gukoma mu wiiki eno.";
-}
-
-export function buildReminderMessage(input: ReminderInput): string {
-  const lang = input.lang ?? "en";
+export function buildReminderMessage(input: ReminderInput & { pack?: PartialDictionary }): string {
+  const pack = input.pack ?? {};
+  const t = (key: TranslationKey, vars?: Record<string, string | number>) => translate(key, vars, pack);
   const tone = input.tone ?? (input.daysOverdue > 14 ? "firm" : "polite");
   const name = firstName(input.customerName);
+  const amount = `UGX ${money(input.balance)}`;
+
+  const signature = t("reminder.signature", { business: input.ownerName });
 
   if (tone === "thanks") {
-    return lang === "lg"
-      ? `Webale nnyo ${name} kubanga wasasula amabanja go. Kino kye kiseera ky'okukukkiriza okukongoza ebintu ebirala ku kukopa. — ${input.businessName}`
-      : `Thank you ${name} for clearing your kukopa balance. You are welcome to buy on credit again whenever you need. — ${input.businessName}`;
-  }
-
-  if (lang === "lg") {
-    const lines = [
-      `Ki kati ${name}, kino kye ${input.businessName}${input.branchName ? `, ${input.branchName}` : ""}.`,
-      `Amabanja go ga kukopa ge UGX ${money(input.balance)}. ${dueLineLg(input)}`,
-      `Osasula ku ${input.momoName} ${input.momoPhone} oba jjangu mu dduuka.`,
-    ];
-    if (tone === "firm") {
-      lines.push("Tukusaba okusasula mu nnaku ssatu ezijja tusobole okuddamu okukuwola.");
-    } else {
-      lines.push("Webale nnyo.");
-    }
-    lines.push(`— ${input.ownerName}`);
-    return lines.join("\n");
+    return [t("reminder.thanks", { name }), signature].join("\n");
   }
 
   const lines = [
-    `Hello ${name}, this is ${input.businessName}${input.branchName ? ` at ${input.branchName}` : ""}.`,
-    `Your kukopa balance is UGX ${money(input.balance)}. ${dueLineEn(input)}`,
-    `You can pay by MTN MoMo or Airtel Money to ${input.momoName}, ${input.momoPhone}.`,
+    input.branchName
+      ? t("reminder.greetingBranch", { name, business: input.businessName, branch: input.branchName })
+      : t("reminder.greeting", { name, business: input.businessName }),
+    t("reminder.balance", { amount }),
+    input.daysOverdue > 0
+      ? t("reminder.overdue", { days: input.daysOverdue })
+      : t("reminder.dueSoon"),
+    t("reminder.pay", { name: input.momoName, phone: input.momoPhone }),
+    tone === "firm" ? t("reminder.firmNote") : t("reminder.politeNote"),
+    signature,
   ];
-  if (tone === "firm") {
-    lines.push("Please clear it within 3 days so we can keep serving you on credit.");
-  } else {
-    lines.push("Thank you — no rush if you let us know when you are coming.");
-  }
-  lines.push(`— ${input.ownerName}`);
+
   return lines.join("\n");
 }
 

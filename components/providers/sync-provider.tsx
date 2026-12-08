@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useLiveQuery } from "dexie-react-hooks";
+import { useI18n } from "@/lib/i18n/provider";
 import { toast } from "sonner";
 import { getDb, getMeta } from "@/lib/db";
 import { drainQueue } from "@/lib/db/sync";
@@ -23,6 +24,7 @@ type SyncContextValue = {
 const SyncContext = React.createContext<SyncContextValue | null>(null);
 
 export function SyncProvider({ children }: { children: React.ReactNode }) {
+  const { t } = useI18n();
   const [online, setOnline] = React.useState(true);
   const [simulateOffline, setSimulateOffline] = React.useState(false);
   const [syncing, setSyncing] = React.useState(false);
@@ -60,7 +62,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     async (opts: { silent?: boolean } = {}) => {
       if (!effectiveOnline) {
         if (!opts.silent) {
-          toast.error("Still offline", {
+          toast.error(t("sync.stillOffline"), {
             description: "Sales stay safe on this phone and upload when the network returns.",
           });
         }
@@ -81,12 +83,12 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
               description: "Server and this phone now match.",
             });
           } else {
-            toast.success("Everything is already synced");
+            toast.success(t("sync.alreadyThere"));
           }
         }
       } catch (e) {
         console.error("[hax] sync failed", e);
-        if (!opts.silent) toast.error("Sync failed", { description: "Will retry automatically." });
+        if (!opts.silent) toast.error(t("sync.failedTitle"), { description: t("sync.retryAuto") });
       } finally {
         setSyncing(false);
       }
@@ -123,8 +125,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       toggleSimulateOffline: () =>
         setSimulateOffline((v) => {
           const next = !v;
-          if (!next) toast.success("Back online", { description: "Draining the offline queue…" });
-          else toast.info("Offline mode on", { description: "Sales now queue on this phone only." });
+          if (!next) toast.success(t("sync.backOnline"), { description: t("sync.drainQueue") });
+          else toast.info(t("sync.offlineOn"), { description: t("sync.offlineNote") });
           return next;
         }),
     }),

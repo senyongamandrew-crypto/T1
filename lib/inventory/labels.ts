@@ -1,7 +1,7 @@
 /**
  * Small display helpers that need both the row and the translator.
  */
-import type { TranslationKey } from "@/lib/i18n/en";
+import type { TranslationKey } from "@/lib/i18n";
 
 type Translate = (key: TranslationKey, vars?: Record<string, string | number>) => string;
 

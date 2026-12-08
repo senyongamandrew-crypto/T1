@@ -73,7 +73,7 @@ export function EscrowShareDialog({
       await navigator.clipboard.writeText(value);
       toast.success(`${label} copied`);
     } catch {
-      toast.error("Clipboard blocked by the browser");
+      toast.error(t("err.clipboard"));
     }
   };
 

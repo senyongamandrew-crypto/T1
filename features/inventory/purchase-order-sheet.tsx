@@ -192,7 +192,7 @@ export function PurchaseOrderSheet({
       await navigator.clipboard.writeText(message);
       toast.success(t("inv.copyMessage"));
     } catch {
-      toast.error("Clipboard is blocked on this browser.");
+      toast.error(t("err.clipboard"));
     }
   };
 

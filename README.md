@@ -33,6 +33,7 @@ npm run build          # production build (all routes prerendered)
 npm run typecheck      # tsc --noEmit
 npx tsx scripts/check-db.ts     # seeds a fake IndexedDB and drains the sync queue
 npx tsx scripts/check-seed.ts   # asserts the demo ledger balances
+npx tsx scripts/check-i18n.ts   # 10 language packs: keys, placeholders, coverage
 ```
 
 Database (optional, needs a Postgres 15+):
@@ -50,7 +51,7 @@ psql "$DATABASE_URL" -f supabase/seed.sql
 | --- | --- |
 | App shell (mobile header, 5-tab bar, desktop sidebar) | **Working** |
 | Theme system: light / dark / system + Outdoor contrast | **Working** |
-| Language switcher: English ↔ Luganda, persisted | **Working** |
+| 10-language picker (EN · LG · SW · XOG · NYN · CGG · TTJ · ACH · LGG · KDI), searchable, persisted | **Working** |
 | Offline sync badge, queue drawer, conflict state | **Working** (simulated transport) |
 | Role switching + permission gating (Owner/Manager/Cashier) | **Working** |
 | Demo data: 3 branches, 30 products, 30 days of trading | **Working** |
@@ -112,7 +113,7 @@ hard-coded in the components.
 │   │   ├── side-nav.tsx              # left sidebar (>= lg), same items
 │   │   ├── branch-switcher.tsx       # business · branch · role dropdown
 │   │   ├── sync-indicator.tsx        # sync badge + queue drawer
-│   │   ├── language-switcher.tsx     # EN | LG
+│   │   ├── language-picker.tsx       # searchable, region-grouped, 10 languages
 │   │   ├── user-menu.tsx             # staff, role demo switch, theme
 │   │   ├── role-badge.tsx
 │   │   ├── brand-mark.tsx
@@ -128,6 +129,11 @@ hard-coded in the components.
 │   ├── dashboard/                    # Home tab — cashflow, cash-up, alerts
 │   └── settings/                     # business, branches, staff, devices
 │
+├── locales/                          # one JSON pack per language + the registry
+│   ├── languages.ts                  # codes, native names, region, speech tag, coverage
+│   ├── en.json  lg.json  sw.json     # English + Luganda complete, Swahili in review
+│   └── xog nyn cgg ttj ach lgg kdi   # regional draft / starter packs
+│
 ├── lib/
 │   ├── db/
 │   │   ├── schema.ts                 # Dexie stores + indexes (mirrors Postgres)
@@ -138,7 +144,7 @@ hard-coded in the components.
 │   │       ├── catalog.ts            # the shop: staff, SKUs, prices, customers
 │   │       ├── build.ts              # 30 days of trading, deterministic
 │   │       └── index.ts              # idempotent seeding
-│   ├── i18n/                         # typed dictionaries: en.ts, lg.ts
+│   ├── i18n/                         # engine, lazy pack loader, labels hook
 │   ├── hooks/                        # live queries per screen
 │   ├── domain.ts                     # enums + permission matrix (shared w/ SQL)
 │   ├── rbac.ts                       # client UX guard (server is the authority)
@@ -201,19 +207,59 @@ or iconography).
 
 ## Localization
 
-Two typed dictionaries — `lib/i18n/en.ts` and `lib/i18n/lg.ts` — with a shared
-key type, so **a missing Luganda string is a compile error**, not a silent
-English fallback. ~680 keys cover navigation, sync states, payments, kukopa,
-tax, EFRIS and the phone bot.
+Ten languages ship in the box, one JSON file each, loaded **only when chosen**:
+
+| Code | Language | Region | Pack | Speech |
+| --- | --- | --- | --- | --- |
+| `en` | English | national | 100% | `en-UG` |
+| `lg` | Luganda | central | 100% | — |
+| `sw` | Kiswahili | national | 16%, review | `sw-KE` |
+| `xog` | Lusoga | eastern | 9%, review | — |
+| `nyn` | Runyankore | western | 9%, review | — |
+| `cgg` | Rukiga | western | 9%, review | — |
+| `ttj` | Rutooro | western | 9%, review | — |
+| `ach` | Luo (Acholi) | northern | 3%, starter | — |
+| `lgg` | Lugbara | West Nile | 2%, starter | — |
+| `kdi` | Ŋakarimojong | Karamoja | 2%, starter | — |
+
+`locales/languages.ts` is the registry. **Adding a language is two steps** — a
+registry entry and a `locales/<code>.json` — and touches no page component:
+navigation, buttons, checkout labels (Ebanja, Kwewola, cash / MoMo / escrow),
+receipts, SMS reminders and the `*284#` bot all read keys.
+
+Untranslated keys fall back to English **per key**, so a 9% pack still renders a
+complete, never-blank screen — a half-written pack is shippable, which is the
+point of shipping ten of them. The picker shows each language's real coverage
+so a shopkeeper knows what they are choosing, and the badge is computed from the
+files, not typed by hand.
+
+Storage: the choice is written to a cookie (for the next request), to
+`localStorage` (instant paint), and to IndexedDB (`businesses.settings.locale`
+plus the staff row, with an outbox op) so a phone that has never been online
+still opens in the right language.
+
+Dictionary hygiene is machine-checked — `npx tsx scripts/check-i18n.ts` verifies
+that the registry, the loaders and the JSON agree, that no pack invents a key,
+that every `{placeholder}` survives translation, that the UI only asks for keys
+that exist, that no key is dead, that receipts/reminders no longer contain
+English literals, and that the coverage shown in the picker is true. It ends
+with a coverage table and a `--todo <code>` mode that prints the next 20 keys a
+translator should write.
 
 Luganda is shop-floor Luganda, not academic: *Kukopa* (credit), *Ebintu*
-(stock), *Emyaka*→*Amagoba* (profit), *Risiti* (receipt), *Omusolo* (tax).
-Terms a trader already says in English (bizinesi, risiti, escrow, EFRIS) stay
-as they are. **A native speaker review is part of the launch checklist** — see
+(stock), *Amagoba* (profit), *Risiti* (receipt), *Omusolo* (tax). Terms a trader
+already says in English (bizinesi, risiti, escrow, EFRIS) stay as they are.
+**A native speaker review is part of the launch checklist** for every pack — see
 `docs/SCHEMA.md`.
 
-Currency is always `UGX 45,000`: whole shillings, comma grouped, no decimals.
-Phones normalise to `+256` but display as `0772 345 678`.
+Voice input follows the reader's language where the device has an engine
+(`en-UG`, `sw-KE`), and says so plainly — "no dictation for Lugbara on this
+device — type the order" — instead of listening in the wrong language. The
+order parser already understands counting words in Luganda, Lusoga, Runyankore,
+Rutooro, Swahili and Acholi, so a typed order in any of them still becomes a cart.
+
+Currency is always `UGX 45,000`: whole shillings, comma grouped, no decimals —
+including inside translated strings.
 
 ---
 

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { toast } from "sonner";
+import { useI18n } from "@/lib/i18n/provider";
 import type { Permission, UserRole } from "@/lib/domain";
 import { can as canDo, denialMessage } from "@/lib/rbac";
 import type { Branch, Business, UserRoleRecord } from "@/types/domain";
@@ -40,6 +41,7 @@ const ROLE_STAFF_ID: Record<UserRole, string> = {
 };
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
+  const { t } = useI18n();
   const [ready, setReady] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [session, setSession] = React.useState<DemoSession | null>(null);
@@ -141,7 +143,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       can: (p) => canDo(role, p),
       requirePermission: (p) => {
         if (canDo(role, p)) return true;
-        toast.error("Permission denied", { description: denialMessage(p) });
+        toast.error(t("err.permission"), { description: denialMessage(p) });
         return false;
       },
     };

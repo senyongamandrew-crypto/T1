@@ -8,6 +8,7 @@ import { useI18n } from "@/lib/i18n/provider";
 import { completeSale, isValidUgandanPhone, PosError, type CompletedSale, type TenderInput } from "@/lib/db/pos";
 import { generateOrderRef, generatePin } from "@/lib/pos/pin";
 import { PAYMENT_META } from "@/lib/domain";
+import { useLabels } from "@/lib/i18n/labels";
 import { ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -46,6 +47,7 @@ export function CheckoutDialog({
   onComplete: (result: CompletedSale, escrowMeta?: { pin: string; orderRef: string }) => void;
 }) {
   const { t } = useI18n();
+  const labels = useLabels();
   const { business, branch, staff, role } = useSession();
   const totals = cartTotals(lines);
 
@@ -153,7 +155,7 @@ export function CheckoutDialog({
           description: err.message,
         });
       } else {
-        toast.error("Could not complete the sale", {
+        toast.error(t("err.sale"), {
           description: err instanceof Error ? err.message : undefined,
         });
       }
@@ -209,7 +211,7 @@ export function CheckoutDialog({
                         )}
                       >
                         <Icon className="size-3" />
-                        {meta.short}
+                        {labels.paymentShort(method)}
                       </span>
                       <div className="relative flex-1">
                         <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[9.5px] font-bold uppercase text-muted-foreground">
@@ -220,7 +222,7 @@ export function CheckoutDialog({
                           value={value ? Number(parseAmount(value)).toLocaleString("en-UG") : ""}
                           onChange={(e) => setValue(e.target.value)}
                           placeholder="0"
-                          aria-label={meta.label}
+                          aria-label={labels.payment(method)}
                           className="h-11 pl-9 text-[13px] font-semibold tabular"
                         />
                       </div>

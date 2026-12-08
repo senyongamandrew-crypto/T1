@@ -245,8 +245,20 @@ branch" and "what is running out".
 
 ## Translation review status
 
-The Luganda dictionary (`lib/i18n/lg.ts`) is written in shop-floor Luganda and is
-type-complete (all ~150 keys). Before public launch it needs a native speaker
-pass on: `ledgers.trustScore`, `stock.reorder`, `growth.creditAging`,
-`escrow.released`, and the tax vocabulary (`tax.presumptive`,
-`tax.obligations`), where Ugandan usage varies by region.
+English (`locales/en.json`) and Luganda (`locales/lg.json`) are complete and
+reviewed for tone. The remaining eight packs are deliberately partial and marked
+`draft` or `starter` in `locales/languages.ts`; the picker shows their real
+coverage so nobody thinks Lugbara is finished.
+
+Before public launch each pack needs a native speaker pass on the vocabulary
+where Ugandan usage varies by region: the tax words (`tax.presumptive`,
+`tax.obligations`), escrow (`escrow.released`), the kukopa reminder tone
+(`reminder.firmNote`), and the region headings themselves. Work the backlog with:
+
+```bash
+npx tsx scripts/check-i18n.ts --todo ach          # next keys, with English source
+npx tsx scripts/check-i18n.ts --todo ach --write  # …as locales/ach.todo.json
+```
+
+`users_roles.locale` and `businesses.settings.locale` store the choice per
+device/user (`text`, nullable); a `NULL` means "follow the device".

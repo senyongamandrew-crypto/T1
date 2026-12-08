@@ -133,6 +133,8 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
       receipt_footer: "Thank you — Webale nyo! Goods sold are not returnable after 7 days.",
       vat_registered: true,
       vat_rate: 18,
+      // The shop's default UI language; each staff row can override it.
+      locale: "en",
       default_reorder_window_days: 7,
     },
     created_at: iso(at(now, 420, 9)),
@@ -152,6 +154,8 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     ...s,
     business_id: BUSINESS_ID,
     user_id: s.id,
+    // Everyone starts on the language the shop defaulted to.
+    locale: "en",
     last_seen_at: iso(at(now, 0, 8 + i)),
     ...syncCols(iso(at(now, 300, 9))),
   }));

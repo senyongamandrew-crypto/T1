@@ -6,7 +6,8 @@ import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
 import { recordExpense } from "@/lib/db/mutations";
-import { EXPENSE_CATEGORIES, EXPENSE_LABELS, PAYMENT_META, type ExpenseCategory, type PaymentMethod } from "@/lib/domain";
+import { EXPENSE_CATEGORIES, type ExpenseCategory, type PaymentMethod } from "@/lib/domain";
+import { useLabels } from "@/lib/i18n/labels";
 import { ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -31,6 +32,7 @@ export function ExpenseDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useI18n();
+  const labels = useLabels();
   const { business, branch, staff, role } = useSession();
 
   const [amount, setAmount] = React.useState("");
@@ -68,12 +70,12 @@ export function ExpenseDialog({
         method,
       });
       toast.success(t("dash.saved"), {
-        description: `${EXPENSE_LABELS[category]} · ${ugx(value)}`,
+        description: `${labels.expense(category)} · ${ugx(value)}`,
       });
       reset();
       onOpenChange(false);
     } catch (err) {
-      toast.error("Could not save the expense", {
+      toast.error(t("err.expense"), {
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
@@ -137,7 +139,7 @@ export function ExpenseDialog({
               >
                 {EXPENSE_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
-                    {EXPENSE_LABELS[c]}
+                    {labels.expense(c)}
                   </option>
                 ))}
               </select>
@@ -182,7 +184,7 @@ export function ExpenseDialog({
                       : "border-input bg-card text-muted-foreground hover:bg-muted",
                   )}
                 >
-                  {PAYMENT_META[m].short}
+                  {labels.paymentShort(m)}
                 </button>
               ))}
             </div>

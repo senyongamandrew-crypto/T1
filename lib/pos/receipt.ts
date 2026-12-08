@@ -6,7 +6,8 @@
  * Keeping them identical means what the buyer receives is exactly what the
  * shop printed.
  */
-import { PAYMENT_META } from "@/lib/domain";
+import { PAYMENT_LABEL_KEY } from "@/lib/domain";
+import { translate, type Translator, type TranslationKey } from "@/lib/i18n";
 import { formatDate, formatTime, ugxPlain } from "@/lib/format";
 import type { Branch, Business, EfrisRecord, EscrowTransaction, Payment, Sale, SaleItem } from "@/types/domain";
 
@@ -33,8 +34,14 @@ export function receiptText(args: {
   efris?: EfrisRecord | null;
   escrow?: EscrowTransaction | null;
   cashierName?: string;
+  /**
+   * The receipt is printed in the language of the person reading it. Callers
+   * pass the active translator; scripts fall back to English.
+   */
+  t?: Translator;
 }): string {
   const { business, branch, sale, items, payments } = args;
+  const t: Translator = args.t ?? ((key: TranslationKey) => translate(key));
   const out: string[] = [];
 
   out.push(center(business.name.toUpperCase()));
@@ -44,7 +51,7 @@ export function receiptText(args: {
   out.push(rule("="));
   out.push(line(branch.name, sale.receipt_no));
   out.push(line(`${formatDate(sale.sale_at)} ${formatTime(sale.sale_at)}`, args.cashierName ?? sale.served_by_name));
-  if (sale.customer_name) out.push(`Customer: ${sale.customer_name}`);
+  if (sale.customer_name) out.push(`${t("receipt.customer")}: ${sale.customer_name}`);
   out.push(rule());
 
   for (const item of items) {
@@ -54,45 +61,45 @@ export function receiptText(args: {
   }
 
   out.push(rule());
-  out.push(line("Subtotal", ugxPlain(sale.subtotal)));
-  if (sale.discount_total > 0) out.push(line("Discount", `-${ugxPlain(sale.discount_total)}`));
-  out.push(line("VAT (incl.)", ugxPlain(sale.tax_total)));
-  out.push(line("TOTAL", ugxPlain(sale.total)));
+  out.push(line(t("common.subtotal"), ugxPlain(sale.subtotal)));
+  if (sale.discount_total > 0) out.push(line(t("receipt.discount"), `-${ugxPlain(sale.discount_total)}`));
+  out.push(line(t("receipt.vatIncluded"), ugxPlain(sale.tax_total)));
+  out.push(line(t("receipt.total"), ugxPlain(sale.total)));
 
   if (payments.length) {
     out.push(rule());
     for (const p of payments) {
-      out.push(line(PAYMENT_META[p.method].label, ugxPlain(p.amount)));
+      out.push(line(t(PAYMENT_LABEL_KEY[p.method]), ugxPlain(p.amount)));
     }
     const cash = payments.filter((p) => p.method === "cash").reduce((s, p) => s + p.amount, 0);
     const settled = payments.reduce((s, p) => s + p.amount, 0);
     if (cash > settled - cash + 0 && settled > sale.total) {
-      out.push(line("Change", ugxPlain(settled - sale.total)));
+      out.push(line(t("receipt.change"), ugxPlain(settled - sale.total)));
     }
-    if (sale.balance_due > 0) out.push(line("Kukopa (balance)", ugxPlain(sale.balance_due)));
+    if (sale.balance_due > 0) out.push(line(t("receipt.kukopaBal"), ugxPlain(sale.balance_due)));
   }
 
   if (args.escrow) {
     out.push(rule());
-    out.push(`ESCROW HELD · ${args.escrow.order_ref}`);
-    out.push("Funds release on delivery PIN.");
-    out.push(`Buyer: ${args.escrow.buyer_name} ${args.escrow.buyer_phone}`);
-    if (args.escrow.courier) out.push(`Courier: ${args.escrow.courier}`);
+    out.push(`${t("receipt.escrowHeld")} · ${args.escrow.order_ref}`);
+    out.push(t("receipt.escrowNote"));
+    out.push(`${t("receipt.buyer")}: ${args.escrow.buyer_name} ${args.escrow.buyer_phone}`);
+    if (args.escrow.courier) out.push(`${t("receipt.courier")}: ${args.escrow.courier}`);
   }
 
   out.push(rule());
   out.push(
     args.efris?.invoice_no
-      ? `EFRIS Fiscal Doc: ${args.efris.invoice_no}`
-      : "EFRIS: queued offline (no fiscal doc yet)",
+      ? `${t("receipt.efrisDoc")}: ${args.efris.invoice_no}`
+      : t("receipt.efrisQueued"),
   );
   const footer =
     typeof business.settings?.receipt_footer === "string"
       ? (business.settings.receipt_footer as string)
-      : "Thank you — Webale nyo!";
+      : t("receipt.thanks");
   out.push("");
   out.push(center(footer));
-  out.push(center("Powered by Hax"));
+  out.push(center(t("receipt.poweredBy")));
 
   return out.join("\n");
 }

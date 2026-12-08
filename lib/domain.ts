@@ -4,6 +4,8 @@
  * CHECK constraints — the array order is also the display order.
  */
 
+import type { TranslationKey } from "@/lib/i18n";
+
 export const USER_ROLES = ["owner", "manager", "cashier"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
@@ -120,15 +122,75 @@ export type TaxKind = (typeof TAX_KINDS)[number];
 /* Display metadata                                                            */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Payment rails keep their colour and their short code, but the words come from
+ * the dictionary: "Kukopa" is a Luganda word that half the country reads as
+ * "deni", and a receipt must be readable in the language the buyer chose.
+ */
 export const PAYMENT_META: Record<
   PaymentMethod,
-  { label: string; short: string; tone: "mtn" | "airtel" | "cash" | "credit" | "escrow"; rail?: string }
+  { tone: "mtn" | "airtel" | "cash" | "credit" | "escrow" }
 > = {
-  cash: { label: "Cash", short: "Cash", tone: "cash" },
-  mtn_momo: { label: "MTN MoMo", short: "MTN", tone: "mtn", rail: "MTN Mobile Money" },
-  airtel_money: { label: "Airtel Money", short: "Airtel", tone: "airtel", rail: "Airtel Money" },
-  credit: { label: "Credit (Kukopa)", short: "Kukopa", tone: "credit" },
-  escrow: { label: "Escrow", short: "Escrow", tone: "escrow" },
+  cash: { tone: "cash" },
+  mtn_momo: { tone: "mtn" },
+  airtel_money: { tone: "airtel" },
+  credit: { tone: "credit" },
+  escrow: { tone: "escrow" },
+};
+
+export const PAYMENT_LABEL_KEY: Record<PaymentMethod, TranslationKey> = {
+  cash: "pay.cash",
+  mtn_momo: "pay.mtn",
+  airtel_money: "pay.airtel",
+  credit: "pay.credit",
+  escrow: "pay.escrow",
+};
+
+export const PAYMENT_SHORT_KEY: Record<PaymentMethod, TranslationKey> = {
+  cash: "pay.cashShort",
+  mtn_momo: "pay.mtnShort",
+  airtel_money: "pay.airtelShort",
+  credit: "pay.creditShort",
+  escrow: "pay.escrowShort",
+};
+
+export const PAYMENT_RAIL_KEY: Record<PaymentMethod, TranslationKey> = {
+  cash: "pay.cashRail",
+  mtn_momo: "pay.mtnRail",
+  airtel_money: "pay.airtelRail",
+  credit: "pay.creditShort",
+  escrow: "pay.escrowShort",
+};
+
+export const EXPENSE_LABEL_KEY: Record<ExpenseCategory, TranslationKey> = {
+  stock_purchase: "cat.stock_purchase",
+  rent: "cat.rent",
+  utilities: "cat.utilities",
+  transport: "cat.transport",
+  salaries: "cat.salaries",
+  airtime_data: "cat.airtime_data",
+  licensing: "cat.licensing",
+  tax: "cat.tax",
+  security: "cat.security",
+  other: "cat.other",
+};
+
+export const MOVEMENT_LABEL_KEY: Record<StockMovementType, TranslationKey> = {
+  opening_balance: "move.opening_balance",
+  purchase_in: "move.purchase_in",
+  sale_out: "move.sale_out",
+  return_in: "move.return_in",
+  adjustment: "move.adjustment",
+  damage: "move.damage",
+  expiry_writeoff: "move.expiry_writeoff",
+  transfer_in: "move.transfer_in",
+  transfer_out: "move.transfer_out",
+};
+
+export const ROLE_LABEL_KEY: Record<UserRole, TranslationKey> = {
+  owner: "role.owner",
+  manager: "role.manager",
+  cashier: "role.cashier",
 };
 
 export const ROLE_META: Record<
@@ -150,31 +212,6 @@ export const ROLE_META: Record<
     description: "Sells and receives payment. Cannot void sales or see cost prices.",
     permissionCount: 8,
   },
-};
-
-export const EXPENSE_LABELS: Record<ExpenseCategory, string> = {
-  stock_purchase: "Stock purchase",
-  rent: "Rent",
-  utilities: "Utilities (UMEME / NWSC)",
-  transport: "Transport",
-  salaries: "Salaries",
-  airtime_data: "Airtime & data",
-  licensing: "Licensing (KCCA / URA)",
-  tax: "Tax",
-  security: "Security",
-  other: "Other",
-};
-
-export const STOCK_MOVEMENT_LABELS: Record<StockMovementType, string> = {
-  opening_balance: "Opening balance",
-  purchase_in: "Purchase in",
-  sale_out: "Sale out",
-  return_in: "Customer return",
-  adjustment: "Adjustment",
-  damage: "Damage",
-  expiry_writeoff: "Expiry write-off",
-  transfer_in: "Transfer in",
-  transfer_out: "Transfer out",
 };
 
 /* -------------------------------------------------------------------------- */

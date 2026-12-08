@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * One message, two languages, three tones.
+ * One message, any language pack, three tones.
  *
  * The shopkeeper knows which tone will work on this customer; the app only has
  * to make the balance exact and the payment details correct. Both language
@@ -16,6 +16,7 @@ import { useSession } from "@/components/providers/session-provider";
 import { prettyPhone, ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
+  REMINDER_LANGUAGES,
   buildReminderMessage,
   smsHref,
   smsSegments,
@@ -23,6 +24,8 @@ import {
   type ReminderLang,
   type ReminderTone,
 } from "@/lib/ledgers/reminder";
+import { loadDictionary, type PartialDictionary } from "@/lib/i18n/dictionaries";
+import { LANGUAGE_BY_CODE } from "@/locales/languages";
 import { logReminderSent } from "@/lib/db/ledgers";
 import type { Debtor } from "@/lib/ledgers/debtors";
 import { Button } from "@/components/ui/button";
@@ -50,8 +53,21 @@ export function ReminderDialog({
   const { t } = useI18n();
   const { business, branch, staff, role } = useSession();
   const [lang, setLang] = React.useState<ReminderLang>("en");
+  const [pack, setPack] = React.useState<PartialDictionary>({});
   const [tone, setTone] = React.useState<ReminderTone>("polite");
   const [sent, setSent] = React.useState(false);
+
+  // The SMS is generated from the selected pack, downloaded on demand.
+  React.useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const dict = await loadDictionary(lang);
+      if (!cancelled) setPack(dict);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [lang]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -78,6 +94,7 @@ export function ReminderDialog({
         ownerName: staff?.full_name ?? "Hax shop",
         lang,
         tone,
+        pack,
       })
     : "";
 
@@ -104,7 +121,7 @@ export function ReminderDialog({
       await navigator.clipboard.writeText(message);
       toast.success(t("led.copy"));
     } catch {
-      toast.error("Clipboard is blocked on this browser.");
+      toast.error(t("err.clipboard"));
     }
   };
 
@@ -148,7 +165,7 @@ export function ReminderDialog({
                 {t("led.language")}
               </span>
               <div className="flex gap-1">
-                {(["en", "lg"] as ReminderLang[]).map((code) => (
+                {REMINDER_LANGUAGES.map((code) => (
                   <button
                     key={code}
                     type="button"
@@ -159,7 +176,7 @@ export function ReminderDialog({
                       lang === code ? "border-foreground bg-foreground text-background" : "bg-card",
                     )}
                   >
-                    {code === "en" ? "English" : "Luganda"}
+                    {LANGUAGE_BY_CODE[code]?.native ?? code}
                   </button>
                 ))}
               </div>

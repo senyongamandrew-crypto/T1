@@ -85,7 +85,7 @@ export function ShiftWidget({
       }
       setReason("");
     } catch (err) {
-      toast.error("Could not close the shift", {
+      toast.error(t("err.shiftClose"), {
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
@@ -104,7 +104,7 @@ export function ShiftWidget({
       await openShift({ business_id: business.id, branch_id: branch.id, staff, role, opening_float: suggestedFloat });
       toast.success(t("dash.shiftOpened"), { description: ugx(suggestedFloat) });
     } catch (err) {
-      toast.error("Could not open a shift", {
+      toast.error(t("err.shiftOpen"), {
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {

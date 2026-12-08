@@ -1,40 +1,87 @@
-import { en, type Dictionary, type TranslationKey } from "./en";
-import { lg } from "./lg";
+/**
+ * The translation engine — pure, synchronous and React-free so the receipt
+ * printer, the SMS builder and the QA scripts can use the same strings as the
+ * screens.
+ *
+ * Resolution order for every key:
+ *   active pack → English → the key itself (never blank, never "undefined").
+ */
 
-export type Locale = "en" | "lg";
+import {
+  DEFAULT_LOCALE,
+  FALLBACK_LOCALE,
+  LANGUAGES,
+  LANGUAGE_BY_CODE,
+  isLocaleCode,
+  languageOf,
+  type Language,
+  type LocaleCode,
+} from "@/locales/languages";
+import {
+  REFERENCE,
+  coverageOf as coverageOfPack,
+  missingKeys as missingKeysOf,
+  type Dictionary,
+  type PartialDictionary,
+  type TranslationKey,
+} from "./dictionaries";
 
-export const LOCALES: {
-  code: Locale;
-  label: string;
-  nativeLabel: string;
-  short: string;
-}[] = [
-  { code: "en", label: "English", nativeLabel: "English", short: "EN" },
-  { code: "lg", label: "Luganda", nativeLabel: "Luganda", short: "LG" },
-];
+export type { Dictionary, PartialDictionary, TranslationKey, Language, LocaleCode };
+export { DEFAULT_LOCALE, FALLBACK_LOCALE, LANGUAGES, LANGUAGE_BY_CODE, isLocaleCode, languageOf };
 
-export const DEFAULT_LOCALE: Locale = "en";
+/** Kept for older imports: the picker reads the registry instead. */
+export type Locale = LocaleCode;
+
 export const LOCALE_COOKIE = "hax_locale";
+/** Where the choice is mirrored inside the offline database. */
+export const LOCALE_SETTING_KEY = "locale";
 
-export const dictionaries: Record<Locale, Dictionary> = { en, lg };
+export type Vars = Record<string, string | number>;
+export type Translator = (key: TranslationKey, vars?: Vars) => string;
 
-export type { Dictionary, TranslationKey };
+const PLACEHOLDER = /\{(\w+)\}/g;
 
-type Vars = Record<string, string | number>;
-
-export function translate(
-  locale: Locale,
-  key: TranslationKey,
-  vars?: Vars,
-): string {
-  const dict = dictionaries[locale] ?? en;
-  const raw = dict[key] ?? en[key] ?? key;
+export function interpolate(raw: string, vars?: Vars): string {
   if (!vars) return raw;
-  return raw.replace(/\{(\w+)\}/g, (match, name: string) =>
+  return raw.replace(PLACEHOLDER, (match, name: string) =>
     name in vars ? String(vars[name]) : match,
   );
 }
 
-export function isLocale(value: unknown): value is Locale {
-  return value === "en" || value === "lg";
+/**
+ * One key → one string, with English as the safety net. A pack that translates
+ * 2% of the app is still usable: the other 98% simply reads in English.
+ */
+export function translate(
+  key: TranslationKey,
+  vars?: Vars,
+  pack?: PartialDictionary,
+): string {
+  const raw =
+    (pack && typeof pack[key] === "string" && pack[key]) ||
+    REFERENCE[key] ||
+    key;
+  return interpolate(raw, vars);
 }
+
+/** Builds a `t` for a specific language pack (used by non-React callers). */
+export function translatorFor(pack: PartialDictionary): Translator {
+  return (key, vars) => translate(key, vars, pack);
+}
+
+export const coverageOf = coverageOfPack;
+export const missingKeys = missingKeysOf;
+
+/** Every key has a {placeholder} set that the translation must reuse. */
+export function placeholdersOf(raw: string): string[] {
+  return [...raw.matchAll(PLACEHOLDER)].map((m) => m[1]).sort();
+}
+
+/** A translator that drops placeholders would print a receipt with no amount. */
+export function hasSamePlaceholders(key: TranslationKey, translated: string): boolean {
+  const a = placeholdersOf(REFERENCE[key] ?? "");
+  const b = placeholdersOf(translated);
+  return a.length === b.length && a.every((name, i) => name === b[i]);
+}
+
+export { REFERENCE };

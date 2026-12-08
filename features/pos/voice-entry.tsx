@@ -49,7 +49,7 @@ export function VoiceEntryDialog({
   products: PosProduct[];
   onAdd: (lines: { product: PosProduct; quantity: number; unitPrice: number }[]) => void;
 }) {
-  const { t } = useI18n();
+  const { t, language, speechLocale } = useI18n();
   const [transcript, setTranscript] = React.useState("");
   const [listening, setListening] = React.useState(false);
   const [supported, setSupported] = React.useState<boolean | null>(null);
@@ -89,7 +89,9 @@ export function VoiceEntryDialog({
       return;
     }
     recog.current = recognition;
-    recognition.lang = "en-UG";
+    // Dictation follows the reader's language when the device has an engine for
+    // it; otherwise English is the closest thing a Ugandan phone understands.
+    recognition.lang = speechLocale ?? "en-UG";
     recognition.interimResults = true;
     recognition.continuous = false;
     recognition.onresult = (event: any) => {
@@ -169,6 +171,11 @@ export function VoiceEntryDialog({
             </div>
             <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
               {transcript || t("pos.voiceExample")}
+            </div>
+            <div className="mt-0.5 truncate text-[9.5px] font-semibold uppercase tracking-wide text-muted-foreground/70">
+              {speechLocale
+                ? t("pos.voiceLangOk", { lang: language.native })
+                : t("pos.voiceNoLang", { lang: language.native })}
             </div>
           </div>
         </div>

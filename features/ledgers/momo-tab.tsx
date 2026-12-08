@@ -97,13 +97,13 @@ export function MomoTab({ data }: { data: LedgersData }) {
     try {
       const clip = await navigator.clipboard.readText();
       if (!clip.trim()) {
-        toast.error("Clipboard is empty.");
+        toast.error(t("err.clipboardEmpty"));
         return;
       }
       setText(clip);
       analyse(clip);
     } catch {
-      toast.error("The browser will not share the clipboard — paste into the box instead.");
+      toast.error(t("err.clipboardDenied"));
     }
   };
 

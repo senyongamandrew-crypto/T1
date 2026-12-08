@@ -1,0 +1,186 @@
+# Localization
+
+Ten Ugandan languages, one engine, no duplicated screens.
+
+Last verified: `npx tsx scripts/check-i18n.ts` → **100 assertions, 0 failures**
+(10 languages · 602 English keys · 2 complete · 8 awaiting review).
+
+---
+
+## 1. What ships
+
+| Code | Language | Native | Region | Keys | Coverage | Status | Speech |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `en` | English | English | national | 602 | 100% | complete | `en-UG` |
+| `lg` | Luganda | Luganda | central | 602 | 100% | complete | — |
+| `sw` | Kiswahili | Kiswahili | national | 94 | 15% | draft | `sw-KE` |
+| `xog` | Lusoga | Lusoga | eastern | 58 | 9% | draft | — |
+| `nyn` | Runyankore | Runyankore | western | 53 | 8% | draft | — |
+| `cgg` | Rukiga | Rukiga | western | 53 | 8% | draft | — |
+| `ttj` | Rutooro | Rutooro | western | 53 | 8% | draft | — |
+| `ach` | Luo | Acholi | northern | 23 | 3% | starter | — |
+| `lgg` | Lugbara | Lugbara | West Nile | 17 | 2% | starter | — |
+| `kdi` | Ŋakarimojong | Ŋakarimojong | Karamoja | 17 | 2% | starter | — |
+
+Every screen renders completely in all ten: a key a pack has not translated
+falls back to **English per key**, never to a key name and never to a blank.
+
+---
+
+## 2. Architecture
+
+```
+locales/languages.ts      registry — code, native name, region, Intl tag,
+                          speech tag (or null), status, key count
+locales/<code>.json       flat key → string pack, one file per language
+lib/i18n/dictionaries.ts  on-demand import() + localStorage cache + coverage
+lib/i18n/index.ts         translate(key, vars, pack): pack → en → key
+lib/i18n/provider.tsx     useI18n() → { locale, language, t, speechLocale,
+                                          coverage, setLocale, … }
+lib/i18n/labels.ts        useLabels() → payment / expense / movement / role
+lib/db/prefs.ts           persistence in IndexedDB + outbox
+components/shell/language-picker.tsx   the only language UI in the app
+```
+
+**Adding a language is two files and zero component edits:** an entry in the
+registry and `locales/<code>.json`. Navigation, buttons, checkout, receipts,
+SMS reminders and the `*284#` bot already read keys.
+
+### Loading and caching
+
+Only the chosen pack is fetched — `import()` gives one chunk per language — and
+the result is cached under `hax_pack:<code>` (v1) in `localStorage`, so the
+second launch paints instantly and an offline launch keeps the last pack. A pack
+that is already cached is used synchronously at boot; a cold start swaps the
+optimistic English render for the real pack without a layout shift.
+
+### Persistence (three places, on purpose)
+
+| Where | Key | Why |
+| --- | --- | --- |
+| Cookie | `hax_locale` | readable before the first paint / by a future server surface |
+| `localStorage` | `hax_locale` | instant, offline, no IndexedDB open needed |
+| IndexedDB | `businesses.settings.locale`, `users_roles.locale` | travels with the business across devices via the outbox |
+
+Resolution order at boot: cookie → `localStorage` → IndexedDB → `initialLocale`.
+
+---
+
+## 3. The picker
+
+`components/shell/language-picker.tsx` replaced the two-way EN | LG toggle in
+the header, the sidebar and Settings. One component, three call sites.
+
+- search by English name, native name or region ("Lugbara", "Acholi", "west nile")
+- grouped by region — Central, Eastern, Western, Northern, West Nile, Karamoja,
+  National — with the region heading itself translated
+- each row shows the local name, the English name, and its real coverage badge
+  (`100%`, `16% — draft`, `3% — starter`), so nobody thinks Lugbara is finished
+- a footer line explains the fallback rule in the reader's language
+- selecting is optimistic: the UI changes immediately, the pack catches up
+
+---
+
+## 4. What moved out of components
+
+| Was hardcoded | Now | Read through |
+| --- | --- | --- |
+| `PAYMENT_META[m].label / .short / .rail` | `pay.{cash,mtn,airtel,credit,escrow}` + `…Short` + `…Rail` | `useLabels().payment/paymentShort/rail` |
+| `EXPENSE_LABELS` (10 categories) | `cat.*` | `useLabels().expense` |
+| `STOCK_MOVEMENT_LABELS` (9 types) | `move.*` | `useLabels().movement` |
+| role names in menu/badges/settings | `role.*` | `useLabels().role` |
+| `receiptText()` English labels | `receipt.*` | `receiptText({ …, t })` |
+| `buildReminderMessage()` en/lg sentences | `reminder.*`, any locale, any pack | `buildReminderMessage({ …, pack })` |
+| 19 toast strings | `err.*`, `sync.*`, `demo.*` | `t()` |
+| two `aria-label`s | `common.delete`, `sync.forceOffline` | `t()` |
+
+`PAYMENT_META` now carries only a colour tone: the words, the short code and the
+rail name all come from the dictionary, so a receipt cannot print "Kukopa" to a
+Swahili speaker.
+
+### Receipts and reminders
+
+`receiptText()` takes an optional translator; the receipt dialog passes the
+active `t`, so a receipt is printed in the reader's language — customer name
+label, discount, VAT, total, change, kukopa balance, EFRIS doc, escrow block,
+footer. Scripts and CSV exports get English by default.
+
+`buildReminderMessage()` lost its `"en" | "lg"` union: it takes any
+`LocaleCode` plus the pack, and composes the SMS from six `reminder.*` lines.
+`REMINDER_LANGUAGES` lists the packs whose SMS copy is reviewed enough to send
+(English, Luganda, Swahili); the dialog downloads the chosen pack on demand.
+
+### Voice
+
+`useI18n().speechLocale` is the BCP-47 tag the device should listen in:
+`en-UG` for English, `sw-KE` for Kiswahili, `null` for the eight languages with
+no speech engine. When it is null the mic card says so —
+"no dictation for Lugbara on this device — type the order" — instead of
+listening in the wrong language. The typed path always works, and
+`parseVoiceOrder` now understands counting words in Luganda, Lusoga,
+Runyankore, Rutooro, Swahili and Acholi.
+
+---
+
+## 5. Files
+
+**New**
+
+- `locales/languages.ts` — the registry
+- `locales/{sw,xog,nyn,cgg,ttj,ach,lgg,kdi}.json` — eight regional packs
+- `lib/i18n/dictionaries.ts` — lazy pack store, cache, coverage maths
+- `lib/i18n/labels.ts` — the domain-vocabulary hook
+- `lib/db/prefs.ts` — locale read/write in IndexedDB (+ outbox ops)
+- `components/shell/language-picker.tsx`
+- `scripts/check-i18n.ts`
+- `docs/LOCALIZATION.md` (this file)
+
+**Replaced**
+
+- `locales/en.json`, `locales/lg.json` — the old `lib/i18n/en.ts` / `lg.ts`
+  dictionaries, now data rather than code, plus ~90 new keys for payments,
+  receipts, reminders, categories, voice and errors
+- `lib/i18n/index.ts`, `lib/i18n/provider.tsx` — rewritten around packs
+- `components/shell/app-header.tsx`, `side-nav.tsx`, `features/settings/settings-screen.tsx`
+  — use the picker
+- `lib/domain.ts` — key maps instead of English strings
+- `lib/pos/receipt.ts`, `lib/ledgers/reminder.ts`, `lib/pos/parse-voice.ts`
+- `types/domain.ts`, `lib/db/seed/build.ts` — `locale` on staff and business
+- receipt / checkout / escrow / expenses / kukopa / shift / MoMo / purchase-order
+  / reminder / USSD / shared-chip components — read keys instead of constants
+
+**Deleted**
+
+- `components/shell/language-switcher.tsx` (the toggle)
+- `lib/i18n/en.ts`, `lib/i18n/lg.ts`
+
+---
+
+## 6. Left hardcoded on purpose
+
+| Text | Where | Why |
+| --- | --- | --- |
+| `MTN`, `Airtel`, `Escrow`, `Risiti`, `Hax`, `EFRIS`, `TIN`, `URA` | brand/scheme names | proper nouns; kept identical in every pack (`BRANDS`) |
+| Product names, customer names, staff names | seed data | user content, not UI |
+| `Boda — Kato (Wandegeya stage)`, `Nakato Sarah`, `Paid at the shop` | input placeholders | examples in a Ugandan voice; they show *what to type*, not a label |
+| Sample MoMo SMS (`Y'ello. You have received UGX…`) | the reconciler's paste box | it is a transcript of the telco's message, which is English by nature |
+| `UGX`, phone formats, all dates | `lib/format.ts` | currency and number rules are not language rules |
+| `*284#` prompts | `lib/growth/ussd.ts` | USSD copy is reviewed and provisioned by the telco screen-by-screen |
+
+Everything else the user reads in the shell, the five tabs, checkout, receipts,
+the debtor book and the reminder SMS comes from a key.
+
+---
+
+## 7. Verify
+
+```bash
+npx tsc --noEmit                 # typing is still enforced against en.json
+npx tsx scripts/check-i18n.ts    # 100 assertions + the coverage table
+npx tsx scripts/check-i18n.ts --todo ach --write   # next keys for a translator
+```
+
+`check-i18n.ts` fails the build on: a registry/file/loader disagreement, an
+invented key, an empty string, a lost `{placeholder}`, a `t()` call for a key
+that does not exist, a dead key, English copy left inside `receipt.ts`,
+`reminder.ts` or `domain.ts`, or a coverage badge that lies.

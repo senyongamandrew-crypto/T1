@@ -94,6 +94,11 @@ export type UserRoleRecord = SyncColumns & {
   /** Demo-only: real builds store an argon2 hash server-side and never sync it. */
   pin_hint: string | null;
   is_active: boolean;
+  /**
+   * This person's chosen UI language (a code from locales/languages.ts).
+   * A preference, not a permission — synced so a second phone keeps it.
+   */
+  locale: string | null;
   last_seen_at: string | null;
 };
 

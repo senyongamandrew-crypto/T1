@@ -13,19 +13,19 @@ import { resetDemoData } from "@/lib/db/seed";
 import { useSession } from "@/components/providers/session-provider";
 import { useOutdoor } from "@/components/providers/theme-provider";
 import { useI18n } from "@/lib/i18n/provider";
-import { LOCALES } from "@/lib/i18n";
 import { ROLE_META, USER_ROLES, type UserRole } from "@/lib/domain";
 import { formatDate, prettyPhone, timeAgo } from "@/lib/format";
 import { cn, initialsOf } from "@/lib/utils";
 import { PageHeader } from "@/components/shell/app-header";
 import { RoleBadge } from "@/components/shell/role-badge";
+import { LanguagePicker } from "@/components/shell/language-picker";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 
 export function SettingsScreen() {
-  const { t, locale, setLocale } = useI18n();
+  const { t, language, coverage, speechLocale } = useI18n();
   const { business, branches, branch, staffList, role } = useSession();
   const { theme, setTheme } = useTheme();
   const { outdoor, setOutdoor } = useOutdoor();
@@ -211,25 +211,17 @@ export function SettingsScreen() {
           </div>
 
           <div className="flex items-center justify-between gap-3 px-3.5 py-3">
-            <div className="flex items-center gap-2">
-              <Languages className="size-4 text-muted-foreground" />
-              <span className="text-[12.5px] font-semibold">{t("lang.label")}</span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <Languages className="size-4 text-muted-foreground" />
+                <span className="text-[12.5px] font-semibold">{t("lang.label")}</span>
+              </div>
+              <div className="mt-0.5 pl-6 text-[10.5px] leading-snug text-muted-foreground">
+                {language.native} · {t("lang.coverage", { pct: coverage })} ·{" "}
+                {speechLocale ? t("lang.speechOk") : t("lang.speechNone")}
+              </div>
             </div>
-            <div className="flex rounded-lg border p-0.5">
-              {LOCALES.map((l) => (
-                <button
-                  key={l.code}
-                  type="button"
-                  onClick={() => setLocale(l.code)}
-                  className={cn(
-                    "h-7 rounded-md px-2.5 text-[10.5px] font-bold",
-                    locale === l.code ? "bg-foreground text-background" : "text-muted-foreground",
-                  )}
-                >
-                  {l.nativeLabel}
-                </button>
-              ))}
-            </div>
+            <LanguagePicker />
           </div>
         </div>
       </section>
@@ -252,7 +244,7 @@ export function SettingsScreen() {
               setResetting(true);
               await resetDemoData();
               setResetting(false);
-              toast.success("Demo data rebuilt");
+              toast.success(t("demo.rebuilt"));
             }}
             className="shrink-0"
           >

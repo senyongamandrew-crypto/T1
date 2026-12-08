@@ -26,11 +26,26 @@ export type ParsedLine<T extends Product = Product> = {
   confidence: number;
 };
 
+/**
+ * Number words in the languages a Ugandan counter actually hears.
+ *
+ * The counter is multilingual even when the app is not: a Luganda cashier takes
+ * an order from a Swahili-speaking customer and writes the same ticket. Counting
+ * words are the one place where shipping ten languages is a few hundred bytes.
+ */
 const NUMBER_WORDS: Record<string, number> = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8,
   nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20,
+  // Luganda / Lusoga
   emu: 1, bbiri: 2, biri: 2, ssatu: 3, satu: 3, nnya: 4, ttaano: 5,
   mukaaga: 6, musanvu: 7, munaana: 8, mwenda: 9, kkumi: 10,
+  // Runyankole / Rukiga / Rutooro
+  kimwe: 1, kabiri: 2, kashatu: 3, kana: 4, kataano: 5,
+  // Swahili
+  moja: 1, mbili: 2, tatu: 3, nne: 4, tano: 5, sita: 6, saba: 7, nane: 8,
+  tisa: 9, kumi: 10, kuminamoja: 11, kuminambili: 12, ishirini: 20,
+  // Acholi
+  acel: 1, aryo: 2, adek: 3, aŋwen: 4, abic: 5,
 };
 
 /** Department-store words → catalogue words. */

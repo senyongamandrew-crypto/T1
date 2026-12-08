@@ -15,7 +15,8 @@ import { useI18n } from "@/lib/i18n/provider";
 import { useSession } from "@/components/providers/session-provider";
 import { formatDate, formatTime, ugx, ugxCompact, ugxPlain } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { EXPENSE_LABELS, PAYMENT_META, type ExpenseCategory, type PaymentMethod } from "@/lib/domain";
+import { type ExpenseCategory, type PaymentMethod } from "@/lib/domain";
+import { useLabels } from "@/lib/i18n/labels";
 import { recordExpense } from "@/lib/db/mutations";
 import type { LedgersData } from "./use-ledgers-data";
 import { Button } from "@/components/ui/button";
@@ -57,6 +58,7 @@ const TONE: Record<ExpenseCategory, string> = {
 
 export function ExpensesTab({ data }: { data: LedgersData }) {
   const { t } = useI18n();
+  const labels = useLabels();
   const [open, setOpen] = React.useState(false);
   const [category, setCategory] = React.useState<ExpenseCategory>("transport");
 
@@ -127,7 +129,7 @@ export function ExpensesTab({ data }: { data: LedgersData }) {
             {data.expenseByCategory.map(({ category: cat, total }) => (
               <li key={cat} className="flex items-center gap-2">
                 <span className="w-[92px] shrink-0 truncate text-[10.5px] font-semibold">
-                  {EXPENSE_LABELS[cat]}
+                  {labels.expense(cat)}
                 </span>
                 <span className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
                   <span
@@ -173,14 +175,14 @@ export function ExpensesTab({ data }: { data: LedgersData }) {
                   <p className="truncate text-[12px] font-semibold">{expense.description}</p>
                   <p className="text-[9.5px] text-muted-foreground">
                     {formatDate(expense.spent_at)} · {formatTime(expense.spent_at)} ·{" "}
-                    {EXPENSE_LABELS[expense.category]}
+                    {labels.expense(expense.category)}
                     {expense.paid_to ? ` · ${expense.paid_to}` : ""}
                   </p>
                 </div>
                 <div className="shrink-0 text-right">
                   <p className="text-[12px] font-bold tabular">{ugxPlain(expense.amount)}</p>
                   <Badge variant="muted" size="sm">
-                    {PAYMENT_META[expense.payment_method].short}
+                    {labels.paymentShort(expense.payment_method)}
                   </Badge>
                 </div>
               </li>
@@ -213,6 +215,7 @@ function ExpenseDialog({
   onCategory: (category: ExpenseCategory) => void;
 }) {
   const { t } = useI18n();
+  const labels = useLabels();
   const { business, branch, staff, role, requirePermission } = useSession();
   const [amount, setAmount] = React.useState("");
   const [description, setDescription] = React.useState("");
@@ -246,14 +249,14 @@ function ExpenseDialog({
         staff,
         role,
         category,
-        description: description.trim() || EXPENSE_LABELS[category],
+        description: description.trim() || labels.expense(category),
         amount: value,
         paid_to: paidTo || null,
         method,
       });
       toast.success(
-        t("led.expSaved", { amount: ugx(value), category: EXPENSE_LABELS[category] }),
-        { description: PAYMENT_META[method].label },
+        t("led.expSaved", { amount: ugx(value), category: labels.expense(category) }),
+        { description: labels.payment(method) },
       );
       onOpenChange(false);
     } catch (err) {
@@ -332,13 +335,13 @@ function ExpenseDialog({
                   method === m ? "border-foreground bg-foreground text-background" : "bg-card",
                 )}
               >
-                {PAYMENT_META[m].short}
+                {labels.paymentShort(m)}
               </button>
             ))}
           </div>
           <p className="mt-1 text-[10px] text-muted-foreground">
             {method === "cash" ? <Fuel className="mr-1 inline size-3" /> : null}
-            {PAYMENT_META[method].rail ?? "Cash drawer"}
+            {labels.rail(method)}
           </p>
         </div>
 

@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
 import { receiptText, whatsappLink } from "@/lib/pos/receipt";
-import { PAYMENT_META } from "@/lib/domain";
+import { useLabels } from "@/lib/i18n/labels";
 import { formatTime, ugxPlain } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -24,6 +24,7 @@ export function ReceiptDialog({
   onNewSale: () => void;
 }) {
   const { t } = useI18n();
+  const labels = useLabels();
   const { business, branch, staff } = useSession();
 
   const text = React.useMemo(() => {
@@ -36,8 +37,9 @@ export function ReceiptDialog({
       payments: result.payments,
       escrow: result.escrow,
       cashierName: staff?.full_name ?? result.sale.served_by_name,
+      t,
     });
-  }, [result, business, branch, staff]);
+  }, [result, business, branch, staff, t]);
 
   if (!result) return null;
 
@@ -46,7 +48,7 @@ export function ReceiptDialog({
       await navigator.clipboard.writeText(text);
       toast.success(t("pos.copied"));
     } catch {
-      toast.error("Clipboard blocked by the browser");
+      toast.error(t("err.clipboard"));
     }
   };
 
@@ -117,7 +119,7 @@ export function ReceiptDialog({
             <>
               <div className="my-1.5 border-t border-dashed border-black/40" />
               {result.payments.map((p) => (
-                <Row key={p.id} label={PAYMENT_META[p.method].label} value={ugxPlain(p.amount)} />
+                <Row key={p.id} label={labels.payment(p.method)} value={ugxPlain(p.amount)} />
               ))}
               {result.change > 0 && <Row label="Change" value={ugxPlain(result.change)} />}
             </>

@@ -11,7 +11,7 @@ import { timeAgo } from "@/lib/format";
 import { cn, initialsOf } from "@/lib/utils";
 import { NAV_ITEMS } from "./nav-items";
 import { BranchSwitcher } from "./branch-switcher";
-import { LanguageSwitcher } from "./language-switcher";
+import { LanguagePicker } from "./language-picker";
 import { RoleBadge } from "./role-badge";
 
 export function SideNav() {
@@ -175,7 +175,7 @@ export function SideNav() {
           </Link>
         </div>
         <div className="mt-2.5 flex items-center justify-between">
-          <LanguageSwitcher />
+          <LanguagePicker />
           <span className="text-[10px] font-medium text-sidebar-muted">UGX · Africa/Kampala</span>
         </div>
       </div>

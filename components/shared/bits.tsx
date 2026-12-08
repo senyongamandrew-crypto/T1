@@ -1,6 +1,7 @@
 import * as React from "react";
 import { CloudOff, Inbox } from "lucide-react";
 import { PAYMENT_META, type PaymentMethod } from "@/lib/domain";
+import { useLabels } from "@/lib/i18n/labels";
 import type { SyncStatus } from "@/lib/domain";
 import { formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -15,6 +16,7 @@ export function PaymentChip({
   showLabel?: boolean;
 }) {
   const meta = PAYMENT_META[method];
+  const labels = useLabels();
   const tone = {
     mtn: "bg-mtn/20 text-[#6b4e00] dark:text-mtn border-mtn/40",
     airtel: "bg-airtel/10 text-airtel border-airtel/30",
@@ -33,7 +35,7 @@ export function PaymentChip({
     >
       {meta.tone === "mtn" && <span className="size-1.5 rounded-full bg-mtn" />}
       {meta.tone === "airtel" && <span className="size-1.5 rounded-full bg-airtel" />}
-      {showLabel ? meta.short : null}
+      {showLabel ? labels.paymentShort(method) : null}
     </span>
   );
 }

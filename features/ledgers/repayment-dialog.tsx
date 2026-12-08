@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { recordCreditPayment } from "@/lib/db/mutations";
 import type { Debtor } from "@/lib/ledgers/debtors";
 import type { PaymentMethod } from "@/lib/domain";
-import { PAYMENT_META } from "@/lib/domain";
+import { useLabels } from "@/lib/i18n/labels";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import {
@@ -41,6 +41,7 @@ export function RepaymentDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useI18n();
+  const labels = useLabels();
   const { business, branch, staff, role, requirePermission } = useSession();
   const [amount, setAmount] = React.useState("");
   const [method, setMethod] = React.useState<PaymentMethod>("cash");
@@ -82,7 +83,7 @@ export function RepaymentDialog({
         result.balance_after > 0
           ? t("led.repayDone", { name: debtor.customer.name, amount: ugx(result.balance_after) })
           : t("led.repayCleared", { name: debtor.customer.name }),
-        { description: `${ugx(value)} · ${PAYMENT_META[method].label}` },
+        { description: `${ugx(value)} · ${labels.payment(method)}` },
       );
       onOpenChange(false);
     } catch (err) {
@@ -161,7 +162,7 @@ export function RepaymentDialog({
                       method === m ? "border-foreground bg-foreground text-background" : "bg-card",
                     )}
                   >
-                    {PAYMENT_META[m].short}
+                    {labels.paymentShort(m)}
                   </button>
                 ))}
               </div>

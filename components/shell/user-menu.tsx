@@ -139,7 +139,7 @@ export function UserMenu() {
             setResetting(true);
             await resetDemoData();
             setResetting(false);
-            toast.success("Demo data rebuilt", {
+            toast.success(t("demo.rebuilt"), {
               description: "Kampala Central General Traders is back to a fresh trading day.",
             });
           }}
