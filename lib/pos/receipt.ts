@@ -34,6 +34,8 @@ export function receiptText(args: {
   efris?: EfrisRecord | null;
   escrow?: EscrowTransaction | null;
   cashierName?: string;
+  /** Intl locale for the printed date — the same one the screens use. */
+  locale?: string;
   /**
    * The receipt is printed in the language of the person reading it. Callers
    * pass the active translator; scripts fall back to English.
@@ -50,7 +52,12 @@ export function receiptText(args: {
   if (business.tin) out.push(center(`TIN ${business.tin}`));
   out.push(rule("="));
   out.push(line(branch.name, sale.receipt_no));
-  out.push(line(`${formatDate(sale.sale_at)} ${formatTime(sale.sale_at)}`, args.cashierName ?? sale.served_by_name));
+  out.push(
+    line(
+      `${formatDate(sale.sale_at, args.locale)} ${formatTime(sale.sale_at, args.locale)}`,
+      args.cashierName ?? sale.served_by_name,
+    ),
+  );
   if (sale.customer_name) out.push(`${t("receipt.customer")}: ${sale.customer_name}`);
   out.push(rule());
 

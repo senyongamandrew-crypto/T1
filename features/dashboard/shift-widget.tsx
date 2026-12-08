@@ -14,9 +14,10 @@ import {
 import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
+import { useFormat } from "@/lib/i18n/format";
 import { closeShift, openShift } from "@/lib/db/mutations";
 import { verdictOf, VARIANCE_THRESHOLD } from "@/lib/shifts";
-import { formatDate, formatTime, ugx } from "@/lib/format";
+import { ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -38,6 +39,7 @@ export function ShiftWidget({
   flagged: number;
 }) {
   const { t } = useI18n();
+  const fmt = useFormat();
   const { business, branch, staff, role, can } = useSession();
 
   const [counted, setCounted] = React.useState("");
@@ -136,7 +138,7 @@ export function ShiftWidget({
             </span>
             <span>
               {t("dash.openedAt", {
-                time: formatTime(shift.opened_at),
+                time: fmt.time(shift.opened_at),
                 name: shift.opened_by_name.split(" ")[0],
               })}
             </span>
@@ -296,7 +298,7 @@ export function ShiftWidget({
               return (
                 <li key={row.shift.id} className="flex items-center gap-2 text-[11px]">
                   <span className="w-[74px] shrink-0 tabular text-muted-foreground">
-                    {formatDate(row.shift.closed_at ?? row.shift.opened_at)}
+                    {fmt.date(row.shift.closed_at ?? row.shift.opened_at)}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-muted-foreground">
                     {row.shift.opened_by_name.split(" ")[0]} → {row.shift.closed_by_name?.split(" ")[0] ?? "—"}

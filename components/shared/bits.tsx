@@ -3,7 +3,7 @@ import { CloudOff, Inbox } from "lucide-react";
 import { PAYMENT_META, type PaymentMethod } from "@/lib/domain";
 import { useLabels } from "@/lib/i18n/labels";
 import type { SyncStatus } from "@/lib/domain";
-import { formatTime } from "@/lib/format";
+import { useFormat } from "@/lib/i18n/format";
 import { cn } from "@/lib/utils";
 
 export function PaymentChip({
@@ -99,5 +99,6 @@ export function OfflineNote({ label, className }: { label: string; className?: s
 }
 
 export function TimeStamp({ value, className }: { value: string; className?: string }) {
-  return <span className={cn("tabular text-[11px] text-muted-foreground", className)}>{formatTime(value)}</span>;
+  const fmt = useFormat();
+  return <span className={cn("tabular text-[11px] text-muted-foreground", className)}>{fmt.time(value)}</span>;
 }

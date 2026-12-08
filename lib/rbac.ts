@@ -1,4 +1,5 @@
 import type { Permission, UserRole } from "@/lib/domain";
+import { translate, type TranslationKey } from "@/lib/i18n";
 import { ROLE_PERMISSIONS } from "@/lib/domain";
 
 /**
@@ -16,26 +17,36 @@ export function canAny(role: UserRole | undefined | null, permissions: Permissio
   return permissions.some((p) => can(role, p));
 }
 
-/** Guard messages shown when a restricted control is tapped. */
-export const RBAC_DENIALS: Record<string, string> = {
-  "sale.void":
-    "Only an Owner or Manager can void a sale. A Cashier must call the Manager.",
-  "product.view_cost":
-    "Cost prices and margins are hidden from Cashier accounts to protect shop profit.",
-  "report.profit":
-    "Net profit is visible to the Owner only.",
-  "staff.manage": "Staff accounts can only be changed by the Owner.",
-  "product.delete": "Products are archived, never deleted. Owner only.",
-  "credit.writeoff": "Writing off a debt needs an Owner or Manager approval.",
-  "momo.reconcile": "MoMo reconciliation is a Manager/Owner task.",
-  "settings.manage": "Business settings are locked to the Owner.",
+/**
+ * Guard messages shown when a restricted control is tapped.
+ *
+ * These are keys rather than sentences: a cashier who has switched the app to
+ * Runyankore should not be refused in English. `denialMessage` is kept for the
+ * server-ish call sites that have no translator (logs, tests); components use
+ * `denialKey` with their own `t`.
+ */
+export const RBAC_DENIAL_KEYS: Record<string, TranslationKey> = {
+  "sale.void": "deny.sale.void",
+  "product.view_cost": "deny.product.view_cost",
+  "report.profit": "deny.report.profit",
+  "staff.manage": "deny.staff.manage",
+  "product.delete": "deny.product.delete",
+  "credit.writeoff": "deny.credit.writeoff",
+  "momo.reconcile": "deny.momo.reconcile",
+  "settings.manage": "deny.settings.manage",
 };
 
-export function denialMessage(permission: Permission): string {
-  return (
-    RBAC_DENIALS[permission] ??
-    "Your role does not allow this action. Please ask the Owner for access."
-  );
+export function denialKey(permission: Permission): TranslationKey {
+  return RBAC_DENIAL_KEYS[permission] ?? "deny.generic";
+}
+
+export function denialMessage(
+  permission: Permission,
+  t?: (key: TranslationKey, vars?: Record<string, string | number>) => string,
+): string {
+  const key = denialKey(permission);
+  if (t) return t(key);
+  return translate(key);
 }
 
 /**

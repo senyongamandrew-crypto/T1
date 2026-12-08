@@ -6,8 +6,9 @@ import { ChevronRight, RefreshCw, Settings } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
 import { useSync } from "@/components/providers/sync-provider";
 import { useI18n } from "@/lib/i18n/provider";
+import { useFormat } from "@/lib/i18n/format";
 import { useNavBadges } from "@/lib/hooks/use-shop";
-import { timeAgo } from "@/lib/format";
+
 import { cn, initialsOf } from "@/lib/utils";
 import { NAV_ITEMS } from "./nav-items";
 import { BranchSwitcher } from "./branch-switcher";
@@ -17,6 +18,7 @@ import { RoleBadge } from "./role-badge";
 export function SideNav() {
   const pathname = usePathname();
   const { t } = useI18n();
+  const fmt = useFormat();
   const { branch, can, role, staff } = useSession();
   const badges = useNavBadges(branch?.id);
   const { pending, conflicts, online, syncing, syncNow, lastSyncedAt } = useSync();
@@ -150,7 +152,7 @@ export function SideNav() {
           </button>
         </div>
         <p className="mt-1.5 text-[10px] leading-snug text-sidebar-muted">
-          {t("sync.lastSynced")}: {lastSyncedAt ? timeAgo(lastSyncedAt) : t("sync.never")}
+          {t("sync.lastSynced")}: {lastSyncedAt ? fmt.ago(lastSyncedAt) : t("sync.never")}
         </p>
       </div>
 

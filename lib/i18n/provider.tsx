@@ -37,6 +37,12 @@ type I18nContextValue = {
   coverage: number;
   missing: TranslationKey[];
   t: (key: TranslationKey, vars?: Vars) => string;
+  /**
+   * Switches the whole app to `locale` and remembers it. Throws if the pack
+   * cannot be loaded at all (offline, never cached) — in that case the app
+   * stays on the previous language, so the picker can never claim a language
+   * the screens are not actually using.
+   */
   setLocale: (locale: LocaleCode) => Promise<void>;
   /** Intl tag for dates / numbers (falls back to the language's own tag). */
   intlLocale: string;
@@ -47,6 +53,10 @@ type I18nContextValue = {
 };
 
 const I18nContext = React.createContext<I18nContextValue | null>(null);
+
+/** Layout effect on the client, effect on the server (no SSR warning). */
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect;
 
 function readCookie(): string | null {
   if (typeof document === "undefined") return null;
@@ -77,7 +87,8 @@ function writeLocal(code: LocaleCode) {
 
 /**
  * Choice of language, resolved in this order: this device's cookie/storage →
- * the offline database (a re-installed PWA or a synced second phone) → English.
+ * whatever the server guessed → English. The offline database is consulted
+ * afterwards (it needs an await) for a phone that has never chosen here.
  */
 function resolveStartingLocale(initialLocale?: LocaleCode): LocaleCode {
   if (typeof window === "undefined") return initialLocale ?? DEFAULT_LOCALE;
@@ -101,25 +112,79 @@ export function I18nProvider({
   );
   const [ready, setReady] = React.useState(false);
 
-  // First paint is English (SSR-safe). Immediately afterwards: this device's
-  // choice, then the database's, then whatever the server guessed.
-  React.useEffect(() => {
+  /** The truth about what is on screen, for callbacks that outlive a render. */
+  const localeRef = React.useRef<LocaleCode>(initialLocale);
+
+  const applyLocale = React.useCallback(async (next: LocaleCode, persist: boolean) => {
+    const previous = localeRef.current;
+    // Optimistic: switch immediately with whatever is cached, then finish the
+    // load. A slow network must not make the picker feel broken.
+    const optimistic = peekDictionary(next);
+    localeRef.current = next;
+    setLocaleState(next);
+    setMessages(optimistic);
+    if (persist) {
+      writeCookie(next);
+      writeLocal(next);
+    }
+
+    try {
+      const pack = await loadDictionary(next);
+      // Someone picked another language while this one was downloading.
+      if (localeRef.current !== next) return;
+      setMessages(pack);
+      if (persist) void saveLocalePreference(next);
+    } catch (err) {
+      if (localeRef.current !== next) return;
+      // Nothing cached and the chunk will not arrive: roll back rather than
+      // showing English under a Luganda badge.
+      localeRef.current = previous;
+      setLocaleState(previous);
+      setMessages(peekDictionary(previous));
+      // Keep storage in step with what is on screen, or the next reload would
+      // try the same unavailable pack again.
+      if (persist) {
+        writeCookie(previous);
+        writeLocal(previous);
+      }
+      throw err;
+    }
+  }, []);
+
+  // First paint: adopt the stored choice before the browser paints, so a
+  // Luganda shop never flashes English on load.
+  useIsomorphicLayoutEffect(() => {
     let cancelled = false;
 
     (async () => {
       const device = resolveStartingLocale(initialLocale);
-      let next = device;
-
-      if (device === DEFAULT_LOCALE && !readCookie() && !readLocal()) {
-        const stored = await readLocaleFromDb();
-        if (stored) next = stored;
+      const cached = peekDictionary(device);
+      if (!cancelled && Object.keys(cached).length > 0) {
+        localeRef.current = device;
+        setLocaleState(device);
+        setMessages(cached);
       }
 
-      const pack = await loadDictionary(next);
+      // No choice on this device yet: a reinstalled PWA or a second phone can
+      // still find the business's language in the offline database.
+      let next = device;
+      if (device === DEFAULT_LOCALE && !readCookie() && !readLocal()) {
+        const stored = await readLocaleFromDb();
+        if (stored && isLocaleCode(stored)) next = stored;
+      }
       if (cancelled) return;
-      setLocaleState(next);
-      setMessages(pack);
-      setReady(true);
+
+      try {
+        const pack = await loadDictionary(next);
+        if (cancelled) return;
+        localeRef.current = next;
+        setLocaleState(next);
+        setMessages(pack);
+      } catch {
+        // English is already on screen and is the documented fallback.
+      } finally {
+        if (!cancelled) setReady(true);
+      }
     })();
 
     return () => {
@@ -128,24 +193,29 @@ export function I18nProvider({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Another tab changed the language: adopt it here too, without re-saving.
+  React.useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== LOCALE_COOKIE) return;
+      const next = event.newValue;
+      if (!isLocaleCode(next) || next === localeRef.current) return;
+      void applyLocale(next, false).catch(() => {
+        /* keep the language we already have */
+      });
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [applyLocale]);
+
   React.useEffect(() => {
     document.documentElement.lang = locale;
     document.documentElement.dir = "ltr";
   }, [locale]);
 
-  const setLocale = React.useCallback(async (next: LocaleCode) => {
-    if (!isLocaleCode(next)) return;
-    // Optimistic: switch immediately with whatever is cached, then finish the
-    // load. A slow network must not make the picker feel broken.
-    setMessages(peekDictionary(next));
-    setLocaleState(next);
-    writeCookie(next);
-    writeLocal(next);
-
-    const pack = await loadDictionary(next);
-    setMessages(pack);
-    void saveLocalePreference(next);
-  }, []);
+  const setLocale = React.useCallback(
+    (next: LocaleCode) => applyLocale(next, true),
+    [applyLocale],
+  );
 
   const value = React.useMemo<I18nContextValue>(() => {
     const language = LANGUAGE_BY_CODE[locale] ?? languageOf(locale);

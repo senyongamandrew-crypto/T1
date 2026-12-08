@@ -41,8 +41,8 @@ async function main() {
     isLocaleCode, languageOf, speechLocaleFor, REGION_LABEL_KEY,
   } = await import("../locales/languages");
   const {
-    REFERENCE, REFERENCE_KEYS, PACK_LOADERS, loadDictionary, coverageOf, missingKeys,
-    clearPackCache,
+    REFERENCE, REFERENCE_KEYS, PACK_LOADERS, loadDictionary, peekDictionary, coverageOf,
+    missingKeys, clearPackCache, forgetPack,
   } = await import("../lib/i18n/dictionaries");
   const { translate, hasSamePlaceholders, placeholdersOf } = await import("../lib/i18n");
   type TranslationKey = keyof typeof REFERENCE;
@@ -206,6 +206,43 @@ async function main() {
     ![...source.entries()].some(([f, t]) => f.includes("features/") && /PAYMENT_META\[[^\]]+\]\.(label|short|rail)/.test(t)),
   );
 
+  /* ------------------------------ 5b · selection is what the app uses */
+  section("Selection = adoption");
+  // Nothing may format a date behind the dictionary's back: the hook is the
+  // only path, so the chosen language is the one on screen.
+  const rawFormat = [...source.entries()].filter(
+    ([file, text]) =>
+      !file.startsWith("lib/format.ts") &&
+      !file.startsWith("lib/i18n/format.ts") &&
+      // A call that names its locale is fine (receipts, reminders, exports).
+      localeLessCalls(stripImports(text)).length > 0,
+  );
+  ok(
+    "dates and relative times go through useFormat()",
+    rawFormat.length === 0,
+    rawFormat.map(([f]) => f).join(", "),
+  );
+  ok(
+    "the formatter hook reads the active locale",
+    /intlLocale/.test(fs.readFileSync(path.join(ROOT, "lib/i18n/format.ts"), "utf8")),
+  );
+  // A denial in English is the most visible way to break the promise.
+  const rawDenial = [...source.entries()].filter(([file, text]) =>
+    /denialMessage\(\s*[a-zA-Z_.]+\s*\)/.test(stripImports(text)),
+  );
+  ok("permission denials are translated", rawDenial.length === 0, rawDenial.map(([f]) => f).join(", "));
+
+  const provider = fs.readFileSync(path.join(ROOT, "lib/i18n/provider.tsx"), "utf8");
+  ok("a switch writes the cookie", /writeCookie\(next\)/.test(provider));
+  ok("a switch writes localStorage", /writeLocal\(next\)/.test(provider));
+  ok("a switch writes the offline database", /saveLocalePreference\(next\)/.test(provider));
+  ok("a switch that cannot load rolls back", /localeRef\.current = previous/.test(provider));
+  ok("the document language follows the locale", /document\.documentElement\.lang = locale/.test(provider));
+  ok("other tabs adopt the change", /addEventListener\("storage"/.test(provider));
+
+  const offline = fs.readFileSync(path.join(ROOT, "app/offline/page.tsx"), "utf8");
+  ok("the offline page uses the same packs", /loadDictionary\(/.test(offline) && /translate\(/.test(offline));
+
   /* ------------------------------------------------ 6 · voice readiness */
   section("Voice");
   ok("English has a speech tag", !!speechLocaleFor("en"), String(speechLocaleFor("en")));
@@ -218,6 +255,56 @@ async function main() {
   ok(
     "a missing speech tag degrades to English in the UI",
     speechLocaleFor("kdi") === null,
+  );
+
+  /* ------------------------------------------------ 6b · persistence */
+  section("Persistence");
+  // A fake browser so the offline database and the pack cache can be exercised
+  // exactly as they run on a phone.
+  const memory = new Map<string, string>();
+  (globalThis as any).window = globalThis;
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => memory.get(k) ?? null,
+    setItem: (k: string, v: string) => void memory.set(k, v),
+    removeItem: (k: string) => void memory.delete(k),
+  };
+  const { indexedDB, IDBKeyRange } = await import("fake-indexeddb");
+  (globalThis as any).indexedDB = indexedDB;
+  (globalThis as any).IDBKeyRange = IDBKeyRange;
+  (globalThis as any).crypto ??= { randomUUID: () => "00000000-0000-4000-8000-000000000000" };
+
+  clearPackCache();
+  const fresh = await loadDictionary("xog");
+  ok(
+    "a downloaded pack is cached for the next offline launch",
+    memory.has("hax_pack:xog"),
+    `${Object.keys(fresh).length} keys`,
+  );
+  forgetPack("xog"); // cold start: no memory, warm disk
+  ok(
+    "the pack survives a cold start from cache",
+    Object.keys(peekDictionary("xog")).length > 20,
+    `${Object.keys(peekDictionary("xog")).length} keys from hax_pack:xog`,
+  );
+
+  // Seed the demo shop, then prove the choice round-trips through IndexedDB.
+  const { seedDatabase } = await import("../lib/db/seed");
+  await seedDatabase(true);
+  const db = (await import("../lib/db")).getDb();
+  const { readLocaleFromDb, saveLocalePreference } = await import("../lib/db/prefs");
+
+  ok("the seed opens in English", (await readLocaleFromDb()) === "en");
+  const auditsBefore = await db.audit_logs.count();
+  await saveLocalePreference("ttj");
+  ok("the choice is written to the staff row", (await readLocaleFromDb()) === "ttj");
+  const biz = await db.businesses.toCollection().first();
+  ok("the choice is written to the business", biz?.settings?.locale === "ttj", String(biz?.settings?.locale));
+  const queued = await db.outbox.where("entity").anyOf(["businesses", "users_roles"]).toArray();
+  ok("the choice rides the sync queue", queued.length >= 2, `${queued.length} ops`);
+  ok(
+    "a language is not a financial event",
+    (await db.audit_logs.count()) === auditsBefore,
+    `${auditsBefore} audit rows before and after`,
   );
 
   /* ------------------------------------------------------- 7 · report */
@@ -281,6 +368,38 @@ async function main() {
       `${rows.filter((r) => r.status !== "complete").length} awaiting review`,
   );
   if (failures > 0) process.exitCode = 1;
+}
+
+/** Calls to the date helpers that do not name a locale (and so default to en-GB). */
+function localeLessCalls(text: string): string[] {
+  const names = ["formatDate", "formatTime", "formatDateTime", "timeAgo", "dayLabel"];
+  const found: string[] = [];
+  for (const name of names) {
+    const pattern = new RegExp(`\\b${name}\\(`, "g");
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(text))) {
+      let depth = 0;
+      let commas = 0;
+      for (let i = match.index + match[0].length - 1; i < text.length; i++) {
+        const ch = text[i];
+        if (ch === "(") depth++;
+        else if (ch === ")") {
+          depth--;
+          if (depth === 0) break;
+        } else if (ch === "," && depth === 1) commas++;
+      }
+      if (commas === 0) found.push(name);
+    }
+  }
+  return found;
+}
+
+/** Drops import statements, so an unused-looking import is not counted as a call. */
+function stripImports(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => !/^\s*import\b/.test(line))
+    .join("\n");
 }
 
 /** Every TypeScript/TSX file under the app, minus the dictionaries themselves. */

@@ -17,6 +17,4 @@ export function expiringLabel(
 }
 
 /** "06 Jan" — the shortest date a shelf label can carry. */
-export function formatDayShort(value: string): string {
-  return new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short" }).format(new Date(value));
-}
+export { formatDayShort } from "@/lib/format";

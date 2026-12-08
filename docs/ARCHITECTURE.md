@@ -154,11 +154,17 @@ nothing else.
 
 Number/date formatting stays in `lib/format.ts` (UGX, phone normalisation, MoMo
 rail detection from prefix) rather than in the dictionary, because currency
-rules are not language rules.
+rules are not language rules — but the *locale* of those formatters follows the
+choice: components call `useFormat()` (which passes `intlLocale` and translates
+"just now"/"Today"), and only non-component code passes a locale explicitly.
 
 The choice is persisted three ways: cookie (next request), `localStorage`
 (instant paint) and IndexedDB (`businesses.settings.locale` + the staff row,
-through the outbox) so an offline phone opens in the right language.
+through the outbox) so an offline phone opens in the right language. Switching
+is optimistic, rolls back if the pack cannot be loaded, and is adopted by other
+tabs through the `storage` event; `check-i18n.ts` asserts that all three stores
+are still written, that dates go through the hook and that refusals
+(`denialKey`) are never English literals.
 
 ---
 

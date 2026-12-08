@@ -177,7 +177,7 @@ export function StockMovementDialog({
       );
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof InventoryError ? err.message : "Could not save the delivery.");
+      toast.error(err instanceof InventoryError ? err.message : t("err.delivery"));
     } finally {
       setBusy(false);
     }
@@ -208,7 +208,7 @@ export function StockMovementDialog({
       );
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof InventoryError ? err.message : "Could not save the write-off.");
+      toast.error(err instanceof InventoryError ? err.message : t("err.writeoff"));
     } finally {
       setBusy(false);
     }

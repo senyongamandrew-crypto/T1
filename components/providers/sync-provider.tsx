@@ -63,7 +63,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       if (!effectiveOnline) {
         if (!opts.silent) {
           toast.error(t("sync.stillOffline"), {
-            description: "Sales stay safe on this phone and upload when the network returns.",
+            description: t("sync.safeOnPhone"),
           });
         }
         return;
@@ -75,12 +75,12 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
         setLastSyncedAt(last ?? new Date().toISOString());
         if (!opts.silent) {
           if (result.conflicts > 0) {
-            toast.warning(`${result.conflicts} conflict needs review`, {
-              description: "Open the sync badge to decide which version of the sale wins.",
+            toast.warning(t("sync.conflictToReview", { n: result.conflicts }), {
+              description: t("sync.conflictPick"),
             });
           } else if (result.synced > 0) {
-            toast.success(`Synced ${result.synced} change${result.synced === 1 ? "" : "s"}`, {
-              description: "Server and this phone now match.",
+            toast.success(t("sync.syncedCount", { n: result.synced }), {
+              description: t("sync.matched"),
             });
           } else {
             toast.success(t("sync.alreadyThere"));

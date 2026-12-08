@@ -5,9 +5,10 @@ import { CheckCircle2, Copy, MessageCircle, Printer, Plus, Timer } from "lucide-
 import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
+import { useFormat } from "@/lib/i18n/format";
 import { receiptText, whatsappLink } from "@/lib/pos/receipt";
 import { useLabels } from "@/lib/i18n/labels";
-import { formatTime, ugxPlain } from "@/lib/format";
+import { ugxPlain } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { CompletedSale } from "@/lib/db/pos";
@@ -23,7 +24,8 @@ export function ReceiptDialog({
   onClose: () => void;
   onNewSale: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, intlLocale } = useI18n();
+  const fmt = useFormat();
   const labels = useLabels();
   const { business, branch, staff } = useSession();
 
@@ -37,9 +39,10 @@ export function ReceiptDialog({
       payments: result.payments,
       escrow: result.escrow,
       cashierName: staff?.full_name ?? result.sale.served_by_name,
+      locale: intlLocale,
       t,
     });
-  }, [result, business, branch, staff, t]);
+  }, [result, business, branch, staff, t, intlLocale]);
 
   if (!result) return null;
 
@@ -87,7 +90,7 @@ export function ReceiptDialog({
           <div className="flex justify-between">
             <span>
               {new Date(result.sale.sale_at).toLocaleDateString("en-GB")}{" "}
-              {formatTime(result.sale.sale_at)}
+              {fmt.time(result.sale.sale_at)}
             </span>
             <span>{staff?.full_name.split(" ")[0] ?? result.sale.served_by_name}</span>
           </div>

@@ -87,7 +87,7 @@ export function RepaymentDialog({
       );
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not record the repayment.");
+      toast.error(err instanceof Error ? err.message : t("err.repayment"));
     } finally {
       setBusy(false);
     }

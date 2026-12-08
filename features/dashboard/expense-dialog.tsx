@@ -190,7 +190,7 @@ export function ExpenseDialog({
             </div>
             {method === "cash" && (
               <p className="mt-1.5 text-[10.5px] leading-snug text-muted-foreground">
-                Cash expenses are subtracted from the expected drawer at cash-up.
+                {t("exp.cashDrawerHint")}
               </p>
             )}
           </div>

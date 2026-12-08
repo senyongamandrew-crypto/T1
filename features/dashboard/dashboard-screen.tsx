@@ -4,9 +4,10 @@ import * as React from "react";
 import { ReceiptText } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
+import { useFormat } from "@/lib/i18n/format";
 import { useDashboardData } from "@/lib/hooks/use-dashboard-data";
 import { growthPercent } from "@/lib/analytics";
-import { formatTime, ugx } from "@/lib/format";
+import { ugx } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Section } from "@/components/shared/section";
@@ -18,6 +19,7 @@ import { AlertsFeed } from "./alerts-feed";
 
 export function DashboardScreen() {
   const { t } = useI18n();
+  const fmt = useFormat();
   const { branch, staff, can } = useSession();
   const data = useDashboardData(branch?.id);
 
@@ -124,7 +126,7 @@ export function DashboardScreen() {
                 <div className="text-[13px] font-bold tabular">{ugx(sale.total)}</div>
                 <div className="mt-1 flex items-center justify-end gap-1.5">
                   <PaymentChip method={sale.primary_method} showLabel={false} />
-                  <span className="tabular text-[10px] text-muted-foreground">{formatTime(sale.sale_at)}</span>
+                  <span className="tabular text-[10px] text-muted-foreground">{fmt.time(sale.sale_at)}</span>
                 </div>
               </div>
             </li>

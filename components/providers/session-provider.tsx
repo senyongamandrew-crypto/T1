@@ -73,7 +73,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       } catch (e) {
         if (cancelled) return;
         console.error("[hax] session bootstrap failed", e);
-        setError(e instanceof Error ? e.message : "Could not open local database");
+        setError(e instanceof Error ? e.message : t("err.localDb"));
         setReady(true);
       }
     })();
@@ -143,7 +143,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       can: (p) => canDo(role, p),
       requirePermission: (p) => {
         if (canDo(role, p)) return true;
-        toast.error(t("err.permission"), { description: denialMessage(p) });
+        toast.error(t("err.permission"), { description: denialMessage(p, t) });
         return false;
       },
     };

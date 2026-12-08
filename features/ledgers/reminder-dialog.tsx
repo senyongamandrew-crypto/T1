@@ -50,9 +50,13 @@ export function ReminderDialog({
   /** The number the shop receives money on; printed in every reminder. */
   momoPhone: string;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { business, branch, staff, role } = useSession();
-  const [lang, setLang] = React.useState<ReminderLang>("en");
+  // The reminder opens in the language the shop is already using — the SMS and
+  // the app should not disagree about which language this business speaks.
+  const [lang, setLang] = React.useState<ReminderLang>(
+    REMINDER_LANGUAGES.includes(locale) ? locale : "en",
+  );
   const [pack, setPack] = React.useState<PartialDictionary>({});
   const [tone, setTone] = React.useState<ReminderTone>("polite");
   const [sent, setSent] = React.useState(false);
@@ -71,6 +75,7 @@ export function ReminderDialog({
 
   React.useEffect(() => {
     if (!open) return;
+    setLang(REMINDER_LANGUAGES.includes(locale) ? locale : "en");
     setSent(false);
     setTone(debtor && debtor.days_overdue > 14 ? "firm" : "polite");
   }, [open, debtor]);

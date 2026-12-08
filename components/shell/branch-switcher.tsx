@@ -90,7 +90,7 @@ export function BranchSwitcher({ compact = false }: { compact?: boolean }) {
                 </span>
                 {locked && (
                   <span className="mt-0.5 block text-[10px] font-medium text-muted-foreground">
-                    Cashier accounts are tied to Kikuubo Main
+                    {t("branch.cashierLocked", { branch: branch?.name ?? "" })}
                   </span>
                 )}
               </span>

@@ -13,8 +13,9 @@ import { resetDemoData } from "@/lib/db/seed";
 import { useSession } from "@/components/providers/session-provider";
 import { useOutdoor } from "@/components/providers/theme-provider";
 import { useI18n } from "@/lib/i18n/provider";
+import { useFormat } from "@/lib/i18n/format";
 import { ROLE_META, USER_ROLES, type UserRole } from "@/lib/domain";
-import { formatDate, prettyPhone, timeAgo } from "@/lib/format";
+import { prettyPhone } from "@/lib/format";
 import { cn, initialsOf } from "@/lib/utils";
 import { PageHeader } from "@/components/shell/app-header";
 import { RoleBadge } from "@/components/shell/role-badge";
@@ -26,6 +27,7 @@ import { Separator } from "@/components/ui/separator";
 
 export function SettingsScreen() {
   const { t, language, coverage, speechLocale } = useI18n();
+  const fmt = useFormat();
   const { business, branches, branch, staffList, role } = useSession();
   const { theme, setTheme } = useTheme();
   const { outdoor, setOutdoor } = useOutdoor();
@@ -159,7 +161,7 @@ export function SettingsScreen() {
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[12px] font-semibold">{d.name}</div>
                 <div className="text-[10px] text-muted-foreground">
-                  {d.platform} · v{d.app_version} · seen {timeAgo(d.last_seen_at)}
+                  {d.platform} · v{d.app_version} · seen {fmt.ago(d.last_seen_at)}
                 </div>
               </div>
               <Badge variant={d.id === "dev_techo_kkb" ? "success" : "muted"} size="sm">
@@ -230,10 +232,9 @@ export function SettingsScreen() {
       <section className="hax-card overflow-hidden">
         <div className="flex flex-col gap-2 p-3.5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="text-[12.5px] font-bold">Demo dataset</div>
+            <div className="text-[12.5px] font-bold">{t("settings.demoDataset")}</div>
             <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
-              Rebuild Kampala Central General Traders with 30 days of trading, fresh stock and a new
-              offline queue. Local changes on this phone are replaced.
+              {t("settings.demoDatasetDesc")}
             </p>
           </div>
           <Button
@@ -256,7 +257,7 @@ export function SettingsScreen() {
 
       <div className="flex items-center justify-center gap-2 pb-2 text-[10px] text-muted-foreground">
         <Check className="size-3" />
-        Hax v1.0.0 · schema 1 · seeded {business ? formatDate(business.updated_at) : "—"}
+        Hax v1.0.0 · schema 1 · seeded {business ? fmt.date(business.updated_at) : "—"}
         <ChevronRight className="size-3" />
       </div>
     </div>

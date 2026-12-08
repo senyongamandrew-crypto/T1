@@ -3,8 +3,9 @@
 import * as React from "react";
 import { Bell, HandCoins, Phone, Search, TriangleAlert, Users } from "lucide-react";
 import { useI18n } from "@/lib/i18n/provider";
+import { useFormat } from "@/lib/i18n/format";
 import { useSession } from "@/components/providers/session-provider";
-import { formatDate, prettyPhone, timeAgo, ugx, ugxCompact } from "@/lib/format";
+import { prettyPhone, ugx, ugxCompact } from "@/lib/format";
 import { cn, initialsOf } from "@/lib/utils";
 import type { Debtor, Reliability } from "@/lib/ledgers/debtors";
 import type { LedgersData } from "./use-ledgers-data";
@@ -27,6 +28,7 @@ const TONE: Record<Reliability, "success" | "info" | "warning" | "danger"> = {
 
 export function KukopaTab({ data }: { data: LedgersData }) {
   const { t } = useI18n();
+  const fmt = useFormat();
   const { business } = useSession();
   const [filter, setFilter] = React.useState<Filter>("all");
   const [query, setQuery] = React.useState("");
@@ -158,7 +160,7 @@ export function KukopaTab({ data }: { data: LedgersData }) {
                     <p className="mt-0.5 text-[10px] text-muted-foreground">
                       {prettyPhone(debtor.customer.phone)} ·{" "}
                       {debtor.oldest_due
-                        ? `${t("common.due")} ${formatDate(debtor.oldest_due)}`
+                        ? `${t("common.due")} ${fmt.date(debtor.oldest_due)}`
                         : t("led.noDueDate")}{" "}
                       · {t("led.used", { pct: Math.round(debtor.utilisation) })}
                     </p>
@@ -198,7 +200,7 @@ export function KukopaTab({ data }: { data: LedgersData }) {
                     <Phone className="size-3.5" />
                   </a>
                   <span className="text-[9.5px] text-muted-foreground">
-                    {timeAgo(debtor.last_activity)}
+                    {fmt.ago(debtor.last_activity)}
                   </span>
                 </div>
               </li>

@@ -27,8 +27,9 @@ import {
   XCircle,
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n/provider";
+import { useFormat } from "@/lib/i18n/format";
 import { useSession } from "@/components/providers/session-provider";
-import { formatDate, ugx } from "@/lib/format";
+import { ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -55,6 +56,7 @@ const CLASS_TONE: Record<VatClass, string> = {
 
 export function TaxTab({ data }: { data: GrowthData }) {
   const { t } = useI18n();
+  const fmt = useFormat();
   const { branch, staff, role, can } = useSession();
   const [busy, setBusy] = React.useState<string | null>(null);
 
@@ -99,7 +101,7 @@ export function TaxTab({ data }: { data: GrowthData }) {
       });
       toast.success(t("growth.efrisSent"), { description: row.invoice_no ?? row.id });
     } catch (err) {
-      toast.error(err instanceof GrowthError ? err.message : "Could not queue the receipt.");
+      toast.error(err instanceof GrowthError ? err.message : t("err.receiptQueue"));
     } finally {
       setBusy(null);
     }
@@ -276,7 +278,7 @@ export function TaxTab({ data }: { data: GrowthData }) {
                     </Badge>
                     <span>{sale ? sale.receipt_no : record.sale_id}</span>
                     <span>·</span>
-                    <span>{record.submitted_at ? formatDate(record.submitted_at) : "—"}</span>
+                    <span>{record.submitted_at ? fmt.date(record.submitted_at) : "—"}</span>
                     <span>·</span>
                     <span>{t("growth.outputVat")} {ugx(record.vat_amount)}</span>
                   </div>
@@ -320,7 +322,7 @@ export function TaxTab({ data }: { data: GrowthData }) {
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 <span className="text-[10px] text-muted-foreground">
-                  {t("growth.dueOn", { date: formatDate(o.due_date) })}
+                  {t("growth.dueOn", { date: fmt.date(o.due_date) })}
                 </span>
                 <span className="font-bold tabular">{ugx(o.amount_due)}</span>
               </div>

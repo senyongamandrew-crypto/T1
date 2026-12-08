@@ -13,9 +13,10 @@ import {
 import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
+import { useFormat } from "@/lib/i18n/format";
 import { confirmEscrowDelivery, PosError } from "@/lib/db/pos";
 import { escrowLink } from "@/lib/pos/receipt";
-import { prettyPhone, timeAgo, ugx } from "@/lib/format";
+import { prettyPhone, ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -56,14 +57,15 @@ export function EscrowShareDialog({
   if (!data) return null;
 
   const link = escrowLink(data.orderRef);
+  // The buyer reads this on WhatsApp, so it is written in the shop's language.
   const message = [
-    `Hello ${data.escrow.buyer_name}, your order ${data.orderRef} is reserved.`,
+    t("escrow.msgReserved", { name: data.escrow.buyer_name, ref: data.orderRef }),
     "",
-    `Amount: ${ugx(data.escrow.amount)}`,
-    `Pay link: ${link}`,
-    `Delivery PIN: ${data.pin}`,
+    t("escrow.msgAmount", { amount: ugx(data.escrow.amount) }),
+    t("escrow.msgLink", { link }),
+    t("escrow.msgPin", { pin: data.pin }),
     "",
-    "Give the PIN to the rider only when the goods arrive. Hax holds the money until then.",
+    t("escrow.msgNote"),
   ].join("\n");
 
   const whatsapp = `https://wa.me/${data.escrow.buyer_phone.startsWith("256") ? data.escrow.buyer_phone : `256${data.escrow.buyer_phone.replace(/^0/, "")}`}?text=${encodeURIComponent(message)}`;
@@ -71,7 +73,7 @@ export function EscrowShareDialog({
   const copy = async (value: string, label: string) => {
     try {
       await navigator.clipboard.writeText(value);
-      toast.success(`${label} copied`);
+      toast.success(t("common.copied", { what: label }));
     } catch {
       toast.error(t("err.clipboard"));
     }
@@ -166,6 +168,7 @@ export function EscrowQueue({
   onReleased?: () => void;
 }) {
   const { t } = useI18n();
+  const fmt = useFormat();
   const { business, branch, staff, role } = useSession();
   const [target, setTarget] = React.useState<EscrowTransaction | null>(null);
   const [pin, setPin] = React.useState("");
@@ -225,7 +228,7 @@ export function EscrowQueue({
                   <div className="mt-0.5 flex items-center gap-1.5 truncate text-[10px] text-muted-foreground">
                     <span>{prettyPhone(escrow.buyer_phone)}</span>
                     <span className="size-[3px] rounded-full bg-border" />
-                    <span>{t("pos.heldSince", { time: timeAgo(escrow.held_at) })}</span>
+                    <span>{t("pos.heldSince", { time: fmt.ago(escrow.held_at) })}</span>
                     {escrow.courier && (
                       <>
                         <span className="size-[3px] rounded-full bg-border" />

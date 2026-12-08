@@ -140,13 +140,13 @@ export function UserMenu() {
             await resetDemoData();
             setResetting(false);
             toast.success(t("demo.rebuilt"), {
-              description: "Kampala Central General Traders is back to a fresh trading day.",
+              description: t("demo.rebuildDesc"),
             });
           }}
           disabled={resetting}
         >
           <RotateCcw />
-          <span className="flex-1">Rebuild demo data</span>
+          <span className="flex-1">{t("demo.rebuild")}</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

@@ -2,6 +2,10 @@
  * Money + date formatting for the Ugandan market.
  * UGX has no minor units in practice: always whole shillings, comma grouped.
  */
+import type { TranslationKey } from "@/lib/i18n/dictionaries";
+
+/** The slice of the translator these helpers need (type-only, no bundle cost). */
+type Translate = (key: TranslationKey, vars?: Record<string, string | number>) => string;
 
 export const CURRENCY = "UGX" as const;
 export type CurrencyCode = typeof CURRENCY;
@@ -78,55 +82,88 @@ export function railFromPhone(phone?: string | null): "mtn" | "airtel" | null {
   return null;
 }
 
-const dateFmt = new Intl.DateTimeFormat("en-GB", {
-  day: "2-digit",
-  month: "short",
-  year: "numeric",
-});
-const timeFmt = new Intl.DateTimeFormat("en-GB", {
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
+/**
+ * Dates and times follow the reader's language too.
+ *
+ * Intl is cached per locale because constructing a formatter is the expensive
+ * part, and these run inside list rows. A locale ICU does not know (Luganda has
+ * no CLDR month names, for instance) degrades to the region default rather than
+ * throwing — the label is still a date, just not a localised one.
+ */
+const formatters = new Map<string, Intl.DateTimeFormat>();
 
-export function formatDate(value: string | number | Date) {
-  return dateFmt.format(new Date(value));
+function formatter(locale: string, options: Intl.DateTimeFormatOptions, bucket: string) {
+  const key = `${bucket}:${locale}`;
+  const hit = formatters.get(key);
+  if (hit) return hit;
+  let made: Intl.DateTimeFormat;
+  try {
+    made = new Intl.DateTimeFormat(locale, options);
+  } catch {
+    made = new Intl.DateTimeFormat("en-GB", options);
+  }
+  formatters.set(key, made);
+  return made;
 }
 
-export function formatTime(value: string | number | Date) {
-  return timeFmt.format(new Date(value));
+const DATE_OPTS: Intl.DateTimeFormatOptions = { day: "2-digit", month: "short", year: "numeric" };
+const TIME_OPTS: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hour12: false };
+const DAY_OPTS: Intl.DateTimeFormatOptions = { weekday: "short", day: "2-digit", month: "short" };
+const SHORT_OPTS: Intl.DateTimeFormatOptions = { day: "2-digit", month: "short" };
+
+export function formatDate(value: string | number | Date, locale = "en-GB") {
+  return formatter(locale, DATE_OPTS, "date").format(new Date(value));
 }
 
-export function formatDateTime(value: string | number | Date) {
-  return `${formatDate(value)} · ${formatTime(value)}`;
+export function formatTime(value: string | number | Date, locale = "en-GB") {
+  return formatter(locale, TIME_OPTS, "time").format(new Date(value));
 }
 
-export function timeAgo(value: string | number | Date, now = Date.now()) {
+export function formatDateTime(value: string | number | Date, locale = "en-GB") {
+  return `${formatDate(value, locale)} · ${formatTime(value, locale)}`;
+}
+
+/** "06 Jan" — the shortest date a shelf label can carry. */
+export function formatDayShort(value: string | number | Date, locale = "en-GB") {
+  return formatter(locale, SHORT_OPTS, "day").format(new Date(value));
+}
+
+/**
+ * "12m ago" / "3d ago" / the date after a week.
+ * The words come from the dictionary when a translator is supplied, so a
+ * Luganda queue does not say "2m ago" in the middle of a Luganda sentence.
+ */
+export function timeAgo(
+  value: string | number | Date,
+  now = Date.now(),
+  locale = "en-GB",
+  t?: Translate,
+) {
   const diff = Math.max(0, now - new Date(value).getTime());
   const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1) return t ? t("time.justNow") : "just now";
+  if (mins < 60) return t ? t("time.minutesAgo", { n: mins }) : `${mins}m ago`;
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return t ? t("time.hoursAgo", { n: hours }) : `${hours}h ago`;
   const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  return formatDate(value);
+  if (days < 7) return t ? t("time.daysAgo", { n: days }) : `${days}d ago`;
+  return formatDate(value, locale);
 }
 
 /** Human relative day label used across the ledgers. */
-export function dayLabel(value: string | number | Date) {
+export function dayLabel(
+  value: string | number | Date,
+  locale = "en-GB",
+  t?: Translate,
+) {
   const d = new Date(value);
   const today = new Date();
   const yesterday = new Date();
   yesterday.setDate(today.getDate() - 1);
   const same = (a: Date, b: Date) => a.toDateString() === b.toDateString();
-  if (same(d, today)) return "Today";
-  if (same(d, yesterday)) return "Yesterday";
-  return new Intl.DateTimeFormat("en-GB", {
-    weekday: "short",
-    day: "2-digit",
-    month: "short",
-  }).format(d);
+  if (same(d, today)) return t ? t("time.today") : "Today";
+  if (same(d, yesterday)) return t ? t("time.yesterday") : "Yesterday";
+  return formatter(locale, DAY_OPTS, "dayLong").format(d);
 }
 
 export function daysUntil(value: string | number | Date, now = Date.now()) {

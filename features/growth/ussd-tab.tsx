@@ -118,7 +118,7 @@ function UssdPhone({ data }: { data: GrowthData }) {
         toast.success(t("growth.ussdConfirmed"), { description: poNo });
       } catch (err) {
         // A wrong PIN is already written to the audit log by the mutation.
-        toast.error(err instanceof GrowthError ? err.message : "Could not confirm delivery.");
+        toast.error(err instanceof GrowthError ? err.message : t("err.confirmDelivery"));
       }
     },
     [branch, staff, role, data.business?.id, data.ussd.orders, data.orders, t],

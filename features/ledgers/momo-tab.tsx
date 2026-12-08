@@ -140,7 +140,7 @@ export function MomoTab({ data }: { data: LedgersData }) {
       }
       reset();
     } catch (err) {
-      toast.error(err instanceof LedgerError ? err.message : "Could not reconcile this message.");
+      toast.error(err instanceof LedgerError ? err.message : t("err.reconcile"));
     } finally {
       setBusy(false);
     }
@@ -155,7 +155,7 @@ export function MomoTab({ data }: { data: LedgersData }) {
       toast.success(t("led.savedReview"));
       reset();
     } catch (err) {
-      toast.error(err instanceof LedgerError ? err.message : "Could not save the message.");
+      toast.error(err instanceof LedgerError ? err.message : t("err.momoSave"));
     } finally {
       setBusy(false);
     }

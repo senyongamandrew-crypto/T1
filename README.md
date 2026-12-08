@@ -236,7 +236,14 @@ files, not typed by hand.
 Storage: the choice is written to a cookie (for the next request), to
 `localStorage` (instant paint), and to IndexedDB (`businesses.settings.locale`
 plus the staff row, with an outbox op) so a phone that has never been online
-still opens in the right language.
+still opens in the right language. A second tab adopts the change live, and a
+pack that cannot be fetched rolls the app back rather than leaving a language
+badge over English screens.
+
+**The choice is the language the app uses, everywhere**: labels, button text,
+toasts, `aria-label`s, dates and times (`useFormat()`), "2m ago" and "Today",
+permission refusals, printed receipts, the kukopa reminder SMS, the escrow
+WhatsApp message, the offline page and `<html lang>`.
 
 Dictionary hygiene is machine-checked — `npx tsx scripts/check-i18n.ts` verifies
 that the registry, the loaders and the JSON agree, that no pack invents a key,

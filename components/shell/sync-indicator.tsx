@@ -7,8 +7,9 @@ import {
 } from "lucide-react";
 import { useSync } from "@/components/providers/sync-provider";
 import { useI18n } from "@/lib/i18n/provider";
+import { useFormat } from "@/lib/i18n/format";
 import { getDb } from "@/lib/db";
-import { timeAgo } from "@/lib/format";
+
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -86,6 +87,7 @@ export function SyncIndicator({ compact = false }: { compact?: boolean }) {
 
 function SyncSheet() {
   const { t } = useI18n();
+  const fmt = useFormat();
   const {
     online, syncing, pending, conflicts, failed, lastSyncedAt, syncNow, simulateOffline, toggleSimulateOffline,
   } = useSync();
@@ -110,7 +112,7 @@ function SyncSheet() {
       <div className="mt-4 grid grid-cols-3 gap-2">
         <Stat label={t("sync.pendingShort")} value={pending} tone={pending ? "warning" : "default"} />
         <Stat label={t("sync.conflictsShort")} value={conflicts} tone={conflicts ? "danger" : "default"} />
-        <Stat label={t("sync.lastSynced")} value={lastSyncedAt ? timeAgo(lastSyncedAt) : t("sync.never")} tone="default" small />
+        <Stat label={t("sync.lastSynced")} value={lastSyncedAt ? fmt.ago(lastSyncedAt) : t("sync.never")} tone="default" small />
       </div>
 
       <div className="mt-4 rounded-xl border bg-muted/40 p-3">
@@ -118,9 +120,9 @@ function SyncSheet() {
           <div className="flex items-start gap-2.5">
             <Smartphone className="mt-0.5 size-4 text-muted-foreground" />
             <div>
-              <div className="text-[13px] font-semibold">This phone keeps working</div>
+              <div className="text-[13px] font-semibold">{t("sync.phoneKeepsTitle")}</div>
               <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
-                Every sale is written to the local queue first. The queue uploads in order — nothing is lost if the network drops.
+                {t("sync.phoneKeepsBody")}
               </p>
             </div>
           </div>
@@ -128,11 +130,11 @@ function SyncSheet() {
       </div>
 
       <div className="mt-4">
-        <div className="hax-eyebrow mb-2">Queued changes</div>
+        <div className="hax-eyebrow mb-2">{t("sync.queuedChanges")}</div>
         <ul className="space-y-1.5">
           {queue.length === 0 && (
             <li className="rounded-lg border border-dashed p-3 text-center text-xs text-muted-foreground">
-              Queue is empty.
+              {t("sync.queueEmpty")}
             </li>
           )}
           {queue.map((op) => (
@@ -142,7 +144,7 @@ function SyncSheet() {
                   {op.entity.replace(/_/g, " ")} · {op.entity_id.slice(0, 14)}
                 </div>
                 <div className="text-[11px] text-muted-foreground">
-                  {timeAgo(op.created_at)} · {op.attempts} attempt{op.attempts === 1 ? "" : "s"}
+                  {fmt.ago(op.created_at)} · {op.attempts}×
                 </div>
               </div>
               <StatusChip status={op.status} />
@@ -155,7 +157,7 @@ function SyncSheet() {
         <div className="mt-3 flex gap-2 rounded-lg border border-destructive/30 bg-destructive/8 p-3 text-xs leading-snug text-destructive">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" />
           <span>
-            A conflict means the same record changed on two devices. Open the sale to compare, then keep the version that matches the money in the drawer.
+            {t("sync.conflictExplain")}
           </span>
         </div>
       )}

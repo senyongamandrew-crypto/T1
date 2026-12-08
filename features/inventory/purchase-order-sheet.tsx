@@ -157,7 +157,7 @@ export function PurchaseOrderSheet({
         note: note || null,
       });
     } catch (err) {
-      toast.error(err instanceof InventoryError ? err.message : "Could not save the order.");
+      toast.error(err instanceof InventoryError ? err.message : t("err.order"));
       return null;
     }
   };

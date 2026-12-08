@@ -12,8 +12,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n/provider";
+import { useFormat } from "@/lib/i18n/format";
 import { useSession } from "@/components/providers/session-provider";
-import { formatDate, formatTime, ugx, ugxCompact, ugxPlain } from "@/lib/format";
+import { ugx, ugxCompact, ugxPlain } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { type ExpenseCategory, type PaymentMethod } from "@/lib/domain";
 import { useLabels } from "@/lib/i18n/labels";
@@ -58,6 +59,7 @@ const TONE: Record<ExpenseCategory, string> = {
 
 export function ExpensesTab({ data }: { data: LedgersData }) {
   const { t } = useI18n();
+  const fmt = useFormat();
   const labels = useLabels();
   const [open, setOpen] = React.useState(false);
   const [category, setCategory] = React.useState<ExpenseCategory>("transport");
@@ -174,7 +176,7 @@ export function ExpensesTab({ data }: { data: LedgersData }) {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[12px] font-semibold">{expense.description}</p>
                   <p className="text-[9.5px] text-muted-foreground">
-                    {formatDate(expense.spent_at)} · {formatTime(expense.spent_at)} ·{" "}
+                    {fmt.date(expense.spent_at)} · {fmt.time(expense.spent_at)} ·{" "}
                     {labels.expense(expense.category)}
                     {expense.paid_to ? ` · ${expense.paid_to}` : ""}
                   </p>
@@ -260,7 +262,7 @@ function ExpenseDialog({
       );
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not record the expense.");
+      toast.error(err instanceof Error ? err.message : t("err.expense"));
     } finally {
       setBusy(false);
     }

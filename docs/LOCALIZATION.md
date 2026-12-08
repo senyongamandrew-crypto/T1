@@ -2,7 +2,7 @@
 
 Ten Ugandan languages, one engine, no duplicated screens.
 
-Last verified: `npx tsx scripts/check-i18n.ts` → **100 assertions, 0 failures**
+Last verified: `npx tsx scripts/check-i18n.ts` → **117 assertions, 0 failures**
 (10 languages · 602 English keys · 2 complete · 8 awaiting review).
 
 ---
@@ -78,6 +78,40 @@ the header, the sidebar and Settings. One component, three call sites.
   (`100%`, `16% — draft`, `3% — starter`), so nobody thinks Lugbara is finished
 - a footer line explains the fallback rule in the reader's language
 - selecting is optimistic: the UI changes immediately, the pack catches up
+
+---
+
+## 3b. The choice is the thing the app uses
+
+A picker that says "Luganda" while the screens say "Today" is worse than no
+picker, so the switch is wired through everything a reader can see:
+
+| Surface | Follows the choice |
+| --- | --- |
+| every `t()` label, button, tab, badge, toast, `aria-label` | dictionary |
+| dates, times, "06 Dec", "14:32" | `useFormat()` → `Intl` in the language's locale |
+| "just now / 12m ago / Today / Yesterday" | `time.*` keys + the hook |
+| permission refusals | `deny.*` keys (`denialKey()`), never an English sentence |
+| receipts (printed and copied) | `receipt.*` + the active locale for the date line |
+| kukopa SMS reminders | `reminder.*`, opens in the shop's language |
+| the WhatsApp escrow message to the buyer | `escrow.msg*` |
+| the offline page served by the service worker | same packs, read straight from storage |
+| speech recognition | the language's BCP-47 tag, or an explicit "type instead" |
+| the document itself | `<html lang>` is set on every change |
+
+The switch is also honest about failure. If a pack has never been downloaded and
+the network is gone, the app **rolls back** to the language it was using and the
+picker says so (`lang.loadFailed`) — it never leaves a Luganda badge on an
+English screen. When the pack loads it is written to the cookie, to
+`localStorage` and to IndexedDB (business + staff row, through the outbox) in the
+same action, and a second tab picks the change up from the `storage` event.
+On boot the cached pack is applied in a layout effect, before the browser
+paints, so a Luganda shop does not flash English on every reload.
+
+`scripts/check-i18n.ts` guards the promise: a component that formats a date
+without a locale, a denial message that is not a key, a provider that stops
+writing one of the three stores, or an offline page that stops using the packs
+all fail the build.
 
 ---
 
@@ -176,7 +210,7 @@ the debtor book and the reminder SMS comes from a key.
 
 ```bash
 npx tsc --noEmit                 # typing is still enforced against en.json
-npx tsx scripts/check-i18n.ts    # 100 assertions + the coverage table
+npx tsx scripts/check-i18n.ts    # 117 assertions + the coverage table
 npx tsx scripts/check-i18n.ts --todo ach --write   # next keys for a translator
 ```
 

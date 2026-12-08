@@ -113,6 +113,11 @@ export function missingKeys(code: LocaleCode, dict?: PartialDictionary): Transla
   return REFERENCE_KEYS.filter((key) => !(typeof pack[key] === "string" && pack[key]!.length > 0));
 }
 
+/** Drops the in-memory copy only — a cold start with the disk cache intact. */
+export function forgetPack(code: LocaleCode) {
+  if (code !== "en") memory.delete(code);
+}
+
 export function clearPackCache(code?: LocaleCode) {
   memory.clear();
   memory.set("en", REFERENCE);

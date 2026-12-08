@@ -2,6 +2,7 @@
 
 import { AlertTriangle } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
+import { useI18n } from "@/lib/i18n/provider";
 import { MobileHeader, DesktopHeader } from "./app-header";
 import { BottomNav } from "./bottom-nav";
 import { SideNav } from "./side-nav";
@@ -13,6 +14,7 @@ import { SideNav } from "./side-nav";
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { error } = useSession();
+  const { t } = useI18n();
 
   return (
     <div className="min-h-dvh bg-background">
@@ -24,10 +26,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="mx-3 mt-3 flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/8 p-3 text-sm text-destructive">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" />
             <div>
-              <div className="font-semibold">Local storage is unavailable</div>
+              <div className="font-semibold">{t("shell.noStorage")}</div>
               <p className="mt-0.5 text-xs leading-snug">
-                Hax could not open IndexedDB in this browser ({error}). Private windows and
-                some locked-down browsers block offline storage.
+                {t("shell.noStorageBody", { error: String(error) })}
               </p>
             </div>
           </div>

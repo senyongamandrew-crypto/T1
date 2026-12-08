@@ -26,7 +26,8 @@ import {
 import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
-import { ugx, ugxCompact, ugxPlain, formatDate } from "@/lib/format";
+import { useFormat } from "@/lib/i18n/format";
+import { ugx, ugxCompact, ugxPlain } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { expiringLabel, formatDayShort } from "@/lib/inventory/labels";
 import { Input } from "@/components/ui/input";
@@ -53,6 +54,7 @@ const FILTERS: { key: Filter; icon: React.ElementType }[] = [
 
 export function StockScreen() {
   const { t } = useI18n();
+  const fmt = useFormat();
   const { branch, business, staff, role, can, requirePermission } = useSession();
   const data = useInventoryData(branch?.id);
 
@@ -315,7 +317,7 @@ export function StockScreen() {
                   </p>
                   <p className="text-[10px] text-muted-foreground">
                     {order.item_count} {t("common.items")} ·{" "}
-                    {order.sent_at ? formatDate(order.sent_at) : formatDate(order.created_at)} ·{" "}
+                    {order.sent_at ? fmt.date(order.sent_at) : fmt.date(order.created_at)} ·{" "}
                     {order.channel === "ussd" ? "*284#" : order.channel === "whatsapp" ? "WhatsApp" : "—"}
                   </p>
                 </div>
@@ -371,6 +373,7 @@ function StockRow({
   onWastage: () => void;
 }) {
   const { t } = useI18n();
+  const fmt = useFormat();
   const ratio = Math.min(100, (row.quantity / Math.max(row.reorder_level * 3, 1)) * 100);
   const tone = row.status === "out" ? "danger" : row.status === "low" ? "warning" : "success";
   const expiry = expiringLabel(row, t);
@@ -447,7 +450,7 @@ function StockRow({
           <div className="w-28 text-right">
             {row.expiry_date ? (
               <>
-                <p className="text-[11px] font-semibold tabular">{formatDayShort(row.expiry_date)}</p>
+                <p className="text-[11px] font-semibold tabular">{fmt.dayShort(row.expiry_date)}</p>
                 <p className="text-[9px] text-muted-foreground">{expiry ?? ""}</p>
               </>
             ) : (
@@ -515,7 +518,7 @@ function StockRow({
           </b>
         </span>
         {row.expiry_date && (
-          <span className="ml-auto text-muted-foreground">{formatDayShort(row.expiry_date)}</span>
+          <span className="ml-auto text-muted-foreground">{fmt.dayShort(row.expiry_date)}</span>
         )}
       </div>
     </li>

@@ -56,8 +56,14 @@ export function LanguagePicker({
   async function choose(next: Language) {
     setOpen(false);
     if (next.code === locale) return;
-    await setLocale(next.code);
-    toast.success(t("lang.switched", { lang: next.native }));
+    try {
+      await setLocale(next.code);
+      toast.success(t("lang.switched", { lang: next.native }));
+    } catch {
+      // The pack could not be loaded (offline, never opened before): the app
+      // stayed on the current language, and we say so instead of pretending.
+      toast.error(t("lang.loadFailed", { lang: next.native, current: language.native }));
+    }
   }
 
   const matches = React.useMemo(() => {
