@@ -63,9 +63,9 @@ export type DashboardData = {
 
 const escrowPending = (e: EscrowTransaction) => e.status === "held";
 
-export function useDashboardData(branchId: string | undefined) {
+export function useDashboardData(businessId: string | undefined, branchId: string | undefined) {
   return useLiveQuery(async (): Promise<DashboardData | null> => {
-    if (!branchId) return null;
+    if (!businessId || !branchId) return null;
     const db = getDb();
     const now = new Date();
 
@@ -74,15 +74,15 @@ export function useDashboardData(branchId: string | undefined) {
       allSales, shifts, expenses,
     ] = await Promise.all([
       db.sales.where("branch_id").equals(branchId).toArray(),
-      db.products.toArray(),
+      db.products.where("business_id").equals(businessId).toArray(),
       db.stock_levels.where("branch_id").equals(branchId).toArray(),
-      db.customers_credit_ledger.toArray(),
-      db.customers.toArray(),
-      db.momo_parsed_messages.toArray(),
-      db.escrow_transactions.toArray(),
-      db.sales.toArray(),
+      db.customers_credit_ledger.where("business_id").equals(businessId).toArray(),
+      db.customers.where("business_id").equals(businessId).toArray(),
+      db.momo_parsed_messages.where("business_id").equals(businessId).toArray(),
+      db.escrow_transactions.where("business_id").equals(businessId).toArray(),
+      db.sales.where("business_id").equals(businessId).toArray(),
       db.shifts.where("branch_id").equals(branchId).toArray(),
-      db.expenses.toArray(),
+      db.expenses.where("business_id").equals(businessId).toArray(),
     ]);
 
     const payments = await db.payments.where("branch_id").equals(branchId).toArray();
@@ -272,5 +272,5 @@ export function useDashboardData(branchId: string | undefined) {
       pendingSales: branchSales.filter((s) => s.sync_status !== "synced").length,
       recent,
     };
-  }, [branchId]);
+  }, [businessId, branchId]);
 }

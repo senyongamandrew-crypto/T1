@@ -56,7 +56,7 @@ export function StockScreen() {
   const { t } = useI18n();
   const fmt = useFormat();
   const { branch, business, staff, role, can, requirePermission } = useSession();
-  const data = useInventoryData(branch?.id);
+  const data = useInventoryData(business?.id, branch?.id);
 
   const [query, setQuery] = React.useState("");
   const [filter, setFilter] = React.useState<Filter>("all");

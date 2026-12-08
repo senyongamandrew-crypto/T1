@@ -83,7 +83,7 @@ export function UserMenu() {
                 <span className="flex-1">
                   <span className="block font-semibold leading-tight">{t(`role.${r}` as "role.owner")}</span>
                   <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">
-                    {ROLE_META[r].description}
+                    {t(ROLE_META[r].descKey)}
                   </span>
                 </span>
               </DropdownMenuRadioItem>

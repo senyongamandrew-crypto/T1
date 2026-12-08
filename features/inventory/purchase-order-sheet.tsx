@@ -126,7 +126,7 @@ export function PurchaseOrderSheet({
     if (!supplier) return "";
     return buildPurchaseOrderMessage({
       poNo,
-      businessName: business?.name ?? "Hax shop",
+      businessName: business?.name ?? "",
       branchName: branch?.name ?? "",
       supplier,
       items,

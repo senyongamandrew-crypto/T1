@@ -325,7 +325,7 @@ export function offerFor(
   metrics: { monthlyRevenue: number },
   options: { provider?: string; ratePct?: number; termWeeks?: number } = {},
 ): CreditOffer {
-  const provider = options.provider ?? "Partner SACCO — Kampala Central";
+  const provider = options.provider ?? "Partner SACCO";
   const monthlyRatePct = options.ratePct ?? 2.5;
   const termWeeks = options.termWeeks ?? 12;
   const flat = {

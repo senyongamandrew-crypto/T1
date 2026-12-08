@@ -79,8 +79,15 @@ export function ReceiptDialog({
         <div className="receipt-print max-h-[46vh] overflow-y-auto rounded-lg border bg-white p-3 font-mono text-[10.5px] leading-[1.45] text-black">
           <div className="text-center">
             <div className="text-[11.5px] font-bold uppercase tracking-tight">{business?.name}</div>
-            <div>{business?.address}</div>
-            <div>{business?.phone?.replace(/^\+256/, "0")} · TIN {business?.tin}</div>
+            <div>{business?.address ?? business?.district}</div>
+            <div>
+              {[
+                business?.phone?.replace(/^\+256/, "0"),
+                business?.tin ? `TIN ${business.tin}` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </div>
           </div>
           <div className="my-1.5 border-t border-dashed border-black/40" />
           <div className="flex justify-between">
@@ -146,7 +153,9 @@ export function ReceiptDialog({
           <div className="my-1.5 border-t border-dashed border-black/40" />
           <div className="text-center">{t("pos.fiscalPending")}</div>
           <div className="mt-0.5 text-center font-bold">Fiscal Doc No: — — —</div>
-          <div className="mt-1 text-center text-[10px]">Thank you — Webale nyo!</div>
+          <div className="mt-1 text-center text-[10px]">
+            {business?.settings.receipt_footer || t("receipt.thanks")}
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2">

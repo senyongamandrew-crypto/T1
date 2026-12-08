@@ -70,9 +70,10 @@ server returns the existing sale instead of charging twice.
 
 | Table | Key columns | Notes |
 | --- | --- | --- |
-| `businesses` | `name`, `tin`, `business_type`, `currency`, `district`, `owner_user_id`, `efris_device_id`, `settings jsonb` | `tin` is validated as 10 digits |
+| `businesses` | `name`, `tin`, `category`, `currency`, `district`, `logo_emoji`, `logo_url`, `plan`, `plan_status`, `trial_ends_at`, `owner_user_id`, `efris_device_id`, `settings jsonb` | `tin` is validated as 10 digits; `category` is one of the 7 onboarding categories (0008 replaced `business_type`) |
 | `branches` | `business_id`, `code`, `is_default`, `opens_at`, `closes_at` | unique `(business_id, code)`; a partial unique index allows only one default branch |
-| `users_roles` | `business_id`, `branch_id`, `user_id`, `role`, `pin_hash`, `is_active` | unique `(business_id, user_id)`; `branch_id = NULL` means all branches |
+| `users_roles` | `business_id`, `branch_id`, `user_id`, `role`, `pin_hash`, `pin_hint`, `locale`, `is_active` | unique `(business_id, user_id)`; `branch_id = NULL` means all branches |
+| `subscriptions` | `business_id`, `plan`, `status`, `amount_ugx`, `starts_at`, `current_period_end` | append-only (0008); a trigger keeps `businesses.plan` / `plan_status` / `trial_ends_at` in step |
 
 ### Catalogue
 
@@ -262,3 +263,27 @@ npx tsx scripts/check-i18n.ts --todo ach --write  # …as locales/ach.todo.json
 
 `users_roles.locale` and `businesses.settings.locale` store the choice per
 device/user (`text`, nullable); a `NULL` means "follow the device".
+
+---
+
+## Tenancy enforcement (0008)
+
+| Object | Purpose |
+| --- | --- |
+| `enum business_category` | the 7 categories the onboarding wizard offers |
+| `enum plan_code`, `enum plan_status` | `starter / growth / pro`, `trial / active / past_due / cancelled` |
+| `public.plan_branch_limit(plan)` | 1 / 5 / unlimited |
+| `trigger branches_plan_limit` | refuses a branch over the plan cap, whatever the client thinks |
+| `trigger *_tenant_guard` | every insert must carry a `business_id` the caller is an active member of |
+| `public.my_businesses()` | the business switcher's only query; returns the caller's tenants + role |
+| `public.create_business(...)` | atomic self-service signup: business + first branch + owner + trial subscription |
+| `trigger sales_receipt_no` | receipt numbers restart per tenant, never globally |
+| `trigger subscriptions_sync_plan` | the newest subscription row is the truth for the business's plan |
+
+`audit_logs`, `sales`, `sale_items`, `payments`, `stock_movements` and
+`customers_credit_ledger` remain append-only. RLS is enabled on every table and
+the policies are grouped by role helper (`is_member`, `is_owner`,
+`is_manager_up`, `can_access_branch`) so a new table only has to pick one.
+
+The full contract — including how the client mirrors it — is in
+[`MULTI_TENANT.md`](./MULTI_TENANT.md).

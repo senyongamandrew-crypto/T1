@@ -25,12 +25,13 @@ import { VoiceEntryDialog } from "./voice-entry";
 import { CheckoutDialog } from "./checkout-dialog";
 import { ReceiptDialog } from "./receipt-dialog";
 import { EscrowQueue, EscrowShareDialog } from "./escrow";
+import { ShiftPanel } from "./shift-panel";
 import type { PosProduct } from "./use-pos-data";
 
 export function PosScreen() {
   const { t } = useI18n();
-  const { branch, can } = useSession();
-  const data = usePosData(branch?.id);
+  const { business, branch, can } = useSession();
+  const data = usePosData(business?.id, branch?.id);
 
   const [lines, setLines] = React.useState<CartLine[]>([]);
   const [query, setQuery] = React.useState("");
@@ -147,6 +148,9 @@ export function PosScreen() {
           {t("pos.offlineReady")}
         </span>
       </div>
+
+      {/* A cashier has no dashboard, so the drawer lives on the till. */}
+      {!can("report.view") ? <ShiftPanel compact /> : null}
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0">

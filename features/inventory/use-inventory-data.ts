@@ -58,20 +58,15 @@ export type InventoryData = {
 
 const WASTAGE_TYPES: StockMovement["movement_type"][] = ["damage", "expiry_writeoff"];
 
-export function useInventoryData(branchId: string | undefined): InventoryData | null {
-  const [businessId, setBusinessId] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const db = getDb();
-      const biz = await db.businesses.toCollection().first();
-      if (!cancelled) setBusinessId(biz?.id ?? null);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+/**
+ * Stock for ONE tenant's branch. The business id comes from the session, never
+ * from "the first business in the database" — that shortcut is how a second
+ * shop on the same phone would see the first shop's catalogue.
+ */
+export function useInventoryData(
+  businessId: string | undefined,
+  branchId: string | undefined,
+): InventoryData | null {
 
   const data = useLiveQuery(async (): Promise<InventoryData | null> => {
     if (!branchId || !businessId) return null;
@@ -182,7 +177,7 @@ export function useInventoryData(branchId: string | undefined): InventoryData | 
         openOrders: orders.filter((o) => o.status === "sent" || o.status === "draft").length,
       },
     };
-  }, [branchId, businessId]);
+  }, [businessId, branchId]);
 
   return data ?? null;
 }

@@ -182,7 +182,7 @@ async function main() {
     "every English key is used by the UI",
     unused.length === 0,
     `${REFERENCE_KEYS.length - unused.length}/${REFERENCE_KEYS.length} used` +
-      (unused.length ? ` · dead: ${unused.slice(0, 6).join(", ")}` : ""),
+      (unused.length ? ` · dead: ${unused.join(", ")}` : ""),
   );
 
   /* ------------------------------------- 5 · no hardcoded UI English */

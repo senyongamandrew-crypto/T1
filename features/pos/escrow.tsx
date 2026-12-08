@@ -54,11 +54,13 @@ export function EscrowShareDialog({
   onViewReceipt?: () => void;
 }) {
   const { t } = useI18n();
+  const { business } = useSession();
   if (!data) return null;
 
-  const link = escrowLink(data.orderRef);
+  const link = escrowLink(data.orderRef, business?.id);
   // The buyer reads this on WhatsApp, so it is written in the shop's language.
   const message = [
+    t("escrow.msgFrom", { shop: business?.name ?? "" }),
     t("escrow.msgReserved", { name: data.escrow.buyer_name, ref: data.orderRef }),
     "",
     t("escrow.msgAmount", { amount: ugx(data.escrow.amount) }),
@@ -291,7 +293,7 @@ export function EscrowQueue({
 
           <div className="flex items-center gap-1.5 rounded-lg bg-muted/50 px-2 py-1.5 text-[10px] leading-snug text-muted-foreground">
             <Link2 className="size-3 shrink-0" />
-            {escrowLink(target?.order_ref ?? "")}
+            {escrowLink(target?.order_ref ?? "", business?.id)}
           </div>
 
           <div className="flex gap-2">

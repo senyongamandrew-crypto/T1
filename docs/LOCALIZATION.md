@@ -3,22 +3,27 @@
 Ten Ugandan languages, one engine, no duplicated screens.
 
 Last verified: `npx tsx scripts/check-i18n.ts` → **117 assertions, 0 failures**
-(10 languages · 602 English keys · 2 complete · 8 awaiting review).
+(10 languages · 798 English keys · 2 complete · 8 awaiting review).
 
 ---
+
+The onboarding wizard, business switcher, plan card and settings editors are
+translated too: every `ob.*`, `biz.*`, `plan.*`, `role.*Desc`, `bizcat.*` and
+`preset.*` key exists in English and Luganda, so a signup in Luganda is Luganda
+from the first field to the receipt it prints.
 
 ## 1. What ships
 
 | Code | Language | Native | Region | Keys | Coverage | Status | Speech |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `en` | English | English | national | 602 | 100% | complete | `en-UG` |
-| `lg` | Luganda | Luganda | central | 602 | 100% | complete | — |
-| `sw` | Kiswahili | Kiswahili | national | 94 | 15% | draft | `sw-KE` |
-| `xog` | Lusoga | Lusoga | eastern | 58 | 9% | draft | — |
-| `nyn` | Runyankore | Runyankore | western | 53 | 8% | draft | — |
-| `cgg` | Rukiga | Rukiga | western | 53 | 8% | draft | — |
-| `ttj` | Rutooro | Rutooro | western | 53 | 8% | draft | — |
-| `ach` | Luo | Acholi | northern | 23 | 3% | starter | — |
+| `en` | English | English | national | 798 | 100% | complete | `en-UG` |
+| `lg` | Luganda | Luganda | central | 798 | 100% | complete | — |
+| `sw` | Kiswahili | Kiswahili | national | 93 | 11% | draft | `sw-KE` |
+| `xog` | Lusoga | Lusoga | eastern | 58 | 7% | draft | — |
+| `nyn` | Runyankore | Runyankore | western | 53 | 6% | draft | — |
+| `cgg` | Rukiga | Rukiga | western | 53 | 6% | draft | — |
+| `ttj` | Rutooro | Rutooro | western | 53 | 6% | draft | — |
+| `ach` | Luo | Acholi | northern | 23 | 2% | starter | — |
 | `lgg` | Lugbara | Lugbara | West Nile | 17 | 2% | starter | — |
 | `kdi` | Ŋakarimojong | Ŋakarimojong | Karamoja | 17 | 2% | starter | — |
 

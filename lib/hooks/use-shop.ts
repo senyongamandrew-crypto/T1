@@ -7,15 +7,18 @@ import { creditState } from "@/lib/analytics";
 export type NavBadges = { lowStock: number; overdueCredit: number };
 
 /** Badge counts for the Stock / Ledgers tabs. Cheap enough to run live. */
-export function useNavBadges(branchId: string | undefined): NavBadges {
+export function useNavBadges(
+  businessId: string | undefined,
+  branchId: string | undefined,
+): NavBadges {
   const data = useLiveQuery(
     async () => {
-      if (!branchId) return { lowStock: 0, overdueCredit: 0 };
+      if (!businessId || !branchId) return { lowStock: 0, overdueCredit: 0 };
       const db = getDb();
       const [products, levels, ledger] = await Promise.all([
-        db.products.toArray(),
+        db.products.where("business_id").equals(businessId).toArray(),
         db.stock_levels.where("branch_id").equals(branchId).toArray(),
-        db.customers_credit_ledger.toArray(),
+        db.customers_credit_ledger.where("business_id").equals(businessId).toArray(),
       ]);
 
       const byProduct = new Map(levels.map((l) => [l.product_id, l]));
@@ -29,7 +32,7 @@ export function useNavBadges(branchId: string | undefined): NavBadges {
       for (const st of states.values()) if (st.overdue > 0) overdueCredit += 1;
       return { lowStock, overdueCredit };
     },
-    [branchId],
+    [businessId, branchId],
     { lowStock: 0, overdueCredit: 0 },
   );
   return data ?? { lowStock: 0, overdueCredit: 0 };

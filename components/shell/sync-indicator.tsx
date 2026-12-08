@@ -8,6 +8,7 @@ import {
 import { useSync } from "@/components/providers/sync-provider";
 import { useI18n } from "@/lib/i18n/provider";
 import { useFormat } from "@/lib/i18n/format";
+import { useSession } from "@/components/providers/session-provider";
 import { getDb } from "@/lib/db";
 
 import { cn } from "@/lib/utils";
@@ -88,13 +89,19 @@ export function SyncIndicator({ compact = false }: { compact?: boolean }) {
 function SyncSheet() {
   const { t } = useI18n();
   const fmt = useFormat();
+  const { business } = useSession();
   const {
     online, syncing, pending, conflicts, failed, lastSyncedAt, syncNow, simulateOffline, toggleSimulateOffline,
   } = useSync();
 
+  // Only this shop's queued work — another tenant's ops are not our business.
   const queue = useLiveQuery(
-    async () => (await getDb().outbox.orderBy("created_at").reverse().limit(6).toArray()),
-    [],
+    async () => {
+      if (!business?.id) return [];
+      const rows = await getDb().outbox.where("business_id").equals(business.id).toArray();
+      return rows.sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 6);
+    },
+    [business?.id],
     [],
   );
 

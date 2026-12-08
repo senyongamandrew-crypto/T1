@@ -10,55 +10,65 @@ import type { ExpenseCategory, PaymentMethod, UserRole } from "@/lib/domain";
 
 export const BUSINESS_ID = "biz_kampala_central";
 
+/**
+ * The demo tenant. Nothing in the UI reads these strings directly any more —
+ * every header, receipt and SMS renders the *active* business row, and a real
+ * signup lands here through /onboarding instead. This is just the sample the
+ * seeded device starts with.
+ */
 export const BUSINESS = {
   id: BUSINESS_ID,
-  name: "Kampala Central General Traders",
-  legal_name: "Kampala Central General Traders Ltd",
-  tin: "1002345678",
-  business_type: "mixed" as const,
+  name: "Sample Shop",
+  legal_name: "Sample Shop Ltd",
+  tin: null,
+  category: "retail" as const,
   currency: "UGX" as const,
   timezone: "Africa/Kampala",
   district: "Kampala",
-  address: "Shop 14, Kikuubo Lane, Kampala",
-  phone: "+256772401882",
-  email: "accounts@kampalacentral.co.ug",
+  address: "Market Street, Kampala",
+  phone: null,
+  email: null,
   owner_user_id: "usr_owner",
   logo_emoji: "🏪",
+  logo_url: null,
   efris_enabled: true,
   efris_device_id: "EFRIS-UG-KLA-88213",
   closing_time: "20:00",
+  plan: "growth" as const,
+  plan_status: "active" as const,
+  trial_ends_at: null,
 };
 
 export const BRANCHES = [
   {
     id: "br_kikuubo",
-    name: "Kikuubo Main",
+    name: "Main counter",
     code: "KKB",
-    address: "Shop 14, Kikuubo Lane",
-    district: "Kampala Central",
-    phone: "+256772401882",
+    address: "Market Street",
+    district: "Kampala",
+    phone: null,
     is_default: true,
     opens_at: "07:30",
     closes_at: "20:00",
   },
   {
     id: "br_nakawa",
-    name: "Nakawa Market",
+    name: "Second counter",
     code: "NKW",
-    address: "Block B, Stall 22, Nakawa Market",
-    district: "Nakawa",
-    phone: "+256759118730",
+    address: "Market Street",
+    district: "Kampala",
+    phone: null,
     is_default: false,
     opens_at: "08:00",
     closes_at: "19:00",
   },
   {
     id: "br_wandegeya",
-    name: "Wandegeya Kikoni",
+    name: "Third counter",
     code: "WDG",
-    address: "Kikoni Junction, Wandegeya",
-    district: "Kawempe",
-    phone: "+256700233109",
+    address: "Market Street",
+    district: "Kampala",
+    phone: null,
     is_default: false,
     opens_at: "08:30",
     closes_at: "20:30",

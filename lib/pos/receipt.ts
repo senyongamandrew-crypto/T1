@@ -119,5 +119,12 @@ export function whatsappLink(text: string, phone?: string | null): string {
   return to.length >= 11 ? `https://wa.me/${to}?text=${body}` : `https://wa.me/?text=${body}`;
 }
 
-/** Visible order link shown to the buyer (the real deployment serves /pay/:ref). */
-export const escrowLink = (orderRef: string) => `https://hax.ug/pay/${orderRef}`;
+/**
+ * Visible order link shown to the buyer. It is scoped to the tenant, so a buyer
+ * of shop A can never land on shop B's order page, and no shop's branding is
+ * baked into the domain.
+ */
+export function escrowLink(orderRef: string, businessId?: string | null): string {
+  const origin = typeof window !== "undefined" ? window.location.origin : "https://app.hax.ug";
+  return businessId ? `${origin}/pay/${businessId}/${orderRef}` : `${origin}/pay/${orderRef}`;
+}

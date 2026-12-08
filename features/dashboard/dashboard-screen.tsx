@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import { ReceiptText } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
@@ -20,8 +21,15 @@ import { AlertsFeed } from "./alerts-feed";
 export function DashboardScreen() {
   const { t } = useI18n();
   const fmt = useFormat();
-  const { branch, staff, can } = useSession();
-  const data = useDashboardData(branch?.id);
+  const { business, branch, staff, can, ready } = useSession();
+  const data = useDashboardData(business?.id, branch?.id);
+  const router = useRouter();
+
+  // The dashboard is an owner/manager surface. A cashier's shift starts at the
+  // till, so that is where /home sends them.
+  React.useEffect(() => {
+    if (ready && !can("report.view")) router.replace("/sell");
+  }, [ready, can, router]);
 
   const hour = new Date().getHours();
   const greeting =

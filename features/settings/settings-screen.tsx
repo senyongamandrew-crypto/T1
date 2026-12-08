@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
-  Building2, Check, ChevronRight, Contrast, Languages, MapPin, Moon, RotateCcw,
+  Building2, Check, ChevronRight, Contrast, Languages, MapPin, Moon, Plus, RotateCcw,
   ShieldCheck, Smartphone, Store, Sun, Users,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -24,16 +24,28 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
+import { AddBranchForm, AddStaffForm, BusinessEditor, PlanCard } from "./settings-forms";
+import { setStaffActive } from "@/lib/db/settings";
 
 export function SettingsScreen() {
   const { t, language, coverage, speechLocale } = useI18n();
   const fmt = useFormat();
-  const { business, branches, branch, staffList, role } = useSession();
+  const { business, branches, branch, staffList, role, staff, can, refresh } = useSession();
   const { theme, setTheme } = useTheme();
   const { outdoor, setOutdoor } = useOutdoor();
   const [resetting, setResetting] = React.useState(false);
+  const [editing, setEditing] = React.useState(false);
+  const [addingBranch, setAddingBranch] = React.useState(false);
+  const [addingStaff, setAddingStaff] = React.useState(false);
+  const canManage = can("settings.manage");
 
-  const devices = useLiveQuery(async () => getDb().devices.toArray(), []);
+  const devices = useLiveQuery(
+    async () =>
+      business?.id
+        ? (await getDb().devices.where("business_id").equals(business.id).toArray())
+        : [],
+    [business?.id],
+  );
 
   return (
     <div className="space-y-3.5">
@@ -41,11 +53,18 @@ export function SettingsScreen() {
 
       {/* Business ---------------------------------------------------------- */}
       <section className="hax-card overflow-hidden">
-        <header className="border-b px-3.5 py-2.5">
+        <header className="flex items-center justify-between border-b px-3.5 py-2.5">
           <h2 className="flex items-center gap-2 font-display text-[13px] font-bold">
             <Building2 className="size-4 text-muted-foreground" />
             {t("settings.businessProfile")}
           </h2>
+          {canManage ? (
+            <Button variant="ghost" size="sm" onClick={() => setEditing((v) => !v)}>
+              {editing ? t("common.cancel") : t("settings.edit")}
+            </Button>
+          ) : (
+            <span className="text-[10px] font-semibold text-muted-foreground">{t("settings.ownerOnly")}</span>
+          )}
         </header>
         <div className="space-y-2.5 p-3.5">
           <div className="flex items-center gap-3">
@@ -63,10 +82,34 @@ export function SettingsScreen() {
             <Field label="TIN" value={business?.tin ?? "—"} />
             <Field label="District" value={business?.district ?? "—"} />
             <Field label="Phone" value={prettyPhone(business?.phone)} />
-            <Field label="Currency" value="UGX · Africa/Kampala" />
+            <Field label={t("settings.category")} value={business ? t(`bizcat.${business.category}` as "bizcat.retail") : "—"} />
+            <Field label={t("settings.address")} value={business?.address ?? "—"} />
             <Field label="EFRIS device" value={business?.efris_device_id ?? "—"} className="col-span-2" />
+            <Field
+              label={t("settings.collection")}
+              value={
+                business?.settings.collection
+                  ? `${business.settings.collection.method === "mtn_momo" ? "MTN MoMo" : "Airtel Money"} · ${prettyPhone(business.settings.collection.number)}`
+                  : "—"
+              }
+            />
+            <Field label={t("settings.receiptFooter")} value={business?.settings.receipt_footer || "—"} className="col-span-2" />
           </dl>
         </div>
+        {editing && business && (
+          <BusinessEditor business={business} onDone={() => setEditing(false)} />
+        )}
+      </section>
+
+      {/* Plan -------------------------------------------------------------- */}
+      <section className="hax-card overflow-hidden">
+        <header className="border-b px-3.5 py-2.5">
+          <h2 className="flex items-center gap-2 font-display text-[13px] font-bold">
+            <ShieldCheck className="size-4 text-muted-foreground" />
+            {t("settings.plan")}
+          </h2>
+        </header>
+        <PlanCard />
       </section>
 
       {/* Branches ---------------------------------------------------------- */}
@@ -76,7 +119,14 @@ export function SettingsScreen() {
             <Store className="size-4 text-muted-foreground" />
             {t("settings.branches")}
           </h2>
-          <span className="text-[10.5px] font-semibold text-muted-foreground">{branches.length}</span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10.5px] font-semibold text-muted-foreground">{branches.length}</span>
+            {canManage ? (
+              <Button variant="ghost" size="sm" onClick={() => setAddingBranch((v) => !v)}>
+                <Plus className="size-3.5" /> {t("settings.addBranch")}
+              </Button>
+            ) : null}
+          </div>
         </header>
         <ul className="divide-y">
           {branches.map((b) => (
@@ -99,6 +149,7 @@ export function SettingsScreen() {
             </li>
           ))}
         </ul>
+        {addingBranch ? <AddBranchForm onDone={() => setAddingBranch(false)} /> : null}
       </section>
 
       {/* Staff ------------------------------------------------------------- */}
@@ -108,8 +159,18 @@ export function SettingsScreen() {
             <Users className="size-4 text-muted-foreground" />
             {t("settings.staff")}
           </h2>
-          <Badge variant="muted">{staffList.length}</Badge>
+          <div className="flex items-center gap-1.5">
+            <Badge variant="muted">{staffList.length}</Badge>
+            {canManage ? (
+              <Button variant="ghost" size="sm" onClick={() => setAddingStaff((v) => !v)}>
+                <Plus className="size-3.5" /> {t("settings.addStaff")}
+              </Button>
+            ) : null}
+          </div>
         </header>
+        {staffList.length === 0 ? (
+          <p className="px-3.5 py-4 text-[11.5px] text-muted-foreground">{t("settings.noStaff")}</p>
+        ) : null}
         <ul className="divide-y">
           {staffList.map((u) => (
             <li key={u.id} className="flex items-center gap-2.5 px-3.5 py-2.5">
@@ -123,9 +184,39 @@ export function SettingsScreen() {
               <div className="shrink-0 text-right">
                 <RoleBadge role={u.role} label={t(`role.${u.role}` as "role.owner")} />
                 <div className="mt-1 text-[9.5px] text-muted-foreground">
-                  {u.branch_id ? branches.find((b) => b.id === u.branch_id)?.code : "all branches"}
+                  {u.is_active === false
+                    ? t("settings.inactive")
+                    : u.branch_id
+                      ? branches.find((b) => b.id === u.branch_id)?.code
+                      : t("biz.allBranches")}
                 </div>
               </div>
+              {canManage && u.role !== "owner" ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={cn("shrink-0", u.is_active === false && "text-muted-foreground")}
+                  aria-label={u.is_active === false ? t("settings.activate") : t("settings.deactivate")}
+                  onClick={async () => {
+                    if (!business || !staff) return;
+                    const next = u.is_active === false;
+                    const row = await setStaffActive({
+                      business,
+                      staffId: u.id,
+                      active: next,
+                      actor: staff,
+                    });
+                    if (row) {
+                      await refresh();
+                      toast.success(next ? t("settings.staffOn") : t("settings.staffOff"), {
+                        description: u.full_name,
+                      });
+                    }
+                  }}
+                >
+                  <Switch checked={u.is_active !== false} aria-label={t("settings.activate")} />
+                </Button>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -137,11 +228,12 @@ export function SettingsScreen() {
                 {t(`role.${r}` as "role.owner")}
               </div>
               <p className="mt-0.5 line-clamp-2 text-[9.5px] leading-snug text-muted-foreground">
-                {ROLE_META[r].description}
+                {t(ROLE_META[r].descKey)}
               </p>
             </div>
           ))}
         </div>
+        {addingStaff ? <AddStaffForm onDone={() => setAddingStaff(false)} /> : null}
       </section>
 
       {/* Devices ----------------------------------------------------------- */}
@@ -244,8 +336,9 @@ export function SettingsScreen() {
             onClick={async () => {
               setResetting(true);
               await resetDemoData();
+              await refresh();
               setResetting(false);
-              toast.success(t("demo.rebuilt"));
+              toast.success(t("demo.rebuilt"), { description: t("settings.rebuildConfirm") });
             }}
             className="shrink-0"
           >

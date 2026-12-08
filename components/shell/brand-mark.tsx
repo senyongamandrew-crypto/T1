@@ -1,4 +1,8 @@
+"use client";
+
 import { cn } from "@/lib/utils";
+import { useSession } from "@/components/providers/session-provider";
+import type { Business } from "@/types/domain";
 
 /**
  * Hax mark: a gold tile with a cut "H" notch. Drawn with CSS only so it costs
@@ -55,4 +59,54 @@ export function BrandLockup({ compact = false }: { compact?: boolean }) {
       </div>
     </div>
   );
+}
+
+/**
+ * The tenant's own mark.
+ *
+ * An uploaded logo wins, then the emoji the owner picked during onboarding, and
+ * only when a business has neither does the Hax tile stand in. This is the one
+ * place the shell asks "who am I?", so a second business in the switcher shows
+ * its own face instead of the platform's.
+ */
+export function BusinessMark({
+  business,
+  size = 36,
+  className,
+}: {
+  business?: Business | null;
+  size?: number;
+  className?: string;
+}) {
+  const { business: active } = useSession();
+  const tenant = business ?? active;
+
+  if (tenant?.logo_url) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={tenant.logo_url}
+        alt=""
+        className={cn("shrink-0 rounded-[10px] object-cover ring-1 ring-black/5", className)}
+        style={{ width: size, height: size }}
+      />
+    );
+  }
+
+  if (tenant?.logo_emoji) {
+    return (
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center justify-center rounded-[10px] bg-brand/15 ring-1 ring-brand/25",
+          className,
+        )}
+        style={{ width: size, height: size, fontSize: size * 0.54 }}
+        aria-hidden
+      >
+        {tenant.logo_emoji}
+      </span>
+    );
+  }
+
+  return <BrandMark size={size} className={className} />;
 }

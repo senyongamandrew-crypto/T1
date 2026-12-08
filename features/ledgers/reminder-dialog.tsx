@@ -83,7 +83,7 @@ export function ReminderDialog({
   const message = debtor
     ? buildReminderMessage({
         customerName: debtor.customer.name,
-        businessName: business?.name ?? "Hax shop",
+        businessName: business?.name ?? "",
         branchName: branch?.name ?? null,
         balance: debtor.balance,
         daysOverdue: debtor.days_overdue,
@@ -95,8 +95,8 @@ export function ReminderDialog({
             })
           : null,
         momoPhone,
-        momoName: staff?.full_name ?? business?.name ?? "Hax shop",
-        ownerName: staff?.full_name ?? "Hax shop",
+        momoName: staff?.full_name ?? business?.name ?? "",
+        ownerName: staff?.full_name ?? business?.name ?? "",
         lang,
         tone,
         pack,

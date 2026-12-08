@@ -21,8 +21,8 @@ import { ExpensesTab } from "./expenses-tab";
 
 export function LedgersScreen() {
   const { t } = useI18n();
-  const { branch } = useSession();
-  const data = useLedgersData(branch?.id);
+  const { business, branch } = useSession();
+  const data = useLedgersData(business?.id, branch?.id);
   const [tab, setTab] = React.useState("kukopa");
 
   return (

@@ -9,14 +9,17 @@ import { cn } from "@/lib/utils";
 import { NAV_ITEMS } from "./nav-items";
 
 /**
- * Primary navigation. Same five items, same order, same labels as the desktop
- * sidebar — only the layout changes.
+ * Primary navigation — only the modules this role can open.
+ *
+ * A cashier's bar is two tabs (Sell, Stock) plus their shift drawer on the
+ * till; showing five greyed-out tabs would only advertise what they cannot do.
  */
 export function BottomNav() {
   const pathname = usePathname();
   const { t } = useI18n();
-  const { branch, can } = useSession();
-  const badges = useNavBadges(branch?.id);
+  const { business, branch, can } = useSession();
+  const badges = useNavBadges(business?.id, branch?.id);
+  const items = NAV_ITEMS.filter((item) => can(item.permission));
 
   return (
     <nav
@@ -24,8 +27,11 @@ export function BottomNav() {
       className="fixed inset-x-0 bottom-0 z-40 border-t bg-background shadow-nav lg:hidden"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
-      <ul className="mx-auto grid h-[62px] max-w-lg grid-cols-5">
-        {NAV_ITEMS.map((item) => {
+      <ul
+        className="mx-auto grid h-[62px] max-w-lg"
+        style={{ gridTemplateColumns: `repeat(${Math.max(1, items.length)}, minmax(0, 1fr))` }}
+      >
+        {items.map((item) => {
           const active = pathname.startsWith(item.href);
           const allowed = can(item.permission);
           const Icon = item.icon;

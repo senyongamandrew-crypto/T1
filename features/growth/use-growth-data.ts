@@ -69,20 +69,10 @@ export type GrowthData = {
   taxWindow: GrowthWindow;
 };
 
-export function useGrowthData(branchId: string | undefined): GrowthData | null {
-  const [businessId, setBusinessId] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const biz = await getDb().businesses.toCollection().first();
-      if (!cancelled) setBusinessId(biz?.id ?? null);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
+export function useGrowthData(
+  businessId: string | undefined,
+  branchId: string | undefined,
+): GrowthData | null {
   return useLiveQuery(async (): Promise<GrowthData | null> => {
     if (!branchId || !businessId) return null;
     const db = getDb();

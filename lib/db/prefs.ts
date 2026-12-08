@@ -46,10 +46,9 @@ export async function readLocaleFromDb(): Promise<LocaleCode | null> {
       const staff = await db.users_roles.get(session.user_role_id);
       if (isLocaleCode(staff?.locale)) return staff.locale;
     }
-    const staffRow = await db.users_roles.toCollection().first();
-    if (isLocaleCode(staffRow?.locale)) return staffRow.locale;
-
-    const business = await db.businesses.toCollection().first();
+    // Fall back to the active tenant's default, never to "whatever business
+    // happens to be first in the database".
+    const business = session?.business_id ? await db.businesses.get(session.business_id) : null;
     const fromBusiness = business?.settings?.locale;
     if (isLocaleCode(fromBusiness)) return fromBusiness;
     return null;
@@ -67,7 +66,8 @@ export async function saveLocalePreference(locale: LocaleCode): Promise<void> {
   try {
     const db = getDb();
     const session = await getMeta<DemoSession>(SESSION_META_KEY);
-    const business = await db.businesses.toCollection().first();
+    if (!session?.business_id) return;
+    const business = await db.businesses.get(session.business_id);
     if (!business) return;
 
     const at = nowIso();

@@ -38,13 +38,32 @@ export function defaultSession(role: UserRole = "owner"): DemoSession {
 }
 
 /**
- * Seeds IndexedDB the first time the app is opened on a device.
- * Idempotent: safe to call on every mount.
+ * Boot-time bootstrap.
+ *
+ * It never invents a business. A device with no tenant is a new signup, so the
+ * app sends it to /onboarding and the owner's own name, phone and logo become
+ * the only branding in the product. The sample dataset is opt-in (the "explore
+ * with sample data" link, or /settings → rebuild) so a demo shop can never
+ * masquerade as the user's shop.
  */
 export async function seedIfNeeded(force = false): Promise<{ seeded: boolean }> {
   const existing = await getMeta<number>(SEED_META_KEY);
   if (existing === SEED_VERSION && !force) return { seeded: false };
+
+  if (!force) {
+    const shops = await getDb().businesses.count();
+    if (shops === 0) {
+      await setMeta(SEED_META_KEY, SEED_VERSION);
+      return { seeded: false };
+    }
+  }
+
   return seedDatabase(force);
+}
+
+/** Explicit, user-initiated sample data (never runs on its own). */
+export async function loadSampleShop(): Promise<{ seeded: boolean }> {
+  return seedDatabase(true);
 }
 
 export async function seedDatabase(force = false): Promise<{ seeded: boolean }> {

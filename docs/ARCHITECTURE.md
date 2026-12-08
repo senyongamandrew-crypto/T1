@@ -81,11 +81,24 @@ marking and the UI all keep working.
 
 ---
 
-## 4. Session, roles and the demo switch
+## 4. Session, tenancy, roles and the demo switch
 
-`SessionProvider` holds the tenant context (business, branches, current branch,
-current staff, role) and persists it to IndexedDB `meta`, so a reload restores
-the shop.
+`SessionProvider` holds the tenant context — every business this device may
+open, the active business, its branches, the active branch, the team, the
+current staff row and the role — and persists it to IndexedDB `meta`, so a
+reload (or an offline week) restores exactly the shop and till the user left.
+
+It exposes two hooks:
+
+* `useSession()` — `businesses, business, hasBusiness, branches, branch,
+  staffList, staff, role, switchBusiness, setBranch, refresh, can, ready`.
+* `useTenantScope()` — `{ businessId, branchId }`, the two keys every data hook
+  needs. Screens never reach for "the first business in the database".
+
+`hasBusiness === false` is a first-class state: the app shell redirects to
+`/onboarding`, and the wizard's four steps create the tenant in one transaction.
+The seeded sample shop is opt-in, so no demo branding can leak into a real shop. See
+[`MULTI_TENANT.md`](./MULTI_TENANT.md).
 
 Role switching is a **demo affordance** (there is no auth backend yet). It is
 honest about it in the UI, and it exercises the real permission matrix from
@@ -193,6 +206,7 @@ The target device is a 1–2 GB Android on 3G.
 | `scripts/check-inventory.ts` | weighted average cost, FEFO batches, mandatory write-off reason, PO message, `*284#` session |
 | `scripts/check-ledgers.ts` | SMS parsing across telco formats, matching, personal-transfer exclusion, reminders, repayments |
 | `scripts/check-growth.ts` | VAT inside vs on top of the price, presumptive bands, weighted score vs offer, the whole `*284#` tree, PIN lockout, and the three audited writes |
+| `scripts/check-tenancy.ts` | every store carries `business_id` (+ `branch_id` where transaction), two tenants coexist without leaking products/sales/customers/audit/outbox, roles nest Cashier ⊆ Manager ⊆ Owner, `TAB_ACCESS` is valid, every SQL table has RLS, `my_businesses()` / `create_business()` / tenant guard exist, subscriptions are append-only, and no demo name/phone appears in UI source |
 | `scripts/check-i18n.ts` | registry ↔ loaders ↔ JSON agree, no invented keys, `{placeholder}` parity, no dead keys, no hardcoded receipt/reminder English, coverage badge is truthful, and `--todo <code>` prints the next keys to translate |
 | `scripts/check-db.ts` | seeds a real (fake) IndexedDB, runs every query shape the UI uses, then drains the sync queue and asserts the conflict survives |
 | `scripts/make-icons.mjs` | renders the PWA icon set from one SVG |
@@ -213,6 +227,9 @@ failures, and they reproduce faster in Node than in a browser.
 | `client_uuid` for idempotency | the classic offline bug is a double-charged retry |
 | `document_sequences` with no client policy | receipt numbers are a fraud surface |
 | Soft deletes everywhere | voided/archived rows must still reconcile against cash |
+| `business_id` on every row, `branch_id` on every transaction | one phone holds several shops; a query that forgets the tenant key is the bug this product cannot afford |
+| No automatic demo tenant | the user's own business name must be the only branding they ever see; sample data is a deliberate choice |
+| Plan limits as a trigger, not a UI check | an offline client can be stale for a week; the server decides what the plan allows |
 | Cash-up variance recomputed from payments, never trusted from the client | a rooted phone cannot report a clean drawer |
 | Simulated sync transport | proves the queue without pretending a backend exists |
 | Luganda typed, not optional | a half-translated app is worse than an English one |

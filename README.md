@@ -25,8 +25,10 @@ npm install
 npm run dev            # http://localhost:3000
 ```
 
-No backend, no env vars, no sign-up: the app seeds "Kampala Central General
-Traders" into IndexedDB on first open, then works entirely offline.
+No backend, no env vars, no sign-up: the first screen is `/onboarding`, where an
+owner names their shop, picks a category, gets a starter catalogue and is selling
+in four steps. Everything after that works entirely offline. A visitor who only
+wants to look can load a sample shop from that screen.
 
 ```bash
 npm run build          # production build (all routes prerendered)
@@ -34,12 +36,16 @@ npm run typecheck      # tsc --noEmit
 npx tsx scripts/check-db.ts     # seeds a fake IndexedDB and drains the sync queue
 npx tsx scripts/check-seed.ts   # asserts the demo ledger balances
 npx tsx scripts/check-i18n.ts   # 10 language packs: keys, placeholders, coverage
+npx tsx scripts/check-tenancy.ts # two shops in one DB, roles nest, RLS + tenant guard
+npm run check:all               # all thirteen checks
 ```
 
 Database (optional, needs a Postgres 15+):
 
 ```bash
 for f in supabase/migrations/000*.sql; do psql "$DATABASE_URL" -f "$f"; done
+# 0008 adds the onboarding categories, plans, subscriptions, my_businesses()
+# and create_business() — see docs/MULTI_TENANT.md
 psql "$DATABASE_URL" -f supabase/seed.sql
 ```
 
@@ -54,19 +60,31 @@ psql "$DATABASE_URL" -f supabase/seed.sql
 | 10-language picker (EN · LG · SW · XOG · NYN · CGG · TTJ · ACH · LGG · KDI), searchable, persisted | **Working** |
 | Offline sync badge, queue drawer, conflict state | **Working** (simulated transport) |
 | Role switching + permission gating (Owner/Manager/Cashier) | **Working** |
-| Demo data: 3 branches, 30 products, 30 days of trading | **Working** |
+| **Self-service onboarding** — 4-step wizard, 7 categories, starter catalogue, staff PIN | **Working** |
+| **Multi-tenancy** — several businesses per phone, per-tenant branding, plan limits | **Working** |
+| Sample data: 3 branches, 30 products, 30 days of trading (opt-in) | **Working** |
 | PostgreSQL schema + RLS + triggers | **Written and parse-verified** |
 | **Module 1 · Sell** — cart, voice entry, split tender, escrow, receipts | **Working** |
 | **Module 2 · Stock** — master list, stock-in, wastage, supplier orders | **Working** |
 | **Module 3 · Ledgers** — kukopa reminders/repayments, MoMo reconciler, expenses | **Working** |
 | **Module 4 · Growth** — capital score + offer, URA/EFRIS centre, `*284#` & WhatsApp bot | **Working** |
-| Settings tab | Preview shell, still to be commanded |
+| **Settings** — business profile, branches, staff PINs, receipt footer, plan | **Working** |
 
-### The demo shop
+### Your shop, not ours
 
-**Kampala Central General Traders**, Shop 14, Kikuubo Lane:
+Nothing in the product is branded. The header, receipts, WhatsApp receipts, SMS
+reminders, purchase orders and escrow links all read the **active business
+record**: name, logo, phone, district, TIN, collection account, receipt footer.
+A second business in the switcher shows its own logo and its own catalogue, and
+neither can see the other — the app ships no shop name at all.
 
-- **Branches:** Kikuubo Main (KKB), Nakawa Market (NKW), Wandegeya Kikoni (WDG)
+### The sample shop (opt-in)
+
+Press *Open a sample shop* on `/onboarding` (or rebuild it from `/settings`):
+
+- **Name:** Sample Shop — deliberately generic, with no phone or TIN, so you can
+  see how the UI degrades when a field is empty
+- **Branches:** Main counter (KKB), Second counter (NKW), Third counter (WDG)
 - **Staff:** Ssemakula Andrew (Owner), Namuli Patricia (Manager),
   Okello Brian and Nakimuli Joan (Cashiers)
 - **Catalogue:** 30 SKUs across groceries, hardware, pharmacy, beverages and
@@ -92,6 +110,7 @@ hard-coded in the components.
 │   ├── manifest.ts                   # PWA manifest
 │   ├── page.tsx                      # → /home
 │   ├── offline/page.tsx              # service-worker fallback
+│   ├── onboarding/page.tsx           # self-service signup (no shell)
 │   └── (app)/                        # authenticated shell group
 │       ├── layout.tsx                # AppShell
 │       ├── home/page.tsx
@@ -111,7 +130,8 @@ hard-coded in the components.
 │   │   ├── app-header.tsx            # mobile masthead + desktop top bar
 │   │   ├── bottom-nav.tsx            # fixed 5-tab bar (< lg)
 │   │   ├── side-nav.tsx              # left sidebar (>= lg), same items
-│   │   ├── branch-switcher.tsx       # business · branch · role dropdown
+│   │   ├── business-switcher.tsx     # business · branch · role dropdown
+│   │   ├── permission-gate.tsx       # route-level role door
 │   │   ├── sync-indicator.tsx        # sync badge + queue drawer
 │   │   ├── language-picker.tsx       # searchable, region-grouped, 10 languages
 │   │   ├── user-menu.tsx             # staff, role demo switch, theme

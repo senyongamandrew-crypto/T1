@@ -26,8 +26,8 @@ import { UssdTab } from "./ussd-tab";
 
 export function GrowthScreen() {
   const { t } = useI18n();
-  const { branch, can } = useSession();
-  const data = useGrowthData(branch?.id);
+  const { business, branch, can } = useSession();
+  const data = useGrowthData(business?.id, branch?.id);
   const [tab, setTab] = React.useState("capital");
 
   const canTax = can("efris.submit");

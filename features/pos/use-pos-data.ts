@@ -16,16 +16,18 @@ export type PosData = {
   today: { total: number; count: number };
 };
 
-export function usePosData(branchId: string | undefined) {
+export function usePosData(businessId: string | undefined, branchId: string | undefined) {
   return useLiveQuery(async (): Promise<PosData | null> => {
-    if (!branchId) return null;
+    if (!businessId || !branchId) return null;
     const db = getDb();
+    // Every read is scoped: another shop's catalogue must never appear on this
+    // till, even though both tenants live in the same IndexedDB.
     const [products, levels, categories, escrows, customers, sales] = await Promise.all([
-      db.products.toArray(),
+      db.products.where("business_id").equals(businessId).toArray(),
       db.stock_levels.where("branch_id").equals(branchId).toArray(),
-      db.categories.toArray(),
+      db.categories.where("business_id").equals(businessId).toArray(),
       db.escrow_transactions.where("branch_id").equals(branchId).toArray(),
-      db.customers.toArray(),
+      db.customers.where("business_id").equals(businessId).toArray(),
       db.sales.where("branch_id").equals(branchId).toArray(),
     ]);
 
@@ -57,5 +59,5 @@ export function usePosData(branchId: string | undefined) {
       customers: slim,
       customersById: new Map(slim.map((c) => [c.id, c])),
     };
-  }, [branchId]);
+  }, [businessId, branchId]);
 }

@@ -213,7 +213,7 @@ export function KukopaTab({ data }: { data: LedgersData }) {
         debtor={reminder}
         open={!!reminder}
         onOpenChange={(open) => !open && setReminder(null)}
-        momoPhone={prettyPhone(business?.phone ?? "") || "0772 401 882"}
+        momoPhone={prettyPhone(business?.settings.collection?.number ?? business?.phone ?? "")}
       />
       <RepaymentDialog
         debtor={repay}

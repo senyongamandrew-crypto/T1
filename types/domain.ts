@@ -33,21 +33,64 @@ export type SyncColumns = {
   last_device_id: string | null;
 };
 
-export type BusinessType =
-  | "retail_shop"
-  | "wholesaler"
-  | "pharmacy"
-  | "hardware"
-  | "social_commerce"
-  | "restaurant"
-  | "mixed";
+/**
+ * The seven categories the onboarding wizard offers. The category is not just a
+ * label: it decides which product features are switched on (expiry and batches
+ * for a pharmacy, sizes and colours for a boutique, bulk-to-unit pricing for a
+ * wholesaler) and which starter catalogue is offered.
+ */
+export const BUSINESS_CATEGORIES = [
+  "retail",
+  "pharmacy",
+  "hardware",
+  "boutique",
+  "wholesale",
+  "agro_inputs",
+  "food_beverage",
+] as const;
+export type BusinessCategory = (typeof BUSINESS_CATEGORIES)[number];
+/** Historical name for the same union — one column, one meaning. */
+export type BusinessType = BusinessCategory;
+
+export type PlanCode = "starter" | "growth" | "pro";
+export type PlanStatus = "trial" | "active" | "past_due" | "cancelled";
+
+/**
+ * Everything a business configures about itself. Stored as JSONB so a new
+ * setting ships without a migration, but typed here so the UI cannot invent
+ * keys or read a string where a number belongs.
+ */
+export type BusinessSettings = {
+  /** Default UI language for staff who have not chosen one. */
+  locale?: string;
+  /** Printed at the bottom of every receipt. */
+  receipt_footer?: string;
+  /** Where customer money lands. */
+  collection?: {
+    method: "mtn_momo" | "airtel_money";
+    number: string;
+    merchant_code?: string | null;
+  };
+  /** Category presets the owner confirmed during onboarding. */
+  presets?: {
+    expiry: boolean;
+    batches: boolean;
+    variants: boolean;
+    bulk_to_unit: boolean;
+  };
+  /** True once the wizard has been completed (or explicitly skipped). */
+  onboarding_complete?: boolean;
+  /** Free-text notes the owner keeps on the business. */
+  [key: string]: unknown;
+};
 
 export type Business = {
   id: string;
   name: string;
   legal_name: string | null;
+  /** URA Tax Identification Number — printed on receipts when present. */
   tin: string | null;
-  business_type: BusinessType;
+  category: BusinessCategory;
   currency: "UGX";
   timezone: string;
   district: string;
@@ -56,11 +99,16 @@ export type Business = {
   email: string | null;
   owner_user_id: string;
   logo_emoji: string;
+  /** Optional uploaded mark; when set it wins over the emoji everywhere. */
+  logo_url: string | null;
   efris_enabled: boolean;
   efris_device_id: string | null;
   /** Business can close the day at a set time for cash-ups. */
   closing_time: string | null;
-  settings: Record<string, unknown>;
+  plan: PlanCode;
+  plan_status: PlanStatus;
+  trial_ends_at: string | null;
+  settings: BusinessSettings;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;

@@ -9,6 +9,36 @@ import type { TranslationKey } from "@/lib/i18n";
 export const USER_ROLES = ["owner", "manager", "cashier"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
+/**
+ * Business categories. The category is a configuration switch, not a label:
+ * `lib/onboarding/categories.ts` maps each one to the product features it turns
+ * on (expiry, batches, variants, bulk-to-unit) and to its starter catalogue.
+ */
+export const BUSINESS_CATEGORIES = [
+  "retail",
+  "pharmacy",
+  "hardware",
+  "boutique",
+  "wholesale",
+  "agro_inputs",
+  "food_beverage",
+] as const;
+export type BusinessCategory = (typeof BUSINESS_CATEGORIES)[number];
+
+export const PLANS = ["starter", "growth", "pro"] as const;
+export type PlanCode = (typeof PLANS)[number];
+export type PlanStatus = "trial" | "active" | "past_due" | "cancelled";
+
+/** What each plan costs and includes — shown on the settings page. */
+export const PLAN_META: Record<
+  PlanCode,
+  { labelKey: TranslationKey; priceUgx: number; branchLimit: number | null; blurbKey: TranslationKey }
+> = {
+  starter: { labelKey: "plan.starter", priceUgx: 0, branchLimit: 1, blurbKey: "plan.starterBlurb" },
+  growth: { labelKey: "plan.growth", priceUgx: 49_000, branchLimit: 5, blurbKey: "plan.growthBlurb" },
+  pro: { labelKey: "plan.pro", priceUgx: 129_000, branchLimit: null, blurbKey: "plan.proBlurb" },
+};
+
 export const PAYMENT_METHODS = [
   "cash",
   "mtn_momo",
@@ -193,25 +223,14 @@ export const ROLE_LABEL_KEY: Record<UserRole, TranslationKey> = {
   cashier: "role.cashier",
 };
 
-export const ROLE_META: Record<
-  UserRole,
-  { label: string; description: string; permissionCount: number }
-> = {
-  owner: {
-    label: "Owner",
-    description: "Full access: profit, cost prices, voids, staff and settings.",
-    permissionCount: 34,
-  },
-  manager: {
-    label: "Manager",
-    description: "Runs the branch: stock, credit, expenses. No net profit or staff removal.",
-    permissionCount: 24,
-  },
-  cashier: {
-    label: "Cashier",
-    description: "Sells and receives payment. Cannot void sales or see cost prices.",
-    permissionCount: 8,
-  },
+/**
+ * Role copy lives in the dictionary, not here — a cashier reading Luganda
+ * should read what their role can do in Luganda.
+ */
+export const ROLE_META: Record<UserRole, { labelKey: TranslationKey; descKey: TranslationKey }> = {
+  owner: { labelKey: "role.owner", descKey: "role.ownerDesc" },
+  manager: { labelKey: "role.manager", descKey: "role.managerDesc" },
+  cashier: { labelKey: "role.cashier", descKey: "role.cashierDesc" },
 };
 
 /* -------------------------------------------------------------------------- */
@@ -226,13 +245,19 @@ export const PERMISSIONS = [
   "product.create",
   "product.edit",
   "product.delete",
+  "product.view",
   "product.view_cost",
+  "stock.view",
   "stock.adjust",
   "stock.transfer",
+  "shift.open",
+  "shift.close",
   "supplier.order",
   "customer.create",
   "credit.give",
+  "credit.view",
   "credit.writeoff",
+  "tax.view",
   "expense.create",
   "expense.view",
   "momo.reconcile",
@@ -248,6 +273,11 @@ export type Permission = (typeof PERMISSIONS)[number];
 
 export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   owner: [...PERMISSIONS],
+  /**
+   * A manager runs the shop floor: stock, ebanja debtors, expenses, cash-up and
+   * MoMo. What stays with the owner is money that leaves the business or names
+   * on the payroll — profit margin, tax tools, staff and settings.
+   */
   manager: [
     "sale.create",
     "sale.discount",
@@ -255,12 +285,17 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "sale.view_history",
     "product.create",
     "product.edit",
+    "product.view",
     "product.view_cost",
+    "stock.view",
     "stock.adjust",
     "stock.transfer",
+    "shift.open",
+    "shift.close",
     "supplier.order",
     "customer.create",
     "credit.give",
+    "credit.view",
     "credit.writeoff",
     "expense.create",
     "expense.view",
@@ -270,9 +305,14 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "report.view",
     "audit.view",
   ],
+  /** A cashier sells, looks stock up and closes their own shift. Nothing else. */
   cashier: [
     "sale.create",
     "sale.view_history",
+    "product.view",
+    "stock.view",
+    "shift.open",
+    "shift.close",
     "customer.create",
     "credit.give",
     "escrow.release",
@@ -283,7 +323,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
 export const TAB_ACCESS: Record<string, Permission> = {
   home: "report.view",
   sell: "sale.create",
-  stock: "stock.adjust",
-  ledgers: "expense.view",
-  growth: "report.view",
+  stock: "stock.view",
+  ledgers: "credit.view",
+  growth: "tax.view",
+  settings: "settings.manage",
 };

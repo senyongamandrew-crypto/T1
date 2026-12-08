@@ -28,20 +28,10 @@ export type LedgersData = {
   seedPending: MomoMessage | null;
 };
 
-export function useLedgersData(branchId: string | undefined): LedgersData | null {
-  const [businessId, setBusinessId] = React.useState<string | null>(null);
-
-  React.useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const db = getDb();
-      const biz = await db.businesses.toCollection().first();
-      if (!cancelled) setBusinessId(biz?.id ?? null);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+export function useLedgersData(
+  businessId: string | undefined,
+  branchId: string | undefined,
+): LedgersData | null {
 
   const data = useLiveQuery(async (): Promise<LedgersData | null> => {
     if (!branchId || !businessId) return null;
@@ -51,7 +41,7 @@ export function useLedgersData(branchId: string | undefined): LedgersData | null
 
     const [customers, entries, momo, expenses, sales, payments] = await Promise.all([
       db.customers.where("business_id").equals(businessId).toArray(),
-      db.customers_credit_ledger.toArray(),
+      db.customers_credit_ledger.where("business_id").equals(businessId).toArray(),
       db.momo_parsed_messages.where("business_id").equals(businessId).toArray(),
       db.expenses.where("branch_id").equals(branchId).toArray(),
       db.sales.where("branch_id").equals(branchId).toArray(),
@@ -103,7 +93,7 @@ export function useLedgersData(branchId: string | undefined): LedgersData | null
       lastPayments: [...payments].sort((a, b) => b.paid_at.localeCompare(a.paid_at)),
       seedPending: sortedMomo.find((m) => m.status === "parsed" || m.status === "needs_review") ?? null,
     };
-  }, [branchId, businessId]);
+  }, [businessId, branchId]);
 
   return data ?? null;
 }

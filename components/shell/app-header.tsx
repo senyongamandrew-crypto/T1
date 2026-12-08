@@ -6,7 +6,7 @@ import { Plus } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
 import { NAV_ITEMS } from "./nav-items";
-import { BranchSwitcher } from "./branch-switcher";
+import { BusinessSwitcher } from "./business-switcher";
 import { LanguagePicker } from "./language-picker";
 import { SyncIndicator } from "./sync-indicator";
 import { UserMenu } from "./user-menu";
@@ -20,7 +20,7 @@ export function MobileHeader() {
     <header className="sticky top-0 z-40 border-b bg-background lg:hidden">
       <div className="flex h-[60px] items-center gap-2 px-3">
         <div className="min-w-0 flex-1">
-          <BranchSwitcher compact />
+          <BusinessSwitcher compact />
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <SyncIndicator compact />
