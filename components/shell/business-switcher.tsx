@@ -97,7 +97,7 @@ export function BusinessSwitcher({ compact = false }: { compact?: boolean }) {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[12.5px] font-bold leading-tight">{b.name}</span>
                   <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
-                    {b.district} · {b.category.replace("_", " ")}
+                    {b.district} · {(b.category ?? "retail").replace("_", " ")}
                   </span>
                 </span>
                 {active ? <Check className="size-4 shrink-0 text-brand" /> : null}

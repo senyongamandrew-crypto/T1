@@ -5,7 +5,7 @@ import { getDb, getMeta, setMeta } from "../index";
 import { buildSeed, DEVICE_IDS } from "./build";
 
 /** Bump when the demo dataset changes shape so returning devices re-seed. */
-export const SEED_VERSION = 10;
+export const SEED_VERSION = 11;
 
 export const SESSION_META_KEY = "session";
 export const SEED_META_KEY = "seed_version";
@@ -51,8 +51,15 @@ export async function seedIfNeeded(force = false): Promise<{ seeded: boolean }> 
   if (existing === SEED_VERSION && !force) return { seeded: false };
 
   if (!force) {
-    const shops = await getDb().businesses.count();
-    if (shops === 0) {
+    const shops = await getDb().businesses.toArray();
+    if (shops.length === 0) {
+      await setMeta(SEED_META_KEY, SEED_VERSION);
+      return { seeded: false };
+    }
+    // A real shop is never overwritten by a schema bump. Only the sample tenant
+    // is disposable; everything else is the user's trading history.
+    const onlySample = shops.every((b) => b.id === "biz_kampala_central");
+    if (!onlySample) {
       await setMeta(SEED_META_KEY, SEED_VERSION);
       return { seeded: false };
     }
