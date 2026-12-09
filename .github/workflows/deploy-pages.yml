@@ -41,6 +41,15 @@ jobs:
           node-version: 22
           cache: npm
 
+      # Turns Pages on for the repo if it is not on yet (needs the `pages: write`
+      # permission above), and tells us the sub-path this repo is served from —
+      # `/T1` for a project site, empty for `<user>.github.io`.
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
       - name: Install
         run: npm ci
 
@@ -49,10 +58,11 @@ jobs:
           npx tsc --noEmit
           npm run check:all
 
-      - name: Export the PWA under /T1
+      - name: Export the PWA under the Pages sub-path
         run: npm run build:static
         env:
-          HAX_BASE_PATH: /T1
+          # `/T1` on a project site; empty on a `<user>.github.io` site.
+          HAX_BASE_PATH: ${{ steps.pages.outputs.base_path || '/T1' }}
 
       # Pages runs Jekyll by default, which drops paths starting with `_` — that
       # is every `_next/` asset. This file switches it off.
