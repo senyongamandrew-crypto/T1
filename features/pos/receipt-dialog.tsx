@@ -111,8 +111,7 @@ export function ReceiptDialog({
           </div>
           <div className="flex justify-between">
             <span>
-              {new Date(result.sale.sale_at).toLocaleDateString("en-GB")}{" "}
-              {fmt.time(result.sale.sale_at)}
+              {fmt.date(result.sale.sale_at)} {fmt.time(result.sale.sale_at)}
             </span>
             <span>{staff?.full_name.split(" ")[0] ?? result.sale.served_by_name}</span>
           </div>

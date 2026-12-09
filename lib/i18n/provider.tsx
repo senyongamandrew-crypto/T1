@@ -247,6 +247,19 @@ export function I18nProvider({
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 
+/**
+ * A `t` that survives a missing provider.
+ *
+ * Error and 404 boundaries render outside the normal page tree when something
+ * has gone wrong, and a boundary that throws because the dictionary is gone is
+ * worse than the error it was meant to explain. This falls back to the English
+ * reference pack.
+ */
+export function useSafeT(): (key: TranslationKey, vars?: Vars) => string {
+  const ctx = React.useContext(I18nContext);
+  return ctx?.t ?? ((key, vars) => translate(key, vars));
+}
+
 export function useI18n() {
   const ctx = React.useContext(I18nContext);
   if (!ctx) throw new Error("useI18n must be used inside <I18nProvider>");

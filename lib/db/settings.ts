@@ -13,7 +13,7 @@ import { getDb } from "./index";
 import { newId } from "@/lib/utils";
 import { normalizePhone } from "@/lib/format";
 import { PLAN_META, type UserRole } from "@/lib/domain";
-import type { AuditLog, Branch, Business, OutboxOp, UserRoleRecord } from "@/types/domain";
+import type { AuditLog, Branch, Business, Device, OutboxOp, UserRoleRecord } from "@/types/domain";
 
 const nowIso = () => new Date().toISOString();
 
@@ -281,6 +281,50 @@ export async function addStaff(args: {
       }),
     );
     await db.outbox.add(outboxRow(args.business.id, "users_roles", row.id, row));
+  });
+
+  return row;
+}
+
+/**
+ * Forget a phone.
+ *
+ * A lost, stolen or replaced handset must stop being trusted. The device row is
+ * removed so it no longer reads as "synced", the audit log keeps the record of
+ * who removed it and when, and the delete rides the outbox like every other
+ * settings write. A device cannot revoke itself — that would lock the shop out
+ * of its own counter — so the caller passes the id it is running on.
+ */
+export async function revokeDevice(args: {
+  business: Business;
+  deviceId: string;
+  /** The device the person is holding; the one that must stay. */
+  currentDeviceId: string | null;
+  actor: UserRoleRecord;
+}): Promise<Device | null> {
+  const db = getDb();
+  if (!args.deviceId || args.deviceId === args.currentDeviceId) return null;
+  const row = await db.devices.get(args.deviceId);
+  if (!row || row.business_id !== args.business.id) return null;
+
+  const audit = auditRow({
+    business_id: args.business.id,
+    branch_id: row.branch_id,
+    actor: args.actor,
+    action: "delete",
+    table_name: "devices",
+    record_id: row.id,
+    label: `Device removed · ${row.name} (${row.platform})`,
+    before: { name: row.name, platform: row.platform, last_seen_at: row.last_seen_at },
+    after: null,
+  });
+  const op = outboxRow(args.business.id, "devices", row.id, { id: row.id, deleted_at: nowIso() });
+  op.op = "delete";
+
+  await db.transaction("rw", [db.devices, db.audit_logs, db.outbox], async () => {
+    await db.devices.delete(row.id);
+    await db.audit_logs.add(audit);
+    await db.outbox.add(op);
   });
 
   return row;

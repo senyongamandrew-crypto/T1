@@ -3,13 +3,15 @@
 import * as React from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
-  AlertTriangle, CheckCircle2, CloudOff, Loader2, RefreshCw, Smartphone, WifiOff,
+  AlertTriangle, CheckCircle2, CloudOff, Loader2, RefreshCw, Smartphone, Trash2, WifiOff,
 } from "lucide-react";
+import { toast } from "sonner";
 import { useSync } from "@/components/providers/sync-provider";
 import { useI18n } from "@/lib/i18n/provider";
 import { useFormat } from "@/lib/i18n/format";
 import { useSession } from "@/components/providers/session-provider";
 import { getDb } from "@/lib/db";
+import { discardConflict, retryOp } from "@/lib/db/sync";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -86,7 +88,10 @@ export function SyncIndicator({ compact = false }: { compact?: boolean }) {
 function SyncSheet() {
   const { t } = useI18n();
   const fmt = useFormat();
-  const { business } = useSession();
+  const { business, can } = useSession();
+  // Discarding queued work is a manager's call; anyone can re-push.
+  const canDiscard = can("report.view");
+  const [busyOp, setBusyOp] = React.useState<string | null>(null);
   const {
     online, syncing, pending, conflicts, failed, lastSyncedAt, syncNow, simulateOffline, toggleSimulateOffline,
   } = useSync();
@@ -141,19 +146,66 @@ function SyncSheet() {
               {t("sync.queueEmpty")}
             </li>
           )}
-          {queue.map((op) => (
-            <li key={op.id} className="flex items-center justify-between gap-2 rounded-lg border bg-card px-2.5 py-2">
-              <div className="min-w-0">
-                <div className="truncate text-[13px] font-semibold">
-                  {op.entity.replace(/_/g, " ")} · {op.entity_id.slice(0, 14)}
+          {queue.map((op) => {
+            const stuck = op.status === "conflict" || op.status === "failed";
+            return (
+              <li key={op.id} className="rounded-lg border bg-card px-2.5 py-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-[13px] font-semibold">
+                      {op.entity.replace(/_/g, " ")} · {op.entity_id.slice(0, 14)}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {fmt.ago(op.created_at)} · {op.attempts}×
+                    </div>
+                  </div>
+                  <StatusChip status={op.status} />
                 </div>
-                <div className="text-[11px] text-muted-foreground">
-                  {fmt.ago(op.created_at)} · {op.attempts}×
-                </div>
-              </div>
-              <StatusChip status={op.status} />
-            </li>
-          ))}
+
+                {op.last_error && stuck && (
+                  <p className="mt-1.5 rounded bg-destructive/6 px-1.5 py-1 text-[10.5px] leading-snug text-destructive">
+                    {op.last_error}
+                  </p>
+                )}
+
+                {stuck && (
+                  <div className="mt-1.5 flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 gap-1 px-2 text-[10.5px]"
+                      disabled={busyOp === op.id}
+                      onClick={async () => {
+                        setBusyOp(op.id);
+                        await retryOp(op.id);
+                        setBusyOp(null);
+                        toast.success(t("sync.requeued"), { description: op.entity.replace(/_/g, " ") });
+                      }}
+                    >
+                      <RefreshCw className="size-3" />
+                      {t("sync.pushAgain")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 gap-1 px-2 text-[10.5px] text-muted-foreground hover:text-destructive"
+                      disabled={!canDiscard || busyOp === op.id}
+                      title={canDiscard ? undefined : t("deny.settings.manage")}
+                      onClick={async () => {
+                        setBusyOp(op.id);
+                        await discardConflict(op.id);
+                        setBusyOp(null);
+                        toast.success(t("sync.discarded"), { description: op.entity.replace(/_/g, " ") });
+                      }}
+                    >
+                      <Trash2 className="size-3" />
+                      {t("sync.discard")}
+                    </Button>
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </div>
 
@@ -209,17 +261,18 @@ function Stat({
 }
 
 function StatusChip({ status }: { status: "pending" | "synced" | "conflict" | "failed" }) {
+  const { t } = useI18n();
   const map = {
-    pending: { cls: "bg-warning/12 text-warning", icon: Loader2, label: "pending" },
-    synced: { cls: "bg-success/12 text-success", icon: CheckCircle2, label: "synced" },
-    conflict: { cls: "bg-destructive/12 text-destructive", icon: AlertTriangle, label: "conflict" },
-    failed: { cls: "bg-muted text-muted-foreground", icon: CloudOff, label: "failed" },
+    pending: { cls: "bg-warning/12 text-warning", icon: Loader2, key: "sync.status.pending" },
+    synced: { cls: "bg-success/12 text-success", icon: CheckCircle2, key: "sync.status.synced" },
+    conflict: { cls: "bg-destructive/12 text-destructive", icon: AlertTriangle, key: "sync.status.conflict" },
+    failed: { cls: "bg-muted text-muted-foreground", icon: CloudOff, key: "sync.status.failed" },
   } as const;
-  const { cls, icon: Icon, label } = map[status];
+  const { cls, icon: Icon, key } = map[status];
   return (
     <span className={cn("inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase", cls)}>
       <Icon className="size-3" />
-      {label}
+      {t(key)}
     </span>
   );
 }

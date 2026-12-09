@@ -67,6 +67,55 @@ async function main() {
   if (after !== 0) fails.push("queue did not drain");
   if (conflicts < 1) fails.push("seeded conflict was not preserved");
   if (compound !== sales.length) fails.push("compound index mismatch");
+
+  /* Device revocation — a lost phone must stop being trusted, and the record
+     of who removed it has to survive. */
+  const { revokeDevice } = await import("../lib/db/settings");
+  const business = (await db.businesses.toArray())[0];
+  const owner = (await db.users_roles.where("business_id").equals(business.id).toArray()).find(
+    (u) => u.role === "owner",
+  )!;
+  const devices = await db.devices.where("business_id").equals(business.id).toArray();
+  const spare = devices.find((d) => d.id !== "dev_techo_kkb");
+  if (!spare) fails.push("no second device to revoke");
+  if (spare) {
+    const auditsBefore = await db.audit_logs.count();
+    const gone = await revokeDevice({
+      business,
+      deviceId: spare.id,
+      currentDeviceId: "dev_techo_kkb",
+      actor: owner,
+    });
+    if (!gone || (await db.devices.get(spare.id))) fails.push("revoked device still exists");
+    if ((await db.audit_logs.count()) !== auditsBefore + 1) fails.push("device revocation wrote no audit row");
+    const op = (await db.outbox.toArray()).find((o) => o.entity === "devices" && o.op === "delete");
+    if (!op) fails.push("device revocation did not queue a delete");
+
+    const current = await revokeDevice({
+      business,
+      deviceId: "dev_techo_kkb",
+      currentDeviceId: "dev_techo_kkb",
+      actor: owner,
+    });
+    if (current !== null || !(await db.devices.get("dev_techo_kkb")))
+      fails.push("the phone in hand can revoke itself");
+  }
+  /* Conflict resolution — the drawer offers "push again" and "discard", so the
+     two functions behind those buttons must actually settle the row. */
+  const { retryOp, discardConflict } = await import("../lib/db/sync");
+  const conflict = (await db.outbox.toArray()).find((o) => o.status === "conflict");
+  if (!conflict) fails.push("no conflicted op to resolve");
+  if (conflict) {
+    await retryOp(conflict.id);
+    if ((await db.outbox.get(conflict.id))?.status !== "pending") fails.push("retry did not requeue the op");
+    await db.outbox.update(conflict.id, { status: "conflict" });
+    await discardConflict(conflict.id);
+    if (await db.outbox.get(conflict.id)) fails.push("discard left the op in the queue");
+    const entityTable = (db as unknown as Record<string, { get: (k: string) => Promise<any> }>)[conflict.entity];
+    const row = entityTable ? await entityTable.get(conflict.entity_id) : null;
+    if (row && row.sync_status === "conflict") fails.push("discard left the row flagged conflict");
+  }
+
   if (fails.length) { console.error("FAILED:", fails); process.exit(1); }
   console.log("\n✅ offline layer + sync queue OK");
 }

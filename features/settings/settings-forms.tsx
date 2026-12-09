@@ -13,6 +13,7 @@ import { Check, Loader2, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
+import { useFormat } from "@/lib/i18n/format";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -351,6 +352,7 @@ export function AddStaffForm({ onDone }: { onDone: () => void }) {
 
 export function PlanCard() {
   const { t } = useI18n();
+  const fmt = useFormat();
   const { business, branches } = useSession();
   if (!business) return null;
 
@@ -417,7 +419,7 @@ export function PlanCard() {
           </Badge>
         ) : business.trial_ends_at ? (
           <span className="ml-auto">
-            {t("plan.trialEnds", { date: new Date(business.trial_ends_at).toLocaleDateString("en-GB") })}
+            {t("plan.trialEnds", { date: fmt.date(business.trial_ends_at) })}
           </span>
         ) : null}
       </div>

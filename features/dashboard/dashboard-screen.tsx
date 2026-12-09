@@ -35,11 +35,8 @@ export function DashboardScreen() {
   const greeting =
     hour < 12 ? t("home.greeting.morning") : hour < 17 ? t("home.greeting.afternoon") : t("home.greeting.evening");
 
-  const dateLabel = new Intl.DateTimeFormat("en-GB", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  }).format(new Date());
+  // The masthead speaks the chosen language, month names included.
+  const dateLabel = fmt.longDate(new Date());
 
   if (!data) return <DashboardSkeleton />;
 

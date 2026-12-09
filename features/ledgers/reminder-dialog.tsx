@@ -12,6 +12,7 @@ import * as React from "react";
 import { ClipboardCopy, MessageCircle, MessageSquareText, Send } from "lucide-react";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n/provider";
+import { useFormat } from "@/lib/i18n/format";
 import { useSession } from "@/components/providers/session-provider";
 import { prettyPhone, ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -51,6 +52,7 @@ export function ReminderDialog({
   momoPhone: string;
 }) {
   const { t, locale } = useI18n();
+  const fmt = useFormat();
   const { business, branch, staff, role } = useSession();
   // The reminder opens in the language the shop is already using — the SMS and
   // the app should not disagree about which language this business speaks.
@@ -87,13 +89,7 @@ export function ReminderDialog({
         branchName: branch?.name ?? null,
         balance: debtor.balance,
         daysOverdue: debtor.days_overdue,
-        dueDate: debtor.oldest_due
-          ? new Date(debtor.oldest_due).toLocaleDateString("en-GB", {
-              day: "2-digit",
-              month: "short",
-              year: "numeric",
-            })
-          : null,
+        dueDate: debtor.oldest_due ? fmt.date(debtor.oldest_due) : null,
         momoPhone,
         momoName: staff?.full_name ?? business?.name ?? "",
         ownerName: staff?.full_name ?? business?.name ?? "",

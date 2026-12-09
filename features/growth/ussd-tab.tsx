@@ -50,9 +50,14 @@ export function UssdTab({ data }: { data: GrowthData }) {
             <h2 className="font-display text-[15px] font-bold leading-tight">{t("growth.ussdTitle")}</h2>
             <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{t("growth.ussdHint")}</p>
           </div>
-          <Badge variant="brand" size="lg" className="shrink-0 tabular">
-            {USSD_CODE}
-          </Badge>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <Badge variant="brand" size="lg" className="tabular">
+              {USSD_CODE}
+            </Badge>
+            <span className="text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+              {t("growth.ussdDemo")}
+            </span>
+          </div>
         </div>
 
         <div className="mt-3 grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
@@ -76,6 +81,7 @@ export function UssdTab({ data }: { data: GrowthData }) {
       <p className="px-1 text-[10.5px] leading-snug text-muted-foreground">
         {t("growth.ussdLimit")} {t("growth.ussdPinNote")}
       </p>
+      <p className="px-1 text-[10px] leading-snug text-muted-foreground">{t("growth.ussdDemoHint")}</p>
     </div>
   );
 }
@@ -332,10 +338,10 @@ function WhatsAppChat({ data }: { data: GrowthData }) {
         </div>
         <div className="min-w-0">
           <p className="truncate text-[12.5px] font-bold leading-tight">{data.business?.name ?? "Hax"}</p>
-          <p className="text-[9.5px] leading-tight text-white/70">WhatsApp Business · replies instantly</p>
+          <p className="text-[9.5px] leading-tight text-white/70">{t("growth.whatsappBusiness")}</p>
         </div>
         <Badge variant="success" size="sm" className="ml-auto shrink-0">
-          online
+          {t("common.online")}
         </Badge>
       </header>
 

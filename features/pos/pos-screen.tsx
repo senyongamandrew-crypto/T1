@@ -130,7 +130,7 @@ export function PosScreen() {
       });
       setScanValue("");
     } else {
-      toast.error(`No product for “${scanValue}”`);
+      toast.error(t("pos.scanNoMatch", { code: scanValue }));
     }
   };
 

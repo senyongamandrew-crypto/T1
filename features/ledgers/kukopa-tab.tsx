@@ -85,6 +85,11 @@ export function KukopaTab({ data }: { data: LedgersData }) {
         />
       </div>
 
+      {/* Credit belongs to the customer, not the counter: the totals above are
+          the whole business, so say so instead of letting a branch switch look
+          like a bug. */}
+      <p className="px-0.5 text-[10.5px] leading-snug text-muted-foreground">{t("led.scopeNote")}</p>
+
       <div className="hax-card overflow-hidden">
         <div className="space-y-2 border-b p-3">
           <div className="relative">

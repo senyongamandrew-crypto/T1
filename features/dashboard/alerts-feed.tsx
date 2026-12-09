@@ -49,7 +49,11 @@ export function AlertsFeed({ alerts }: { alerts: DashboardAlert[] }) {
     >
       {alerts.length === 0 ? (
         <div className="p-3.5">
-          <EmptyState title={t("dash.alertsClear")} icon={ShieldCheck} />
+          <EmptyState
+            title={t("dash.alertsClear")}
+            description={t("dash.alertsClearHint")}
+            icon={ShieldCheck}
+          />
         </div>
       ) : (
         <ul className="divide-y divide-border">

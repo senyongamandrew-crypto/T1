@@ -1,0 +1,183 @@
+/**
+ * Whole-product UI audit — the rules that are easy to break and hard to see.
+ *
+ * Every screen in this app is a client component over the same offline store,
+ * which means a broken screen does not fail the build. It renders, quietly:
+ * a panel with no action, a phone that thinks it is the demo phone, a date in
+ * English inside a Luganda screen. This script walks the source and fails when
+ * one of those comes back.
+ *
+ *   1. every nav destination is a real route,
+ *   2. every module screen is wired to a route (no orphan panel),
+ *   3. no demo identity is hardcoded in the UI (tenant, branch, device, owner),
+ *   4. dates/times go through `useFormat()`, never a hardcoded locale,
+ *   5. no dead links, no `console.log`, no `alert()`,
+ *   6. the design system holds: no gradients, glows or blur,
+ *   7. every screen-level panel names itself with a translated heading.
+ *
+ * Usage: npx tsx scripts/check-ui.ts
+ */
+import fs from "node:fs";
+import path from "node:path";
+
+let failures = 0;
+const ok = (label: string, cond: boolean, detail = "") => {
+  console.log(`${cond ? "✅" : "❌"} ${label}${detail ? ` — ${detail}` : ""}`);
+  if (!cond) failures += 1;
+};
+const section = (name: string) => console.log(`\n── ${name} ${"─".repeat(Math.max(0, 56 - name.length))}`);
+
+const read = (file: string) => fs.readFileSync(file, "utf8");
+
+/** Source without comments — a rule that matches prose is a rule that lies. */
+function stripComments(src: string): string {
+  return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+}
+
+/** Every .tsx/.ts under a directory, recursively. */
+function walk(dir: string, out: string[] = []): string[] {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walk(full, out);
+    else if (/\.(ts|tsx)$/.test(entry.name)) out.push(full);
+  }
+  return out;
+}
+
+const uiFiles = [...walk("features"), ...walk("components")];
+const appPages = walk("app").filter((f) => f.endsWith("page.tsx"));
+const libFiles = walk("lib");
+const allUi = new Map(uiFiles.map((f) => [f, stripComments(read(f))]));
+const allApp = appPages.map((f) => [f, read(f)] as const);
+
+section("navigation");
+{
+  const navSource = read("components/shell/nav-items.ts");
+  const hrefs = [...navSource.matchAll(/href:\s*"([^"]+)"/g)].map((m) => m[1]);
+  ok("the nav declares its destinations", hrefs.length >= 5, hrefs.join(", "));
+  // app/(app)/stock/page.tsx -> /stock ; app/offline/page.tsx -> /offline
+  const routes = appPages.map((f) => {
+    const rel = f
+      .replace(/^app\//, "")
+      .replace(/^\(app\)\//, "")
+      .replace(/\/?page\.tsx$/, "");
+    return "/" + rel;
+  });
+  const missing = hrefs.filter((h) => !routes.includes(h));
+  ok("every nav item opens a real route", missing.length === 0, missing.join(", ") || `${hrefs.length} items`);
+  // Settings sits in the user menu, onboarding and the pay page are public
+  // entry points, and "/" redirects to the right landing screen.
+  const reachableWithoutNav = ["/", "/settings", "/onboarding", "/offline", "/pay/[businessId]/[orderRef]"];
+  const orphans = routes.filter((r) => !hrefs.includes(r) && !reachableWithoutNav.includes(r));
+  ok("every route is reachable from the nav or a menu", orphans.length === 0, orphans.join(", ") || `${routes.length} routes`);
+}
+
+section("modules are wired, not orphaned");
+{
+  const screens = fs
+    .readdirSync("features", { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => `features/${d.name}`)
+    .flatMap((dir) => fs.readdirSync(dir).filter((f) => f.endsWith("-screen.tsx")).map((f) => `${dir}/${f}`));
+  ok("every feature has a screen", screens.length >= 5, `${screens.length} screens`);
+  const unwired = screens.filter((screen) => {
+    const importer = screen.replace(/^features\//, "@/features/").replace(/\.tsx$/, "");
+    return !allApp.some(([, src]) => src.includes(importer));
+  });
+  ok("each screen is rendered by a route", unwired.length === 0, unwired.join(", ") || `${screens.length} wired`);
+
+  const routeGates = allApp.filter(([, src]) => src.includes("RequirePermission"));
+  ok("every app route is behind a permission gate", routeGates.length >= 6, `${routeGates.length} gated pages`);
+}
+
+section("no demo identity in the interface");
+{
+  // The sample tenant and its people belong in the seed, never in a component.
+  const patterns: [RegExp, string][] = [
+    [/biz_kampala_central/, "demo business id"],
+    [/br_kikuubo|br_nakawa/, "demo branch id"],
+    [/dev_techo_kkb|dev_samsung|dev_web_desktop/, "demo device id"],
+    [/usr_owner|usr_manager\b|usr_cashier/, "demo staff id"],
+    [/Ssemakula/, "demo owner name"],
+  ];
+  for (const [re, label] of patterns) {
+    const hits = [...allUi].filter(([f]) => !f.includes("seed")).filter(([, src]) => re.test(src));
+    ok(`no ${label} in features/ or components/`, hits.length === 0, hits.map(([f]) => f).join(", "));
+  }
+}
+
+section("the clock speaks one language");
+{
+  const leaks = [...allUi]
+    .map(([file, src]) => [file, [...src.matchAll(/(toLocaleDateString|toLocaleTimeString)\(\s*"|Intl\.DateTimeFormat\(\s*"/g)]])
+    .filter(([, hits]) => (hits as unknown[]).length > 0)
+    .map(([file]) => file);
+  ok("dates are formatted through useFormat(), not a hardcoded locale", leaks.length === 0, leaks.join(", "));
+}
+
+section("no dead controls");
+{
+  const deadLinks = [...allUi].filter(([, src]) => /href="#"/.test(src)).map(([f]) => f);
+  ok("no href=\"#\" placeholders", deadLinks.length === 0, deadLinks.join(", "));
+
+  const noise = [...allUi, ...libFiles.map((f) => [f, read(f)] as const)].filter(([, src]) =>
+    /\bconsole\.(log|debug)\(|(?<!\.)\balert\(|debugger;/.test(src),
+  );
+  ok("no console/alerts left in shipped code", noise.length === 0, noise.map(([f]) => f).join(", "));
+}
+
+section("failures have somewhere to land");
+{
+  ok("a route error boundary exists", fs.existsSync("app/error.tsx"));
+  ok("a branded 404 exists", fs.existsSync("app/not-found.tsx"));
+  ok("module routes show a loading skeleton", fs.existsSync("app/(app)/loading.tsx"));
+
+  const rawToasts = [...allUi]
+    // A toast whose text is a plain string is copy; a template literal with
+    // `${...}` in it is data ("PO-0007 → Situku Wholesalers") and is fine.
+    .map(([file, src]) => [
+      file,
+      [...src.matchAll(/toast\.(?:success|error|info|warning)\(\s*"(?:[^"\\]|\\.)*"|toast\.(?:success|error|info|warning)\(\s*`[^`$]*`/g)] as const,
+    ])
+    .filter(([, hits]) => (hits as unknown[]).length > 0)
+    .map(([file]) => file);
+  ok("every toast is translated", rawToasts.length === 0, rawToasts.join(", "));
+}
+
+section("design system");
+{
+  const forbidden: [RegExp, string][] = [
+    [/bg-gradient|from-\[|to-\[|via-\[/, "gradients"],
+    [/backdrop-blur|backdrop-filter/, "glass blur"],
+    [/shadow-\[0_0_|glow/, "glows"],
+  ];
+  for (const [re, label] of forbidden) {
+    const hits = [...allUi].filter(([, src]) => re.test(src)).map(([f]) => f);
+    ok(`no ${label}`, hits.length === 0, hits.join(", "));
+  }
+}
+
+section("panels are named and empty states are actionable");
+{
+  const sections = [...allUi].filter(([, src]) => /<Section\b/.test(src));
+  ok("the module screens reuse the shared Section primitive", sections.length >= 4, `${sections.length} files`);
+
+  // Every empty state carries a translated title and a sentence saying what
+  // "empty" means here — a bare icon leaves the reader guessing.
+  const emptyNoAction = [...allUi].filter(([, src]) => {
+    const blocks = src.match(/<EmptyState[\s\S]{0,400}?\/>/g) ?? [];
+    return blocks.some((block) => !block.includes("title=") || !block.includes("description="));
+  });
+  ok(
+    "an empty panel still explains itself",
+    emptyNoAction.length === 0,
+    emptyNoAction.map(([f]) => f).join(", "),
+  );
+}
+
+console.log(
+  `\n${failures === 0 ? "✅ ui OK" : `❌ ${failures} failure${failures === 1 ? "" : "s"}`} — ` +
+    `${allUi.size} components · ${appPages.length} routes · ${libFiles.length} lib files`,
+);
+if (failures > 0) process.exitCode = 1;

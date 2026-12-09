@@ -23,6 +23,8 @@ export type Formatters = {
   dateTime: (value: string | number | Date) => string;
   /** "Sat 06 Dec" */
   day: (value: string | number | Date) => string;
+  /** "Saturday, 6 December" — the masthead, in the reader's language */
+  longDate: (value: string | number | Date) => string;
   /** "06 Dec" — shelf labels */
   dayShort: (value: string | number | Date) => string;
   /** "just now" / "12m ago" / "3d ago" / the date */
@@ -37,6 +39,12 @@ export function useFormat(): Formatters {
       time: (v) => formatTime(v, intlLocale),
       dateTime: (v) => `${formatDate(v, intlLocale)} · ${formatTime(v, intlLocale)}`,
       day: (v) => dayLabel(v, intlLocale, t),
+      longDate: (v) =>
+        new Intl.DateTimeFormat(intlLocale, {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+        }).format(new Date(v)),
       dayShort: (v) => formatDayShort(v, intlLocale),
       ago: (v) => timeAgo(v, Date.now(), intlLocale, t),
     }),

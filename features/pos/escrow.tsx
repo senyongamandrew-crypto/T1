@@ -209,7 +209,11 @@ export function EscrowQueue({
       >
         {escrows.length === 0 ? (
           <div className="p-3.5">
-            <EmptyState title={t("pos.escrowQueueEmpty")} icon={Truck} />
+            <EmptyState
+              title={t("pos.escrowQueueEmpty")}
+              description={t("pos.escrowQueueEmptyHint")}
+              icon={Truck}
+            />
           </div>
         ) : (
           <ul className="divide-y">

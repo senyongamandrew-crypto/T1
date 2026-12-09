@@ -4,7 +4,7 @@ import * as React from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   Building2, Check, ChevronRight, Contrast, Languages, MapPin, Moon, Plus, RotateCcw,
-  ShieldCheck, Smartphone, Store, Sun, Users,
+  ShieldCheck, Smartphone, Store, Sun, Trash2, Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useTheme } from "next-themes";
@@ -25,12 +25,12 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { AddBranchForm, AddStaffForm, BusinessEditor, PlanCard } from "./settings-forms";
-import { setStaffActive } from "@/lib/db/settings";
+import { revokeDevice, setStaffActive } from "@/lib/db/settings";
 
 export function SettingsScreen() {
   const { t, language, coverage, speechLocale } = useI18n();
   const fmt = useFormat();
-  const { business, branches, branch, staffList, role, staff, can, refresh } = useSession();
+  const { business, branches, branch, staffList, role, staff, can, refresh, session } = useSession();
   const { theme, setTheme } = useTheme();
   const { outdoor, setOutdoor } = useOutdoor();
   const [resetting, setResetting] = React.useState(false);
@@ -46,6 +46,13 @@ export function SettingsScreen() {
         : [],
     [business?.id],
   );
+
+  /**
+   * The handset in the owner's hand — read from the session, never from a
+   * hardcoded demo id. On a shop's own phone this is the row that must stay.
+   */
+  const thisDeviceId = session?.device_id ?? null;
+  const [revoking, setRevoking] = React.useState<string | null>(null);
 
   return (
     <div className="space-y-3.5">
@@ -75,16 +82,16 @@ export function SettingsScreen() {
               <div className="truncate text-[14px] font-bold">{business?.name}</div>
               <div className="truncate text-[11px] text-muted-foreground">{business?.legal_name}</div>
             </div>
-            <Badge variant="success" className="ml-auto shrink-0">EFRIS</Badge>
+            <Badge variant="success" className="ml-auto shrink-0">{t("settings.efrisOn")}</Badge>
           </div>
           <Separator />
           <dl className="grid grid-cols-2 gap-2.5 text-[12px]">
-            <Field label="TIN" value={business?.tin ?? "—"} />
-            <Field label="District" value={business?.district ?? "—"} />
-            <Field label="Phone" value={prettyPhone(business?.phone)} />
+            <Field label={t("settings.tin")} value={business?.tin ?? "—"} />
+            <Field label={t("settings.district")} value={business?.district ?? "—"} />
+            <Field label={t("settings.phone")} value={prettyPhone(business?.phone)} />
             <Field label={t("settings.category")} value={business ? t(`bizcat.${business.category}` as "bizcat.retail") : "—"} />
             <Field label={t("settings.address")} value={business?.address ?? "—"} />
-            <Field label="EFRIS device" value={business?.efris_device_id ?? "—"} className="col-span-2" />
+            <Field label={t("settings.efrisDevice")} value={business?.efris_device_id ?? "—"} className="col-span-2" />
             <Field
               label={t("settings.collection")}
               value={
@@ -137,7 +144,7 @@ export function SettingsScreen() {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
                   <span className="truncate text-[12.5px] font-semibold">{b.name}</span>
-                  {b.id === branch?.id && <Badge variant="brand" size="sm">current</Badge>}
+                  {b.id === branch?.id && <Badge variant="brand" size="sm">{t("settings.current")}</Badge>}
                 </div>
                 <div className="mt-0.5 flex items-center gap-1 text-[10.5px] text-muted-foreground">
                   <MapPin className="size-2.5" />
@@ -245,23 +252,56 @@ export function SettingsScreen() {
           </h2>
         </header>
         <ul className="divide-y">
-          {(devices ?? []).map((d) => (
-            <li key={d.id} className="flex items-center gap-2.5 px-3.5 py-2.5">
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
-                <Smartphone className="size-3.5 text-muted-foreground" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-[12px] font-semibold">{d.name}</div>
-                <div className="text-[10px] text-muted-foreground">
-                  {d.platform} · v{d.app_version} · seen {fmt.ago(d.last_seen_at)}
+          {(devices ?? []).map((d) => {
+            const isThis = d.id === thisDeviceId;
+            return (
+              <li key={d.id} className="flex items-center gap-2.5 px-3.5 py-2.5">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
+                  <Smartphone className="size-3.5 text-muted-foreground" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[12px] font-semibold">{d.name}</div>
+                  <div className="text-[10px] text-muted-foreground tabular">
+                    {d.platform} · v{d.app_version} · {t("settings.seenAgo", { ago: fmt.ago(d.last_seen_at) })}
+                  </div>
                 </div>
-              </div>
-              <Badge variant={d.id === "dev_techo_kkb" ? "success" : "muted"} size="sm">
-                {d.id === "dev_techo_kkb" ? "this phone" : "synced"}
-              </Badge>
-            </li>
-          ))}
+                <Badge variant={isThis ? "success" : "muted"} size="sm">
+                  {isThis ? t("settings.thisPhone") : t("settings.synced")}
+                </Badge>
+                {canManage && !isThis && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="shrink-0 text-muted-foreground hover:text-destructive"
+                    aria-label={`${t("settings.revoke")} — ${d.name}`}
+                    disabled={revoking === d.id}
+                    onClick={async () => {
+                      if (!business || !staff) return;
+                      setRevoking(d.id);
+                      const gone = await revokeDevice({
+                        business,
+                        deviceId: d.id,
+                        currentDeviceId: thisDeviceId,
+                        actor: staff,
+                      });
+                      setRevoking(null);
+                      if (gone) toast.success(t("settings.deviceRevoked"), { description: gone.name });
+                    }}
+                  >
+                    <Trash2 className="size-3.5" />
+                    <span className="hidden sm:inline">{t("settings.revoke")}</span>
+                  </Button>
+                )}
+              </li>
+            );
+          })}
         </ul>
+        {(devices ?? []).length === 0 && (
+          <p className="px-3.5 py-4 text-[11.5px] text-muted-foreground">{t("settings.noDevices")}</p>
+        )}
+        <p className="border-t px-3.5 py-2 text-[10px] leading-snug text-muted-foreground">
+          {t("settings.devicesHint")}
+        </p>
       </section>
 
       {/* Appearance & language -------------------------------------------- */}
@@ -285,7 +325,7 @@ export function SettingsScreen() {
                   type="button"
                   onClick={() => setTheme(mode)}
                   className={cn(
-                    "h-7 rounded-md px-2 text-[10.5px] font-bold capitalize",
+                    "h-9 rounded-md px-2.5 text-[11px] font-bold capitalize",
                     theme === mode ? "bg-foreground text-background" : "text-muted-foreground",
                   )}
                 >
@@ -343,14 +383,17 @@ export function SettingsScreen() {
             className="shrink-0"
           >
             <RotateCcw className={cn(resetting && "animate-spin")} />
-            Rebuild
+            {t("demo.rebuild")}
           </Button>
         </div>
       </section>
 
       <div className="flex items-center justify-center gap-2 pb-2 text-[10px] text-muted-foreground">
         <Check className="size-3" />
-        Hax v1.0.0 · schema 1 · seeded {business ? fmt.date(business.updated_at) : "—"}
+        {t("settings.versionLine", {
+          version: "1.0.0",
+          date: business ? fmt.date(business.updated_at) : "—",
+        })}
         <ChevronRight className="size-3" />
       </div>
     </div>

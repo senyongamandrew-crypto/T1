@@ -37,7 +37,8 @@ npx tsx scripts/check-db.ts     # seeds a fake IndexedDB and drains the sync que
 npx tsx scripts/check-seed.ts   # asserts the demo ledger balances
 npx tsx scripts/check-i18n.ts   # 10 language packs: keys, placeholders, coverage
 npx tsx scripts/check-tenancy.ts # two shops in one DB, roles nest, RLS + tenant guard
-npm run check:all               # all thirteen checks
+npx tsx scripts/check-ui.ts      # routes, panels, demo ids, design system, failure paths
+npm run check:all               # every check, sixteen suites
 ```
 
 Database (optional, needs a Postgres 15+):
@@ -65,11 +66,11 @@ psql "$DATABASE_URL" -f supabase/seed.sql
 | Sample data: 3 branches, 30 products, 30 days of trading (opt-in) | **Working** |
 | PostgreSQL schema + RLS + triggers | **Written and parse-verified** |
 | **Module 1 · Sell** — package-aware cart, voice entry, split tender, escrow pay link, receipts | **Working** |
-| **Module 2 · Stock** — master list, product & packaging builder, bulk intake, batch health, wastage, supplier orders | **Working** |
-| **Multi-unit shelf** — sacks, half-kilos and cartons on one product; tiered wholesale prices; supplier batches with expiry | **Schema + data layer** (UI next) |
+| **Module 2 · Stock** — master list, product & packaging builder, bulk intake, batch health, wastage, pack-level supplier orders (WhatsApp / SMS) | **Working** |
+| **Multi-unit shelf** — sacks, half-kilos and cartons on one product; tiered wholesale prices; supplier batches with expiry | **Working** (builder, till, stock and orders all read the ladder) |
 | **Module 3 · Ledgers** — kukopa reminders/repayments, MoMo reconciler, expenses | **Working** |
 | **Module 4 · Growth** — capital score + offer, URA/EFRIS centre, `*284#` & WhatsApp bot | **Working** |
-| **Settings** — business profile, branches, staff PINs, receipt footer, plan | **Working** |
+| **Settings** — business profile, branches, staff PINs, receipt footer, plan, devices (revoke), language & theme | **Working** |
 
 ### Your shop, not ours
 
@@ -360,9 +361,10 @@ profit and voids disappear).
 
 ## What is next
 
-Four modules are live: **Sell**, **Stock**, **Ledgers** and **Growth**. The
-Settings tab is still a preview shell and will be built on command (business
-profile, branches, staff and roles, devices and sync).
+Four modules and the Settings tab are live: **Sell**, **Stock**, **Ledgers**,
+**Growth**, plus business profile, branches, staff, devices and plan in
+**Settings**. The last whole-system pass, its findings and the new
+`check:ui` guard are written up in `docs/AUDIT.md`.
 
 The integrations that are still simulated have their contracts written down
 where they would be swapped in:

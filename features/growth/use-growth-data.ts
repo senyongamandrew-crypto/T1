@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useLiveQuery } from "dexie-react-hooks";
+import { useI18n } from "@/lib/i18n/provider";
 import { getDb } from "@/lib/db";
 import { computeCapitalScore, offerFor, nextSteps, type CapitalScore, type CreditOffer } from "@/lib/growth/score";
 import { splitSalesByVat, summariseEfris, taxPosition, type EfrisSummary, type TaxPosition, type VatSplit } from "@/lib/growth/tax";
@@ -37,15 +38,18 @@ export function scoreWindow(now: Date): GrowthWindow {
   return { from, to, label: "Last 90 days", days: 90 };
 }
 
-/** Tax is filed monthly, so the tax panel looks at the current calendar month. */
-export function taxWindow(now: Date): GrowthWindow {
+/**
+ * Tax is filed monthly, so the tax panel looks at the current calendar month.
+ * The label is printed on screen, so it is formatted in the shop's language.
+ */
+export function taxWindow(now: Date, locale = "en-UG"): GrowthWindow {
   const from = new Date(now.getFullYear(), now.getMonth(), 1);
   const to = new Date(now);
   const days = Math.round((to.getTime() - from.getTime()) / 86_400_000) + 1;
   return {
     from,
     to,
-    label: to.toLocaleDateString("en-GB", { month: "long", year: "numeric" }),
+    label: new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(to),
     days,
   };
 }
@@ -73,6 +77,9 @@ export function useGrowthData(
   businessId: string | undefined,
   branchId: string | undefined,
 ): GrowthData | null {
+  // The tax period is printed on screen ("December 2025"), so it follows the
+  // interface language like every other label on the page.
+  const { intlLocale } = useI18n();
   return useLiveQuery(async (): Promise<GrowthData | null> => {
     if (!branchId || !businessId) return null;
     const db = getDb();
@@ -94,7 +101,7 @@ export function useGrowthData(
 
     const now = new Date();
     const window = scoreWindow(now);
-    const tWindow = taxWindow(now);
+    const tWindow = taxWindow(now, intlLocale);
 
     const saleIds = new Set(sales.map((s) => s.id));
     const items: SaleItem[] = saleIds.size
@@ -170,5 +177,5 @@ export function useGrowthData(
       window,
       taxWindow: tWindow,
     };
-  }, [branchId, businessId]) ?? null;
+  }, [branchId, businessId, intlLocale]) ?? null;
 }

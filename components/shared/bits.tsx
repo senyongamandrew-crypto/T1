@@ -4,6 +4,7 @@ import { PAYMENT_META, type PaymentMethod } from "@/lib/domain";
 import { useLabels } from "@/lib/i18n/labels";
 import type { SyncStatus } from "@/lib/domain";
 import { useFormat } from "@/lib/i18n/format";
+import { useI18n } from "@/lib/i18n/provider";
 import { cn } from "@/lib/utils";
 
 export function PaymentChip({
@@ -41,24 +42,25 @@ export function PaymentChip({
 }
 
 export function SyncDot({ status, className }: { status: SyncStatus | undefined; className?: string }) {
+  const { t } = useI18n();
   if (!status) return null;
   if (status === "pending")
     return (
       <span
-        title="Saved on this phone, waiting to upload"
+        title={t("sync.savedOnPhone")}
         className={cn("inline-flex size-1.5 rounded-full bg-warning", className)}
       />
     );
   if (status === "conflict")
     return (
       <span
-        title="Sync conflict — needs review"
+        title={t("sync.conflictNeedsReview")}
         className={cn("inline-flex size-1.5 rounded-full bg-destructive ring-2 ring-destructive/25", className)}
       />
     );
   return (
     <span
-      title="Synced to the server"
+      title={t("sync.syncedToServer")}
       className={cn("inline-flex size-1.5 rounded-full bg-success/70", className)}
     />
   );

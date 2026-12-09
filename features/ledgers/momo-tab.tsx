@@ -45,7 +45,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 const SAMPLES = [
   "Y'ello. You have received UGX 85,000 from NAMUKASA SARAH 256772345678. Ref: MP882134905. Your new balance is UGX 1,254,300. Fee UGX 850.",
   "Airtel Money: You have received UGX 30,000 from 0759887665 AISHA NABIRYE. TID 7734100221. Balance UGX 486,000.",
-  "Y'ello. You have received UGX 120,000 from Ssemakula Andrew 256772401882. Ref: MP771002344. Your new balance is UGX 3,120,400.",
+  "Y'ello. You have received UGX 120,000 from KATO ROBERT 256772401882. Ref: MP771002344. Your new balance is UGX 3,120,400.",
 ];
 
 export function MomoTab({ data }: { data: LedgersData }) {

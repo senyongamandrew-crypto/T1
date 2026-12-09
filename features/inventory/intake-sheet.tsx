@@ -462,8 +462,8 @@ export function IntakeSheet({
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-[12.5px] font-semibold">{line.product.name}</p>
                         <p className="text-[10px] text-muted-foreground">
-                          {t("inv.onHand")}: {level?.quantity ?? 0} {line.product.base_unit} ·{" "}
-                          {t("inv.buying")} {ugxPlain(level?.avg_cost ?? 0)}
+                          {t("inv.onHand")}: {level?.stock_packs ?? 0} × {level?.display_unit ?? line.product.base_unit} ·{" "}
+                          {t("inv.buying")} {ugxPlain(level?.avg_cost_pack ?? 0)}
                         </p>
                       </div>
                       <button
