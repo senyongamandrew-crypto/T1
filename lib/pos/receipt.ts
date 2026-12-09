@@ -9,6 +9,7 @@
 import { PAYMENT_LABEL_KEY } from "@/lib/domain";
 import { translate, type Translator, type TranslationKey } from "@/lib/i18n";
 import { formatDate, formatTime, ugxPlain } from "@/lib/format";
+import { withBasePath } from "@/lib/base-path";
 import type { Branch, Business, EfrisRecord, EscrowTransaction, Payment, Sale, SaleItem } from "@/types/domain";
 
 const WIDTH = 34;
@@ -129,10 +130,13 @@ export function whatsappLink(text: string, phone?: string | null): string {
  * Visible order link shown to the buyer: `/pay?b=<business>&o=<order>`.
  *
  * Query parameters rather than path segments on purpose. The whole app is
- * statically exportable (that is how it ships as an Android app through
- * Capacitor), and a dynamic `[businessId]/[orderRef]` route cannot be exported
- * without inventing parameters at build time. The tenant scope is unchanged: the
- * page refuses an order whose business id does not match.
+ * statically exportable, and a dynamic `[businessId]/[orderRef]` route cannot be
+ * exported without inventing parameters at build time. The tenant scope is
+ * unchanged: the page refuses an order whose business id does not match.
+ *
+ * `withBasePath` matters here in a way it does not for in-app links: this string
+ * is printed on a receipt and typed by a buyer, so on a sub-path host it must be
+ * `/T1/pay?…`, not `/pay?…`.
  */
 export function escrowLink(orderRef: string, businessId?: string | null): string {
   // `window` can exist without `location` (workers, test shims, prerender), so
@@ -144,5 +148,5 @@ export function escrowLink(orderRef: string, businessId?: string | null): string
   const query = new URLSearchParams();
   if (businessId) query.set("b", businessId);
   query.set("o", orderRef);
-  return `${origin}/pay?${query.toString()}`;
+  return `${origin}${withBasePath("/pay")}?${query.toString()}`;
 }

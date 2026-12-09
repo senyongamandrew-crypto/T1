@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "@fontsource-variable/inter";
 import "./globals.css";
 import { AppProviders } from "@/components/providers/app-providers";
+import { withBasePath } from "@/lib/base-path";
 
 export const metadata: Metadata = {
   title: {
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
   description:
     "Hax keeps a Ugandan shop's books: sales, stock, ebanja credit and mobile money — offline first, so the counter never stops.",
   applicationName: "Hax",
-  manifest: "/manifest.webmanifest",
+  manifest: withBasePath("/manifest.webmanifest"),
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
@@ -19,8 +20,8 @@ export const metadata: Metadata = {
   },
   formatDetection: { telephone: false },
   icons: {
-    icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
-    apple: [{ url: "/icon-192.png", sizes: "192x192" }],
+    icon: [{ url: withBasePath("/icon.svg"), type: "image/svg+xml" }],
+    apple: [{ url: withBasePath("/icon-192.png"), sizes: "192x192" }],
   },
 };
 

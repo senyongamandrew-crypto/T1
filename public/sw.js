@@ -7,33 +7,37 @@
  * signal keeps a working till.
  *
  * Strategy:
- *   navigation  -> network first, fall back to the cached shell, then /offline
- *   static/_next-> stale-while-revalidate (hashed filenames make this safe)
+ *   navigation     -> network first, fall back to the cached shell, then /offline
+ *   static/_next   -> stale-while-revalidate (hashed filenames make this safe)
  *   everything else -> network, no cache
  *
  * Data is NOT cached here: the app owns its data in IndexedDB, which is what
  * survives the app being closed, updated or installed.
  *
+ * Every URL is built from BASE, read from the registration scope at runtime, so
+ * the same file works at a domain root (`/`) and under a sub-path (`/T1/` on a
+ * GitHub Pages project site). Hard-coding `/home` here would cache — and later
+ * serve — a page from someone else's site on a shared origin.
+ *
  * VERSION is bumped whenever the shell list or the strategy changes; the activate
  * handler then deletes every cache that does not start with it.
  */
-const VERSION = "hax-v2";
+const VERSION = "hax-v3";
 const SHELL_CACHE = `${VERSION}-shell`;
 const STATIC_CACHE = `${VERSION}-static`;
 
-/** The screens a cashier can reach with no signal, plus what install needs. */
-const SHELL_URLS = [
-  "/home",
-  "/sell",
-  "/stock",
-  "/ledgers",
-  "/growth",
-  "/offline",
-  "/manifest.webmanifest",
-  "/icon-192.png",
-  "/icon-512.png",
-  "/apple-touch-icon.png",
-];
+/** `/` at a domain root, `/T1` on a project site — never a trailing slash. */
+const BASE = new URL(self.registration.scope).pathname.replace(/\/+$/, "");
+const at = (path) => `${BASE}/${path}`;
+
+/** The screens a cashier can reach with no signal. */
+const SHELL_ROUTES = ["home", "sell", "stock", "ledgers", "growth", "offline"];
+/** What the install sheet needs: the manifest and the icons it points at. */
+const SHELL_FILES = ["manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
+const SHELL_URLS = [...SHELL_ROUTES, ...SHELL_FILES].map(at);
+
+const HOME = at("home");
+const OFFLINE = at("offline");
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -62,6 +66,8 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // Another app on this origin (a second Pages site, a shared server) is not ours.
+  if (BASE && !url.pathname.startsWith(`${BASE}/`)) return;
 
   // App routes: fresh when there is signal, the cached shell when there is not.
   if (request.mode === "navigate") {
@@ -75,8 +81,8 @@ self.addEventListener("fetch", (event) => {
         } catch {
           return (
             (await caches.match(request)) ||
-            (await caches.match("/home")) ||
-            (await caches.match("/offline")) ||
+            (await caches.match(HOME)) ||
+            (await caches.match(OFFLINE)) ||
             new Response("Offline", { status: 503, headers: { "Content-Type": "text/plain" } })
           );
         }
@@ -87,9 +93,9 @@ self.addEventListener("fetch", (event) => {
 
   // Build assets, icons and the manifest
   if (
-    url.pathname.startsWith("/_next/static") ||
-    url.pathname === "/manifest.webmanifest" ||
-    url.pathname.match(/\.(png|svg|woff2?|css|js)$/)
+    url.pathname.startsWith(at("_next/static")) ||
+    url.pathname === at("manifest.webmanifest") ||
+    /\.(png|svg|woff2?|css|js)$/.test(url.pathname)
   ) {
     event.respondWith(
       (async () => {

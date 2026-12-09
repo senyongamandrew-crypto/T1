@@ -13,12 +13,23 @@ import type { NextConfig } from "next";
  * (there is no server to resize anything), no response headers, and
  * `trailingSlash` so every screen is a directory with an `index.html` — which is
  * what static hosts serve for a clean URL.
+ *
+ * `HAX_BASE_PATH=/T1` puts the app under a sub-path instead of the domain root,
+ * which is what a GitHub Pages project site (`user.github.io/T1/`) requires.
+ * Next rewrites its own links and asset URLs; the paths Next cannot see — the
+ * manifest, the icons, the service worker and printed receipt links — read the
+ * same value through `lib/base-path.ts`.
  */
 const staticExport = process.env.HAX_STATIC === "1";
+const basePath = (process.env.HAX_BASE_PATH ?? "").replace(/\/+$/, "");
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  ...(basePath ? { basePath } : {}),
+  // Exposed to the browser bundle so client code can prefix its own absolute
+  // paths (service worker scope, receipt links) without asking `location`.
+  env: { NEXT_PUBLIC_BASE_PATH: basePath },
   // Low-bandwidth mandate: ship smaller HTML, no source maps in prod.
   productionBrowserSourceMaps: false,
   compress: true,
