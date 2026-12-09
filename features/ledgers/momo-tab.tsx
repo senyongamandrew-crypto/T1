@@ -324,7 +324,7 @@ export function MomoTab({ data }: { data: LedgersData }) {
                             {candidate.kind === "sale"
                               ? t("led.matchSale")
                               : candidate.kind === "kukopa"
-                                ? t("led.matchKukopa")
+                                ? t("led.matchEbanja")
                                 : t("led.matchPersonal")}
                           </Badge>
                         </span>

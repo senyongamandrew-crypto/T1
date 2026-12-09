@@ -10,7 +10,7 @@ import type { Customer, Expense, MomoMessage, Payment, Sale } from "@/types/doma
 export type LedgersData = {
   debtors: Debtor[];
   debt: ReturnType<typeof summariseDebtors>;
-  /** Repayments received this month (kukopa), for the header strip. */
+  /** Repayments received this month (ebanja), for the header strip. */
   collectedThisMonth: number;
   momo: MomoMessage[];
   momoCounts: { parsed: number; needs_review: number; matched: number; ignored: number };

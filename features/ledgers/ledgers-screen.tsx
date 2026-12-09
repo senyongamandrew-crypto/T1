@@ -3,7 +3,7 @@
 /**
  * Module 3 — Ledgers.
  *
- * Three books that a Ugandan shop actually keeps: who owes us (kukopa), what
+ * Three books that a Ugandan shop actually keeps: who owes us (ebanja), what
  * arrived on the phone (MoMo), and what we spent (expenses). They share one
  * screen because the same person does all three, usually at closing time.
  */

@@ -445,7 +445,7 @@ export function whatsappIntent(text: string, world: UssdWorld): string | null {
   }
   if (/(sales|today|mauzo|takings)/.test(t)) return "sales";
   if (/(pin|delivery|deliver|delivered|muzigo)/.test(t)) return "delivery";
-  if (/(debt|kukopa|loan|balance)/.test(t)) return "debt";
+  if (/(debt|ebanja|ebbanja|kwewola|kukopa|loan|balance)/.test(t)) return "debt";
   if (/(price|bei)/.test(t)) return "price";
   return null;
 }
@@ -599,7 +599,7 @@ export function whatsappReply(
         `💸 *Debt book*`,
         `${ugx2(world.debt_total)} owed to you across the book.`,
         "",
-        "Open Ledgers → Kukopa for the names.",
+        "Open Ledgers → Ebanja for the names.",
       ],
       options: help,
       received_po: null,

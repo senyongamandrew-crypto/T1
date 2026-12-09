@@ -513,7 +513,7 @@ create policy movements_insert on stock_movements for insert
     or (public.current_user_role(business_id) = 'cashier' and movement_type = 'sale_out')
   );
 
--- ---- customers & kukopa ---------------------------------------------------
+-- ---- customers & ebanja ---------------------------------------------------
 create policy customers_select on customers for select using (public.is_member(business_id));
 create policy customers_insert on customers for insert with check (public.is_member(business_id));
 create policy customers_update on customers for update

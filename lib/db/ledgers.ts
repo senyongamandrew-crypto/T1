@@ -5,7 +5,7 @@
  *
  * Three things can happen to money that arrives by mobile money:
  *   1. it settles a sale that was still owed,
- *   2. it pays down a kukopa debt,
+ *   2. it pays down an ebanja debt,
  *   3. it is the owner's own money passing through the till line.
  *
  * Category 3 is the one that destroys small shops: a personal transfer booked
@@ -376,7 +376,7 @@ async function applyToKukopa(args: {
     reconciled: true,
     momo_message_id: message.id,
     escrow_id: null,
-    note: overpaid > 0 ? `Kukopa repayment (UGX ${overpaid.toLocaleString("en-UG")} over)` : "Kukopa repayment",
+    note: overpaid > 0 ? `Ebanja repayment (UGX ${overpaid.toLocaleString("en-UG")} over)` : "Ebanja repayment",
     sync_status: "pending",
     version: 1,
     created_at: at,
@@ -506,7 +506,7 @@ export async function logReminderSent(args: {
     action: "update",
     table: "customers",
     recordId: args.customer.id,
-    label: `Kukopa reminder sent to ${args.customer.name} on ${args.channel}`,
+    label: `Ebanja reminder sent to ${args.customer.name} on ${args.channel}`,
     after: { channel: args.channel, balance: args.balance, words: args.message.split(/\s+/).length },
     reason: args.message,
   });

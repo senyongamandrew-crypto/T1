@@ -31,7 +31,7 @@ state is a client component inside `features/`.
 ```
 features/pos/          Module 1 — till, voice entry, split tender, escrow, receipts
 features/inventory/    Module 2 — master list, stock-in, wastage, supplier orders
-features/ledgers/      Module 3 — kukopa debtors, MoMo reconciler, expenses
+features/ledgers/      Module 3 — ebanja debtors, MoMo reconciler, expenses
 features/growth/       owner insights (reads across modules)
 features/dashboard/    Home tab — cashflow, quick actions, cash-up, alerts
 features/settings/     business, branches, staff, devices
@@ -40,7 +40,7 @@ features/settings/     business, branches, staff, devices
 Rules:
 
 1. **A feature never imports another feature.** Composition happens in a page.
-   `features/ledgers/ledgers-screen.tsx` composes its own three tabs (kukopa,
+   `features/ledgers/ledgers-screen.tsx` composes its own three tabs (ebanja,
    MoMo, expenses); escrow lives in `features/pos/` where the sale happens.
 2. **Shared logic goes to `lib/`**, shared chrome to `components/`. Write
    paths live in `lib/db/mutations.ts` — one transaction each, always row +
@@ -201,7 +201,7 @@ The target device is a 1–2 GB Android on 3G.
 | Script | What it proves |
 | --- | --- |
 | `scripts/check-seed.ts` | 750+ sales, unique ids, referential integrity, `total = subtotal − discount`, every customer's running balance equals the sum of their entries |
-| `scripts/check-credit.ts` | kukopa balances, overdue split, 30-day revenue vs COGS vs opex |
+| `scripts/check-credit.ts` | ebanja balances, overdue split, 30-day revenue vs COGS vs opex |
 | `scripts/check-branches.ts` | per-branch sales, low stock and stock value |
 | `scripts/check-inventory.ts` | weighted average cost, FEFO batches, mandatory write-off reason, pack-level ordering and write-offs, PO message, transport adapter and the demo `*284#` session |
 | `scripts/check-ledgers.ts` | SMS parsing across telco formats, matching, personal-transfer exclusion, reminders, repayments |

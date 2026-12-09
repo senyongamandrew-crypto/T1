@@ -60,7 +60,7 @@ console.log("low stock items:", b.stock_levels.filter((l) => {
 if (fail.length) { console.error("FAILURES:\n" + fail.slice(0, 20).join("\n")); process.exit(1); }
 console.log("\n✅ all seed invariants pass");
 
-// overdue breakdown (what the kukopa panel will show)
+// overdue breakdown (what the ebanja panel will show)
 console.log("\nOverdue:");
 for (const c of b.customers) {
   const entries = b.customers_credit_ledger.filter((e) => e.customer_id === c.id);

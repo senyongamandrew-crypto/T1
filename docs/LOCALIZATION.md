@@ -125,7 +125,7 @@ picker, so the switch is wired through everything a reader can see:
 | "just now / 12m ago / Today / Yesterday" | `time.*` keys + the hook |
 | permission refusals | `deny.*` keys (`denialKey()`), never an English sentence |
 | receipts (printed and copied) | `receipt.*` + the active locale for the date line |
-| kukopa SMS reminders | `reminder.*`, opens in the shop's language |
+| ebanja SMS reminders | `reminder.*`, opens in the shop's language |
 | the WhatsApp escrow message to the buyer | `escrow.msg*` |
 | the offline page served by the service worker | same packs, read straight from storage |
 | speech recognition | the language's BCP-47 tag, or an explicit "type instead" |
@@ -161,14 +161,32 @@ all fail the build.
 | two `aria-label`s | `common.delete`, `sync.forceOffline` | `t()` |
 
 `PAYMENT_META` now carries only a colour tone: the words, the short code and the
-rail name all come from the dictionary, so a receipt cannot print "Kukopa" to a
+rail name all come from the dictionary, so a receipt cannot print an English word to a
 Swahili speaker.
+
+### Terminology: Ebanja, Kwewola — and no Kukopa
+
+One debt concept, two words, ten packs:
+
+| Concept | English | Luganda | Where |
+| --- | --- | --- | --- |
+| A customer's debt / balance / unpaid bill | **Ebanja** | **Ebbanja** | `ledgers.ebanja`, `led.debtors`, `receipt.ebanjaBal`, `reminder.balance`, `pay.credit` |
+| Taking goods on credit, borrowing | **Kwewola / Credit** | **Okwewola** | `pos.tenderCredit`, `pos.creditHint`, `pay.creditShort` falls back to *Ebanja* because the rail *is* the debt |
+
+The retired spelling "Kukopa" is rejected by `check-i18n` in **every** dictionary
+value and key. Internal identifiers are exempt and must stay as they are —
+`match_kind = 'kukopa'`, `fn_apply_kukopa_payment()`, `v_kukopa_debtors`, the
+`'kukopa'` ledger kind, the `KukopaTab`/`KukopaDialog` components and the
+`kukopa-tab.tsx` file — because they name rows that already exist in Postgres and
+in offline databases. A pack translates the *concept* ("debt", "on credit"), not
+the Luganda word: draft packs use their own cognates (*ebbanja*, *abanabbanja*)
+and are re-reviewed by a native speaker before they are offered as a switch.
 
 ### Receipts and reminders
 
 `receiptText()` takes an optional translator; the receipt dialog passes the
 active `t`, so a receipt is printed in the reader's language — customer name
-label, discount, VAT, total, change, kukopa balance, EFRIS doc, escrow block,
+label, discount, VAT, total, change, ebanja balance, EFRIS doc, escrow block,
 footer. Scripts and CSV exports get English by default.
 
 `buildReminderMessage()` lost its `"en" | "lg"` union: it takes any
@@ -212,7 +230,7 @@ Runyankore, Rutooro, Swahili and Acholi.
 - `lib/domain.ts` — key maps instead of English strings
 - `lib/pos/receipt.ts`, `lib/ledgers/reminder.ts`, `lib/pos/parse-voice.ts`
 - `types/domain.ts`, `lib/db/seed/build.ts` — `locale` on staff and business
-- receipt / checkout / escrow / expenses / kukopa / shift / MoMo / purchase-order
+- receipt / checkout / escrow / expenses / ebanja / shift / MoMo / purchase-order
   / reminder / USSD / shared-chip components — read keys instead of constants
 
 **Deleted**

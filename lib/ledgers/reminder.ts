@@ -3,7 +3,7 @@
  *
  * Rules the shop asked for: say the exact balance, say the exact phone to pay
  * into, keep it short enough to arrive as one SMS, and never insult the person
- * — the kukopa relationship is worth more than the 20,000 shillings.
+ * — the ebanja relationship is worth more than the 20,000 shillings.
  *
  * The wording lives in the language packs (`reminder.*`), not in this file, so
  * a Lusoga shop sends Lusoga. A pack that has not translated a line falls back

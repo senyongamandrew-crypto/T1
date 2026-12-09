@@ -86,7 +86,7 @@ if (openMath) {
   console.log(`  expected cash   UGX ${openMath.expectedCash.toLocaleString()}`);
   console.log(`  MTN / Airtel    UGX ${openMath.expectedMtn.toLocaleString()} / ${openMath.expectedAirtel.toLocaleString()}`);
   console.log(`  sales           ${openMath.salesCount} · UGX ${openMath.salesTotal.toLocaleString()}`);
-  console.log(`  kukopa issued   UGX ${openMath.creditIssued.toLocaleString()}`);
+  console.log(`  ebanja issued   UGX ${openMath.creditIssued.toLocaleString()}`);
   console.log(`  unaccounted gap UGX ${openMath.gap.toLocaleString()}`);
   console.log(`  units sold      ${openMath.unitsSold}`);
   ok("open shift has trading in it", openMath.salesCount > 0);

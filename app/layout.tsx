@@ -9,7 +9,7 @@ export const metadata: Metadata = {
     template: "%s · Hax",
   },
   description:
-    "Hax keeps a Ugandan shop's books: sales, stock, kukopa credit and mobile money — offline first, so the counter never stops.",
+    "Hax keeps a Ugandan shop's books: sales, stock, ebanja credit and mobile money — offline first, so the counter never stops.",
   applicationName: "Hax",
   manifest: "/manifest.webmanifest",
   appleWebApp: {

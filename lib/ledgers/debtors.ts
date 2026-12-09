@@ -1,5 +1,5 @@
 /**
- * Kukopa (credit) math: who owes what, for how long, and how safe they are.
+ * Ebanja (credit) math: who owes what, for how long, and how safe they are.
  */
 
 import type { CreditEntry, Customer } from "@/types/domain";

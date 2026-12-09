@@ -2,7 +2,7 @@
  * Who does this money belong to?
  *
  * A confirmation SMS gives you an amount, a name and a number. The shop has
- * three possible homes for it: an unpaid sale, a kukopa debt, or the owner's
+ * three possible homes for it: an unpaid sale, an ebanja debt, or the owner's
  * own pocket. Getting this wrong is worse than not reconciling at all — a
  * personal transfer booked as a sale inflates the till, and a debt repayment
  * booked as a sale gives the customer credit twice.
@@ -178,7 +178,7 @@ export function matchMomo(parsed: ParsedMomo, ctx: MatchContext): MatchCandidate
     }
   }
 
-  /* --------------------------------------------------------- 3 · kukopa */
+  /* --------------------------------------------------------- 3 · ebanja */
   for (const customer of ctx.customers) {
     const balance = ctx.balances.get(customer.id) ?? 0;
     if (balance <= 0) continue;
@@ -232,6 +232,6 @@ export function isConfident(candidate: MatchCandidate | null): boolean {
 
 export const MATCH_LABEL: Record<MatchKind, string> = {
   sale: "Sale",
-  kukopa: "Kukopa debt",
+  kukopa: "Ebanja debt",
   personal: "Personal",
 };

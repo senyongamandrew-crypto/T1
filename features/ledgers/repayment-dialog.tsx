@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Recording a kukopa repayment at the counter.
+ * Recording an ebanja repayment at the counter.
  *
  * Partial payments are the normal case in Kikuubo — a customer pays what she
  * has and keeps the relationship alive — so the sheet is built around them:

@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Hax — shop ledger",
     short_name: "Hax",
     description:
-      "Sales, stock, kukopa credit and MTN MoMo / Airtel Money — works with no network.",
+      "Sales, stock, ebanja credit and MTN MoMo / Airtel Money — works with no network.",
     id: "/home",
     start_url: "/home",
     scope: "/",
@@ -26,7 +26,7 @@ export default function manifest(): MetadataRoute.Manifest {
     shortcuts: [
       { name: "New sale", short_name: "Sell", url: "/sell", description: "Open the till" },
       { name: "Stock", short_name: "Stock", url: "/stock", description: "Check stock levels" },
-      { name: "Kukopa", short_name: "Ledgers", url: "/ledgers", description: "Customer credit ledger" },
+      { name: "Ebanja", short_name: "Ledgers", url: "/ledgers", description: "Customer credit ledger" },
     ],
   };
 }

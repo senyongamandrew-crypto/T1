@@ -2,7 +2,7 @@
  * The till, end to end, offline.
  *
  * Seeds a real (fake) IndexedDB then rings up sales the way a cashier would:
- * cash, split tender, kukopa, and an escrow order released with a PIN. Asserts
+ * cash, split tender, ebanja credit, and an escrow order released with a PIN. Asserts
  * the things that keep a shop honest — stock moved exactly once, the ledger
  * balance is right, the receipt number advanced, and no sale takes anywhere
  * near the two-second budget.
@@ -109,7 +109,7 @@ async function main() {
     }),
   )));
 
-  /* --------------------------------------------------------- 3 · kukopa */
+  /* --------------------------------------------------------- 3 · ebanja */
   const credit = await completeSale({
     ctx,
     lines: [{ product: sugar, quantity: 4 }],
@@ -123,11 +123,11 @@ async function main() {
     .where("customer_id")
     .equals(credit.customer!.id)
     .toArray();
-  ok("kukopa ledger opened at the sale amount", ledger[0]?.balance_after === 20_000, String(ledger[0]?.balance_after));
-  ok("kukopa has a due date 14 days out", Boolean(ledger[0]?.due_date));
+  ok("ebanja ledger opened at the sale amount", ledger[0]?.balance_after === 20_000, String(ledger[0]?.balance_after));
+  ok("ebanja has a due date 14 days out", Boolean(ledger[0]?.due_date));
 
   ok(
-    "kukopa without a phone is rejected",
+    "ebanja without a phone is rejected",
     Boolean(await rejects(() =>
       completeSale({
         ctx,
@@ -138,7 +138,7 @@ async function main() {
     )),
   );
   ok(
-    "kukopa with a malformed phone is rejected",
+    "ebanja with a malformed phone is rejected",
     Boolean(await rejects(() =>
       completeSale({
         ctx,

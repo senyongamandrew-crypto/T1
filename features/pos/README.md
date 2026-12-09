@@ -9,7 +9,7 @@ under two seconds; everything here exists to protect that.
 | `product-grid.tsx` | search, category chips, tap-to-add product tiles |
 | `cart-panel.tsx` | line editing, VAT breakdown, charge button |
 | `voice-entry.tsx` | Web Speech API + typed fallback → parsed lines |
-| `checkout-dialog.tsx` | split tender across cash / MTN / Airtel / kukopa, or escrow |
+| `checkout-dialog.tsx` | split tender across cash / MTN / Airtel / kwewola (credit), or escrow |
 | `receipt-dialog.tsx` | thermal slip, WhatsApp share, print, EFRIS placeholder |
 | `escrow.tsx` | pay link + PIN share sheet, held-orders queue, PIN release |
 | `pay-order.tsx` | the buyer's page behind the pay link: order, amount, PIN release |
@@ -18,7 +18,7 @@ under two seconds; everything here exists to protect that.
 ## The write path
 
 `lib/db/pos.ts → completeSale()` is one Dexie transaction over ten tables:
-sale, lines, payments, stock movements, stock levels, kukopa ledger, escrow,
+sale, lines, payments, stock movements, stock levels, ebanja ledger, escrow,
 EFRIS queue, audit log and outbox. Measured at **15 ms** on the seeded shop.
 
 Numbers that must never drift:

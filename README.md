@@ -68,7 +68,7 @@ psql "$DATABASE_URL" -f supabase/seed.sql
 | **Module 1 · Sell** — package-aware cart, voice entry, split tender, escrow pay link, receipts | **Working** |
 | **Module 2 · Stock** — master list, product & packaging builder, bulk intake, batch health, wastage, pack-level supplier orders (WhatsApp / SMS) | **Working** |
 | **Multi-unit shelf** — sacks, half-kilos and cartons on one product; tiered wholesale prices; supplier batches with expiry | **Working** (builder, till, stock and orders all read the ladder) |
-| **Module 3 · Ledgers** — kukopa reminders/repayments, MoMo reconciler, expenses | **Working** |
+| **Module 3 · Ledgers** — ebanja (credit) reminders/repayments, MoMo reconciler, expenses | **Working** |
 | **Module 4 · Growth** — capital score + offer, URA/EFRIS centre, `*284#` & WhatsApp bot | **Working** |
 | **Settings** — business profile, branches, staff PINs, receipt footer, plan, devices (revoke), language & theme | **Working** |
 
@@ -92,7 +92,7 @@ Press *Open a sample shop* on `/onboarding` (or rebuild it from `/settings`):
 - **Catalogue:** 30 SKUs across groceries, hardware, pharmacy, beverages and
   household — Kabuye sugar, posho, Hima cement, iron sheets, Panadol, ORS,
   Mukwano oil, soda crates
-- **Customers on kukopa:** 7, from Nakato Sarah's food stall to Kato Emmanuel's
+- **Customers carrying ebanja:** 7, from Nakato Sarah's food stall to Kato Emmanuel's
   restaurant. Two of them are genuinely late (Mukasa 19 days, Ssempala 30).
 - **Rails:** cash, MTN MoMo, Airtel Money, credit, escrow — each with its own
   colour language (MTN yellow, Airtel red)
@@ -147,7 +147,7 @@ hard-coded in the components.
 │   ├── pos/                          # Module 1 — till, voice, escrow, receipts
 │   ├── inventory/                    # Module 2 — master list, stock-in, wastage, POs
 │   └── …                             # lib/inventory/ holds units, batches, costing
-│   ├── ledgers/                      # Module 3 — kukopa, MoMo reconciler, expenses
+│   ├── ledgers/                      # Module 3 — ebanja, MoMo reconciler, expenses
 │   ├── growth/                       # Module 4 — capital score, URA centre, *284# bot
 │   ├── dashboard/                    # Home tab — cashflow, cash-up, alerts
 │   └── settings/                     # business, branches, staff, devices
@@ -171,7 +171,7 @@ hard-coded in the components.
 │   ├── hooks/                        # live queries per screen
 │   ├── domain.ts                     # enums + permission matrix (shared w/ SQL)
 │   ├── rbac.ts                       # client UX guard (server is the authority)
-│   ├── analytics.ts                  # summaries, series, kukopa state
+│   ├── analytics.ts                  # summaries, series, ebanja state
 │   ├── shifts.ts                     # cash-up maths + variance verdicts
 │   ├── pos/                          # voice parser, receipt text, PIN hashing
 │   ├── growth/                       # weighted capital score, VAT bands, USSD reducer
@@ -185,7 +185,7 @@ hard-coded in the components.
 │   │   ├── 0003_shifts.sql           # cash-up, variance verdicts
 │   │   ├── 0004_pos_escrow.sql       # split tender, escrow release
 │   │   ├── 0005_inventory.sql        # movements, batches, purchase orders
-│   │   ├── 0006_ledgers.sql          # MoMo matching, kukopa repayments
+│   │   ├── 0006_ledgers.sql          # MoMo matching, ebanja repayments
 │   │   └── 0007_growth.sql           # VAT class, EFRIS queue, delivery PINs
 │   └── seed.sql                      # Postgres demo tenant
 │
@@ -216,7 +216,7 @@ a column, every row is a line in the book.
 | `--ink` | `#111827` | `#F1F5F9` |
 | `--border` (hairline) | `#E5E7EB` | `#26303B` |
 | `--success` (paid, profit) | `#047857` | `#34D399` |
-| `--warning` (kukopa due) | `#B45309` | `#FBBF24` |
+| `--warning` (ebanja due) | `#B45309` | `#FBBF24` |
 | `--destructive` (overdue, shortage) | `#B91C1C` | `#F87171` |
 
 Rules the code follows, so the look does not drift:
@@ -279,7 +279,7 @@ badge over English screens.
 
 **The choice is the language the app uses, everywhere**: labels, button text,
 toasts, `aria-label`s, dates and times (`useFormat()`), "2m ago" and "Today",
-permission refusals, printed receipts, the kukopa reminder SMS, the escrow
+permission refusals, printed receipts, the ebanja reminder SMS, the escrow
 WhatsApp message, the offline page and `<html lang>`.
 
 Dictionary hygiene is machine-checked — `npx tsx scripts/check-i18n.ts` verifies
@@ -290,11 +290,23 @@ English literals, and that the coverage shown in the picker is true. It ends
 with a coverage table and a `--todo <code>` mode that prints the next 20 keys a
 translator should write.
 
-Luganda is shop-floor Luganda, not academic: *Kukopa* (credit), *Ebintu*
+Luganda is shop-floor Luganda, not academic: *Ebanja* (a customer's debt),
+*Kwewola* (to take goods on credit), *Ebintu*
 (stock), *Amagoba* (profit), *Risiti* (receipt), *Omusolo* (tax). Terms a trader
 already says in English (bizinesi, risiti, escrow, EFRIS) stay as they are.
 **A native speaker review is part of the launch checklist** for every pack — see
 `docs/SCHEMA.md`.
+
+**Two words, and one that is gone.** The interface says **Ebanja** for a
+customer's debt, credit balance or unpaid bill, and **Kwewola** for the act of
+handing goods over on credit (`Kwewola (credit)` on the checkout tender, *okwewola*
+in Luganda). "Kukopa" was the earlier word for both and never appears on screen
+again. The data layer keeps the old spelling on purpose — `match_kind =
+'kukopa'`, `fn_apply_kukopa_payment()`, `v_kukopa_debtors`, the `{ kind: "kukopa" }`
+ledger row in IndexedDB, the `/ledgers` tab id — because those strings are already
+in Postgres and in shoppers' offline stores; renaming them would orphan real
+balances. `npm run check:all` enforces both halves: no pack may contain the
+retired word, and the stored identifiers may not drift.
 
 Voice input follows the reader's language where the device has an engine
 (`en-UG`, `sw-KE`), and says so plainly — "no dictation for Lugbara on this
@@ -341,7 +353,7 @@ including inside translated strings.
 | Sell, take payment | ✅ | ✅ | ✅ |
 | See cost prices & margin | ✅ | ✅ | ❌ |
 | Void a historical sale | ✅ | ✅ | ❌ (attempt is audited) |
-| Give credit (kukopa) | ✅ | ✅ | ✅ |
+| Give credit (kwewola) | ✅ | ✅ | ✅ |
 | Write off a debt | ✅ | ✅ | ❌ |
 | See net profit | ✅ | ❌ | ❌ |
 | Expenses, MoMo reconciliation | ✅ | ✅ | ❌ |

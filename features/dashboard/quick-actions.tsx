@@ -126,8 +126,8 @@ export function QuickActions({ debtors }: { debtors: DebtorRow[] }) {
         />
         <ActionTile
           icon={HandCoins}
-          label={t("dash.logKukopa")}
-          sub={t("ledgers.kukopa")}
+          label={t("dash.logEbanja")}
+          sub={t("ledgers.ebanja")}
           locked={!canCredit}
           onClick={guard("credit.give", () => setKukopaOpen(true))}
         />

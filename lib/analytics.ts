@@ -89,7 +89,7 @@ export function growthPercent(current: number, previous: number) {
 
 
 /* -------------------------------------------------------------------------- */
-/* Kukopa (credit) state                                                       */
+/* Ebanja (credit) state                                                       */
 /* -------------------------------------------------------------------------- */
 
 export type CreditStateEntry = {

@@ -20,7 +20,7 @@ Five inputs, each scored 0–100 and weighted, so the total is explainable:
 | Sales consistency | 28% | how many days in the last 90 had any sale |
 | MoMo inflow | 22% | value of money that arrived through a telco |
 | Stock turnover | 20% | COGS ÷ average stock value |
-| Kukopa repayment | 25% | repaid ÷ (repaid + still overdue) over 90 days |
+| Ebanja repayment | 25% | repaid ÷ (repaid + still overdue) over 90 days |
 | Time trading | 5% | age of the book |
 
 A shop with no credit history gets a neutral 60 on repayment rather than a zero:

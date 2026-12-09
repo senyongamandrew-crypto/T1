@@ -89,7 +89,7 @@ export function receiptText(args: {
     if (cash > settled - cash + 0 && settled > sale.total) {
       out.push(line(t("receipt.change"), ugxPlain(settled - sale.total)));
     }
-    if (sale.balance_due > 0) out.push(line(t("receipt.kukopaBal"), ugxPlain(sale.balance_due)));
+    if (sale.balance_due > 0) out.push(line(t("receipt.ebanjaBal"), ugxPlain(sale.balance_due)));
   }
 
   if (args.escrow) {

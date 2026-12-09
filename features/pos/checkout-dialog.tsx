@@ -214,7 +214,7 @@ export function CheckoutDialog({
                         )}
                       >
                         <Icon className="size-3" />
-                        {labels.paymentShort(method)}
+                        {method === "credit" ? t("pos.tenderCredit") : labels.paymentShort(method)}
                       </span>
                       <div className="relative flex-1">
                         <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[9.5px] font-bold uppercase text-muted-foreground">

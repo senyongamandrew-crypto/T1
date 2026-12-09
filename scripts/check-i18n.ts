@@ -12,7 +12,9 @@
  *   4. every key the UI asks for must exist (otherwise the screen shows `t(x)`),
  *   5. the fallback chain must actually work,
  *   6. the coverage number printed in the picker must be true,
- *   7. a few files that used to hardcode English must stay dictionary-driven.
+ *   7. a few files that used to hardcode English must stay dictionary-driven,
+ *   8. the debt vocabulary is Ebanja/Kwewola in every pack — but the stored
+ *      identifiers keep their historical spelling so old data still resolves.
  *
  * Usage:
  *   npx tsx scripts/check-i18n.ts                 # verify everything
@@ -189,7 +191,7 @@ async function main() {
   section("Hardcoded strings");
   const mustBeClean: { file: string; banned: string[] }[] = [
     { file: "lib/pos/receipt.ts", banned: ["\"Subtotal\"", "\"TOTAL\"", "\"Change\"", "Powered by Hax", "\"Customer:\""] },
-    { file: "lib/ledgers/reminder.ts", banned: ["Hello ${", "Your kukopa balance", "Webale nnyo"] },
+    { file: "lib/ledgers/reminder.ts", banned: ["Hello ${", "Your ebanja balance", "Webale nnyo"] },
     { file: "lib/domain.ts", banned: ["label: \"Cash\"", "label: \"MTN MoMo\"", "Stock purchase\""] },
   ];
   for (const { file, banned } of mustBeClean) {
@@ -204,6 +206,41 @@ async function main() {
   ok(
     "screens use the labels hook, not a meta string",
     ![...source.entries()].some(([f, t]) => f.includes("features/") && /PAYMENT_META\[[^\]]+\]\.(label|short|rail)/.test(t)),
+  );
+
+  /* --------------------------------------- 5a · one debt word, everywhere */
+  section("Terminology");
+  // Ebanja is a customer's debt; Kwewola is the act of giving goods on credit.
+  // The retired word may survive in SQL/IndexedDB identifiers — never in a pack.
+  const retired = /kukopa/i;
+  const packsOnDisk = fs
+    .readdirSync(path.join(ROOT, "locales"))
+    .filter((f) => f.endsWith(".json"))
+    .map((f) => f.replace(/\.json$/, ""));
+  const leaks = packsOnDisk.flatMap((code) => {
+    const pack = JSON.parse(fs.readFileSync(path.join(ROOT, "locales", `${code}.json`), "utf8")) as Record<string, string>;
+    return Object.entries(pack)
+      .filter(([k, v]) => retired.test(k) || retired.test(String(v)))
+      .map(([k]) => `${code}:${k}`);
+  });
+  ok("no pack still says \"kukopa\"", leaks.length === 0, leaks.slice(0, 6).join(", "));
+  ok(
+    "the debt vocabulary is in the packs",
+    ["ledgers.ebanja", "receipt.ebanjaBal", "led.matchEbanja", "pay.credit", "pos.tenderCredit"].every(
+      (k) => k in EN,
+    ),
+  );
+  // Backward compatibility is a feature: these names are already in Postgres and
+  // in shoppers' offline databases. Renaming them silently would orphan rows.
+  const ledgersDb = fs.readFileSync(path.join(ROOT, "lib/db/ledgers.ts"), "utf8");
+  ok(
+    "the stored ledger kind keeps its old value",
+    /kind: "kukopa"/.test(ledgersDb) && /applyToKukopa/.test(ledgersDb),
+  );
+  const ledgersSql = fs.readFileSync(path.join(ROOT, "supabase/migrations/0006_ledgers.sql"), "utf8");
+  ok(
+    "the SQL function and view keep their names",
+    /fn_apply_kukopa_payment/.test(ledgersSql) && /v_kukopa_debtors/.test(ledgersSql) && /'kukopa'/.test(ledgersSql),
   );
 
   /* ------------------------------ 5b · selection is what the app uses */

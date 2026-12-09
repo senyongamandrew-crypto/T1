@@ -1,13 +1,13 @@
 -- ============================================================================
 --  HAX · 0006_ledgers.sql
---  Module 3 — kukopa, mobile-money reconciliation, expenses.
+--  Module 3 — ebanja (customer credit), mobile-money reconciliation, expenses.
 --
 --  WHAT THIS ADDS
 --    1. momo_parsed_messages learns what a message was matched to (a sale, a
 --       debt, or the owner's own pocket) and who decided it.
 --    2. fn_reconcile_momo(): the server-side authority for turning a parsed
 --       SMS into a payment. The client can suggest; only this function books.
---    3. fn_apply_kukopa_payment(): one place where a debt goes down, so the
+--    3. fn_apply_kukopa_payment(): one place where an ebanja goes down, so the
 --       running balance can never be corrupted by two clients at once.
 --    4. Three views the shop actually looks at: who owes what and how late,
 --       what is still unmatched, and this month's spend by category.
@@ -32,7 +32,7 @@ alter table momo_parsed_messages
   add column if not exists reviewed_at   timestamptz;
 
 comment on column momo_parsed_messages.match_kind is
-  'What the money turned out to be: a sale settlement, a kukopa repayment, or personal money kept out of the books.';
+  'What the money turned out to be: a sale settlement, an ebanja repayment, or personal money kept out of the books.';
 
 -- One transaction id books once. The index already exists for SMS rows; make
 -- the same guarantee for the payment the reconciliation creates.
@@ -41,7 +41,7 @@ create unique index if not exists payments_provider_tx_uniq
   where provider_tx_id is not null and deleted_at is null;
 
 -- ============================================================================
---  2 · KUKOPA: one door for repayments
+--  2 · EBANJA: one door for repayments
 -- ============================================================================
 
 create or replace function public.fn_apply_kukopa_payment(
@@ -139,7 +139,7 @@ end;
 $$;
 
 comment on function public.fn_apply_kukopa_payment is
-  'Books a kukopa repayment and returns the new balance. Partial payments are normal; overpayment is kept on the ledger as a deposit.';
+  'Books an ebanja repayment and returns the new balance. Partial payments are normal; overpayment is kept on the ledger as a deposit.';
 
 -- ============================================================================
 --  3 · MOMO: turn a message into money
@@ -215,7 +215,7 @@ begin
     return v_msg;
   end if;
 
-  -- ---------------------------------------------------------------- kukopa
+  -- ---------------------------------------------------------------- ebanja
   if p_kind = 'kukopa' then
     select * into v_customer from customers
      where id = p_target_id and business_id = v_msg.business_id and deleted_at is null;
@@ -226,7 +226,7 @@ begin
     select payment_id, balance_after into v_payment, v_after
       from fn_apply_kukopa_payment(
         v_customer.id, v_msg.amount, v_method, v_msg.transaction_id,
-        v_msg.message_at, coalesce(p_note, 'Kukopa repayment by mobile money')
+        v_msg.message_at, coalesce(p_note, 'Ebanja repayment by mobile money')
       );
 
     update payments

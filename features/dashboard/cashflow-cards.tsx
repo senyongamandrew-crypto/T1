@@ -165,12 +165,12 @@ export function CashflowCards({
         <HandCoins className="size-4 shrink-0 text-warning" aria-hidden />
         <span className="min-w-0 flex-1">
           <span className="block text-[10px] font-bold uppercase tracking-[0.1em] text-warning">
-            {t("dash.kukopaIssued")}
+            {t("dash.creditIssued")}
           </span>
           <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
             {debtors > 0
               ? `${debtors} ${t("ledgers.overdue").toLowerCase()}`
-              : t("ledgers.kukopa")}
+              : t("ledgers.ebanja")}
           </span>
         </span>
         <span className="shrink-0 text-[15px] font-bold tabular">{ugx(creditIssued)}</span>

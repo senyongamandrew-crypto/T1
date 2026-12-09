@@ -169,7 +169,7 @@ export async function recordExpense(args: Ctx & {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Kukopa repayment                                                            */
+/* Ebanja repayment                                                            */
 /* -------------------------------------------------------------------------- */
 
 export async function recordCreditPayment(args: Ctx & {
@@ -235,7 +235,7 @@ export async function recordCreditPayment(args: Ctx & {
     reconciled: args.method === "cash",
     momo_message_id: null,
     escrow_id: null,
-    note: "Kukopa repayment",
+    note: "Ebanja repayment",
     sync_status: "pending",
     version: 1,
     created_at: at,

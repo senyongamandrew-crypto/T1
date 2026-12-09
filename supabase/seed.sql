@@ -159,7 +159,7 @@ where b.business_id = 'aaaaaaaa-0000-4000-8000-000000000001'
 on conflict (branch_id, product_id) do nothing;
 
 -- ---------------------------------------------------------------------------
--- Customers / kukopa
+-- Customers / ebanja
 -- ---------------------------------------------------------------------------
 -- Every unit on the shelf belongs to a batch. Food and medicine carry a real
 -- expiry date; hardware carries none. Later movements eat the oldest batch
@@ -228,7 +228,7 @@ insert into customers (id, business_id, name, phone, location, credit_limit, tru
   ('eeeeeeee-0000-4000-8000-000000000006', 'aaaaaaaa-0000-4000-8000-000000000001', 'Ssempala Robert', '0776221334', 'Kawempe Ttula',          200000, 41, 'Overdue since last month. Manager to visit.'),
   ('eeeeeeee-0000-4000-8000-000000000007', 'aaaaaaaa-0000-4000-8000-000000000001', 'Byaruhanga Moses','0703445990', 'Ntinda Kigoowa',         250000, 77, 'Hardware contractor.');
 
--- Opening kukopa balances (two of these are the shop's problem cases).
+-- Opening ebanja balances (two of these are the shop's problem cases).
 insert into customers_credit_ledger (
   business_id, branch_id, customer_id, customer_name, entry_type, amount, balance_after,
   due_date, note, recorded_by, recorded_by_name, occurred_at

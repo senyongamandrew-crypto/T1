@@ -302,7 +302,7 @@ create index stock_movements_product_idx on stock_movements (product_id, occurre
 create index stock_movements_sync_idx on stock_movements (sync_status, updated_at) where sync_status <> 'synced';
 
 -- ============================================================================
---  CUSTOMERS & KUKOPA
+--  CUSTOMERS & EBANJA
 -- ============================================================================
 
 create table customers (

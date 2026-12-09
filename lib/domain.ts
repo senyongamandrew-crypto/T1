@@ -154,8 +154,9 @@ export type TaxKind = (typeof TAX_KINDS)[number];
 
 /**
  * Payment rails keep their colour and their short code, but the words come from
- * the dictionary: "Kukopa" is a Luganda word that half the country reads as
- * "deni", and a receipt must be readable in the language the buyer chose.
+ * the dictionary: "Ebanja" is the word a Ugandan shop uses for a customer's debt
+ * and "Kwewola" for giving goods on credit, so a receipt must be readable in the
+ * language the buyer chose — never a hard-coded English word.
  */
 export const PAYMENT_META: Record<
   PaymentMethod,

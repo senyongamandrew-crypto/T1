@@ -153,7 +153,7 @@ export function ReceiptDialog({
             </>
           )}
           {result.sale.balance_due > 0 && (
-            <Row label={t("receipt.kukopaBal")} value={ugxPlain(result.sale.balance_due)} />
+            <Row label={t("receipt.ebanjaBal")} value={ugxPlain(result.sale.balance_due)} />
           )}
 
           {result.escrow && (

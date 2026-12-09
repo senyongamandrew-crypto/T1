@@ -137,7 +137,7 @@ motivates all of it — one sack + three half-kilos + one quarter-kilo is exactl
 | `customers_credit_ledger` | **signed** `amount` (+ debt, − repayment) with `balance_after`; `CHECK` enforces sign per entry type; `entry_type` ∈ credit_sale, repayment, adjustment, writeoff |
 | `customers` | `credit_limit`, `trust_score` 0–100, unique phone per business |
 
-Kukopa is a ledger, never a "balance field". The balance is
+Ebanja (customer credit) is a ledger, never a "balance field". The balance is
 `balance_after` of the newest entry, and it can always be proven from the rows.
 
 ### Reconciliation & compliance
@@ -148,7 +148,7 @@ Kukopa is a ledger, never a "balance field". The balance is
 | `efris_tax_records` | one per sale; `invoice_no` + `accepted_at` required when `status = 'accepted'`; stores the fiscal QR payload |
 | `tax_obligations` | VAT, presumptive, PAYE, KCCA — due dates drive the Growth tab |
 | `products.vat_class` | `standard` / `zero_rated` / `exempt`; a `CHECK` keeps `standard` at a rate above zero. Derived from `tax_rate` only once, at backfill |
-| `momo_parsed_messages` | `match_kind` (sale / kukopa / personal), `matched_sale_id`, `matched_customer_id`, `reviewed_by`; unique on `(business_id, transaction_id)` |
+| `momo_parsed_messages` | `match_kind` (sale / kukopa / personal — the `kukopa` value is kept for backward compatibility and means ebanja), `matched_sale_id`, `matched_customer_id`, `reviewed_by`; unique on `(business_id, transaction_id)` |
 | `escrow_transactions` | money held until delivery; `order_ref` (HX-4K7Q2), `release_code_hash` = sha256(order_ref + ':' + pin), `pin_attempts`, `confirmed_by`, courier, dispute reason |
 
 ### Trust & sync
@@ -219,7 +219,7 @@ Helpers: `current_user_role(business)`, `is_member()`, `is_owner()`,
 | `fn_audit` | Auto-writes an audit row for products, stock, expenses, escrow, staff |
 | `fn_stock_before_insert` / `fn_apply_stock_movement` | Stamps the running balance, then upserts `stock_levels` (weighted average in base units) and maintains `stock_batches` |
 | `fn_next_po_no(business)` | Allocates PO-0007 server-side so two phones cannot print the same reference |
-| `fn_apply_kukopa_payment(customer, amount, method, ref, when, note)` | Locks the customer's ledger, books the repayment and returns the new balance |
+| `fn_apply_kukopa_payment(customer, amount, method, ref, when, note)` | Locks the customer's ledger, books the ebanja repayment and returns the new balance |
 | `fn_reconcile_momo(message, kind, target, note)` | Turns a parsed SMS into a payment against a sale or a debt, or marks it personal (audited, no ledger row) |
 | `fn_shift_before_close` | Recomputes expected cash/MoMo from payments, forces a written reason for a material variance, flags the shift |
 | `fn_shift_audit` | Writes every cash-up to `audit_logs` (`shift_close` / `cash_variance`) |
@@ -253,7 +253,7 @@ in COGS.
 | `v_vat_month` | turnover and output VAT per branch per month, split standard / zero-rated / exempt (`fn_vat_of` = 18/118) |
 | `v_input_vat_month` | VAT recoverable on stock purchases that carry a supplier invoice |
 | `v_efris_queue` | receipts URA has not accepted, with retry count and rejection reason |
-| `v_kukopa_debtors` | (0006) every customer who owes money, with days overdue |
+| `v_kukopa_debtors` | (0006) every customer with an ebanja, with days overdue (name kept for compatibility) |
 
 All three use `security_invoker = true`, so RLS applies to the caller.
 
@@ -282,7 +282,7 @@ coverage so nobody thinks Lugbara is finished.
 
 Before public launch each pack needs a native speaker pass on the vocabulary
 where Ugandan usage varies by region: the tax words (`tax.presumptive`,
-`tax.obligations`), escrow (`escrow.released`), the kukopa reminder tone
+`tax.obligations`), escrow (`escrow.released`), the ebanja reminder tone
 (`reminder.firmNote`), and the region headings themselves. Work the backlog with:
 
 ```bash

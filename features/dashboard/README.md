@@ -8,12 +8,12 @@ Owned surfaces:
 | File | Responsibility |
 | --- | --- |
 | `dashboard-screen.tsx` | layout + greeting + latest sales |
-| `cashflow-cards.tsx` | total sales, cash in drawer, MTN, Airtel, kukopa issued, gross profit (owner only) |
-| `quick-actions.tsx` | new sale, record expense, log kukopa repayment |
+| `cashflow-cards.tsx` | total sales, cash in drawer, MTN, Airtel, credit given (kwewola), gross profit (owner only) |
+| `quick-actions.tsx` | new sale, record expense, log ebanja repayment |
 | `expense-dialog.tsx` | writes `expenses` + a cash-out `payment` + audit + outbox |
-| `kukopa-dialog.tsx` | writes a `repayment` ledger entry with `balance_after` |
+| `kukopa-dialog.tsx` (logs an ebanja repayment) | writes a `repayment` ledger entry with `balance_after` |
 | `shift-widget.tsx` | shift cash-up: expected vs counted, variance, history |
-| `alerts-feed.tsx` | low stock, kukopa due, escrow awaiting release, MoMo to match |
+| `alerts-feed.tsx` | low stock, ebanja due, escrow awaiting release, MoMo to match |
 
 Data comes from `lib/hooks/use-dashboard-data.ts`; the money maths lives in
 `lib/shifts.ts` (pure, unit-tested by `scripts/check-shifts.ts`); every write

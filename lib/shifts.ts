@@ -74,7 +74,7 @@ export type ShiftMath = {
   salesCount: number;
   creditIssued: number;
   escrowHeld: number;
-  /** cash + momo + kukopa + escrow — how much of the shelf value was billed for. */
+  /** cash + momo + ebanja + escrow — how much of the shelf value was billed for. */
   accounted: number;
   /** salesTotal − accounted. Clean trading leaves this at zero. */
   gap: number;
@@ -141,7 +141,7 @@ export function computeShift(args: {
   let escrowHeld = 0;
   for (const s of shiftSales) {
     salesTotal += s.total;
-    // Kukopa: the shop is owed, not short — it is still accounted for.
+    // Ebanja: the shop is owed, not short — it is still accounted for.
     if (s.balance_due > 0) creditIssued += s.balance_due;
     // Escrow: Hax holds the buyer's money until delivery.
     else if (s.amount_paid === 0 && s.payment_status === "paid") escrowHeld += s.total;

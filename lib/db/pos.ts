@@ -199,7 +199,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     if (creditAmount > 0) {
       const name = input.customer?.name?.trim() ?? "";
       const phone = input.customer?.phone ?? "";
-      if (name.length < 2) throw new PosError("invalid", "A kukopa sale needs the customer's name.");
+      if (name.length < 2) throw new PosError("invalid", "A credit sale (kwewola) needs the customer's name.");
       if (!isValidUgandanPhone(phone)) {
         throw new PosError("invalid", "Enter a valid Ugandan number, e.g. 0772 345 678.");
       }
@@ -468,7 +468,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       sale_id: saleId,
       payment_id: null,
       due_date: new Date(Date.now() + 14 * 86_400_000).toISOString(),
-      note: `Kukopa on ${receiptNo}`,
+      note: `Ebanja on ${receiptNo}`,
       recorded_by: ctx.staff.id,
       recorded_by_name: ctx.staff.full_name,
       occurred_at: at,

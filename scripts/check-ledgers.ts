@@ -122,7 +122,7 @@ async function main() {
   const states = creditState(ledger);
   const debtors = buildDebtors({ customers, entries: ledger, balances: states });
   const totals = summariseDebtors(debtors);
-  ok("seed has kukopa debtors", debtors.length >= 2, `${debtors.length} debtors, UGX ${totals.total}`);
+  ok("seed has ebanja debtors", debtors.length >= 2, `${debtors.length} debtors, UGX ${totals.total}`);
   ok("debtors are sorted by how late they are", debtors.every((d, i) => i === 0 || debtors[i - 1].days_overdue >= d.days_overdue));
   ok("every debtor carries a reliability badge", debtors.every((d) => ["excellent", "good", "watch", "risky"].includes(d.reliability)));
 
@@ -139,10 +139,10 @@ async function main() {
     .filter((s) => s.status === "completed" && s.balance_due > 0);
   ok("seed has open sales to match against", openSales.length > 0, String(openSales.length));
 
-  const kukopaMsg = parseMomoSms(
+  const ebanjaMsg = parseMomoSms(
     `Y'ello. You have received UGX ${nakato.balance.toLocaleString("en-US")} from ${nakato.customer.name.toUpperCase()} 256${nakato.customer.phone.replace(/^0/, "")}. Ref: MP555000111. Your new balance is UGX 900,000.`,
   );
-  const candidates = matchMomo(kukopaMsg, {
+  const candidates = matchMomo(ebanjaMsg, {
     openSales,
     customers,
     balances: new Map([...states.entries()].map(([id, s]) => [id, s.balance])),
@@ -165,12 +165,12 @@ async function main() {
   ok("names do not match strangers", namesMatch("KAMYA JOHN", "Nakato Sarah") === false);
 
   /* ---------------------------------------------------- 8 · save + apply */
-  const saved = await saveMomoMessage({ ctx, raw: kukopaMsgText(kukopaMsg), parsed: kukopaMsg });
+  const saved = await saveMomoMessage({ ctx, raw: ebanjaMsgText(ebanjaMsg), parsed: ebanjaMsg });
   ok("message saved with its confidence", saved.status === "parsed" && saved.confidence >= 0.75, saved.status);
 
   let duplicateBlocked: unknown = null;
   try {
-    await saveMomoMessage({ ctx, raw: kukopaMsgText(kukopaMsg), parsed: kukopaMsg });
+    await saveMomoMessage({ ctx, raw: ebanjaMsgText(ebanjaMsg), parsed: ebanjaMsg });
   } catch (err) {
     duplicateBlocked = err;
   }
@@ -184,7 +184,7 @@ async function main() {
   const afterEntries = await db.customers_credit_ledger.where("customer_id").equals(nakato.customer.id).toArray();
   const newBalance = afterEntries.sort((a, b) => a.occurred_at.localeCompare(b.occurred_at)).at(-1)!.balance_after;
   ok("customer balance drops on the ledger", newBalance === balanceBefore - nakato.balance, String(newBalance));
-  ok("a payment row carries the provider transaction id", applied.payment?.provider_tx_id === kukopaMsg.transaction_id, String(applied.payment?.provider_tx_id));
+  ok("a payment row carries the provider transaction id", applied.payment?.provider_tx_id === ebanjaMsg.transaction_id, String(applied.payment?.provider_tx_id));
   ok("the payment is reconciled on arrival", applied.payment?.reconciled === true);
   const matchedMsg = await db.momo_parsed_messages.get(saved.id);
   ok("the message is marked matched and linked", matchedMsg?.status === "matched" && matchedMsg.matched_payment_id === applied.payment?.id);
@@ -202,7 +202,7 @@ async function main() {
   const saleMsg = parseMomoSms(
     `You have received UGX ${sale.balance_due.toLocaleString("en-US")} from CUSTOMER ${sale.customer_name ?? "WALK IN"} 256700111222. Ref: MP998877665.`,
   );
-  const savedSale = await saveMomoMessage({ ctx, raw: kukopaMsgText(saleMsg), parsed: saleMsg });
+  const savedSale = await saveMomoMessage({ ctx, raw: ebanjaMsgText(saleMsg), parsed: saleMsg });
   const saleApplied = await applyMomoMatch({ ctx, message: savedSale, match: { kind: "sale", id: sale.id } });
   const saleAfter = await db.sales.get(sale.id);
   ok("sale settlement clears the balance", saleAfter?.balance_due === 0, String(saleAfter?.balance_due));
@@ -275,7 +275,7 @@ async function main() {
 
   const dupes = await db.momo_parsed_messages.toArray();
   ok("no duplicate transaction ids in the table", new Set(dupes.map((m) => m.transaction_id).filter(Boolean)).size === dupes.filter((m) => m.transaction_id).length);
-  ok("duplicate guard helper agrees", isDuplicate(kukopaMsg, dupes.map((m) => m.transaction_id).filter((x): x is string => !!x)));
+  ok("duplicate guard helper agrees", isDuplicate(ebanjaMsg, dupes.map((m) => m.transaction_id).filter((x): x is string => !!x)));
 
   console.log(
     `\n${failures === 0 ? "✅ ledgers OK" : `❌ ${failures} failure${failures === 1 ? "" : "s"}`} — ` +
@@ -285,7 +285,7 @@ async function main() {
   if (failures > 0) process.exitCode = 1;
 }
 
-function kukopaMsgText(parsed: { sender_name: string | null; amount: number | null }) {
+function ebanjaMsgText(parsed: { sender_name: string | null; amount: number | null }) {
   return `You have received UGX ${parsed.amount} from ${parsed.sender_name} 256772345678. Ref: MP555000111.`;
 }
 

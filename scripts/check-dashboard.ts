@@ -1,7 +1,7 @@
 /**
  * Headless test of the Home dashboard's write paths.
  *
- * Everything the dashboard can change (an expense, a kukopa repayment, a shift
+ * Everything the dashboard can change (an expense, an ebanja repayment, a shift
  * cash-up) is exercised against a real (fake) IndexedDB. Each write must leave
  * three rows behind: the business row, an immutable audit row and an outbox
  * operation — otherwise the record is not defensible.
@@ -67,7 +67,7 @@ async function main() {
   ok("expense wrote an audit row", (await db.audit_logs.count()) === auditBefore + 1);
   ok("expense queued two outbox ops", (await db.outbox.count()) === outboxBefore + 2);
 
-  /* ---------------------------------------------------------------- kukopa */
+  /* ---------------------------------------------------------------- ebanja */
   const ledger = await db.customers_credit_ledger.toArray();
   const debtorId = ledger.filter((e) => e.balance_after > 0).at(-1)?.customer_id;
   const customer = debtorId ? await db.customers.get(debtorId) : null;

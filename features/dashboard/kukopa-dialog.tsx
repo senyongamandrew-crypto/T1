@@ -80,7 +80,7 @@ export function KukopaDialog({
         method,
         note,
       });
-      toast.success(t("dash.kukopaSaved", { amount: ugx(result.balance_after) }), {
+      toast.success(t("dash.ebanjaSaved", { amount: ugx(result.balance_after) }), {
         description: `${selected.customer.name} · ${ugx(value)} ${labels.paymentShort(method)}`,
       });
       reset();
@@ -102,9 +102,9 @@ export function KukopaDialog({
             <span className="flex size-7 items-center justify-center rounded-lg bg-info/15 text-info">
               <HandCoins className="size-4" />
             </span>
-            {t("dash.kukopaTitle")}
+            {t("dash.ebanjaTitle")}
           </DialogTitle>
-          <DialogDescription>{t("dash.kukopaHint")}</DialogDescription>
+          <DialogDescription>{t("dash.ebanjaHint")}</DialogDescription>
         </DialogHeader>
 
         {debtors.length === 0 ? (

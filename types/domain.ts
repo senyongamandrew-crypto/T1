@@ -337,7 +337,7 @@ export type Customer = SyncColumns & {
   phone: string;
   location: string | null;
   credit_limit: number;
-  /** 0–100, nudged by repayment behaviour. Seeds the kukopa risk badge. */
+  /** 0–100, nudged by repayment behaviour. Seeds the ebanja risk badge. */
   trust_score: number;
   notes: string | null;
   last_activity_at: string | null;

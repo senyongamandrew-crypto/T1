@@ -4,7 +4,7 @@
  *
  * The story it tells:
  *   - A Kikuubo general trader, 3 branches, 4 staff, 30 products.
- *   - 30 days of trading with a believable mix of cash / MoMo / kukopa.
+ *   - 30 days of trading with a believable mix of cash / MoMo / ebanja.
  *   - Wandegeya branch opened 10 days ago (so branch comparison has a story).
  *   - A handful of today's rows are still "pending" / "conflict" to exercise
  *     the offline sync badge.
@@ -350,7 +350,7 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
               provider_tx_id: null, momo_sender_name: null, momo_sender_phone: null,
               received_by: staff.id, received_by_name: staff.name,
               paid_at: iso(saleAt), reconciled: true, momo_message_id: null,
-              escrow_id: null, note: "Deposit on kukopa sale",
+              escrow_id: null, note: "Deposit on ebanja sale",
               ...syncCols(iso(saleAt)),
             });
           }
@@ -480,7 +480,7 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
       });
     }
     for (const c of byCustomer.get(customer.id) ?? []) {
-      events.push({ at: c.at, kind: "credit_sale", amount: c.amount, saleId: c.saleId, branchId: c.branchId, note: "Kukopa at counter", dueDate: c.dueDate });
+      events.push({ at: c.at, kind: "credit_sale", amount: c.amount, saleId: c.saleId, branchId: c.branchId, note: "Ebanja at counter", dueDate: c.dueDate });
     }
     // Two customers stopped paying — this is the ageing report's reason to exist.
     const isSlowPayer = SLOW_PAYERS.has(customer.id);
