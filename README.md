@@ -173,7 +173,8 @@ hard-coded in the components.
 │   ├── domain.ts                     # enums + permission matrix (shared w/ SQL)
 │   ├── rbac.ts                       # client UX guard (server is the authority)
 │   ├── analytics.ts                  # summaries, series, ebanja state
-│   ├── platform/                     # guardrail rules, snapshot, emergency till
+│   ├── platform/                     # guardrail rules, snapshot, write guard
+│   ├── control/                      # console metrics, seed, its own Dexie, repository
 │   ├── shifts.ts                     # cash-up maths + variance verdicts
 │   ├── pos/                          # voice parser, receipt text, PIN hashing
 │   ├── growth/                       # weighted capital score, VAT bands, USSD reducer
@@ -382,10 +383,16 @@ Four modules and the Settings tab are live: **Sell**, **Stock**, **Ledgers**,
 
 The platform half — who operates Hax, what each shop pays, whether the platform
 is open — is in the database (`supabase/migrations/0010_platform.sql`) and in the
-merchant app as a guardrail: a maintenance screen with an emergency cash till, a
-renewal lock that never hides a trader's books, a subscription card in Settings,
-and crash / sync-conflict reporting. See [`docs/PLATFORM.md`](./PLATFORM.md);
-the private Super-Admin console is the next module.
+merchant app as a guardrail: a maintenance strip that pauses sync and the money
+rails without stopping the till, a renewal lock that never hides a trader's
+books, a subscription card in Settings, and crash / sync-conflict reporting. See
+[`docs/PLATFORM.md`](./PLATFORM.md).
+
+The founder's room is `/control-center` — noindex, unlinked, its own database
+(`hax_control`), its own session, and a gate re-checked on every query: platform
+overview, tenant directory with an audited owner drawer, health feed, the
+maintenance switchboard, field agents and translation review. See
+[`docs/CONTROL_CENTER.md`](./CONTROL_CENTER.md).
 
 The integrations that are still simulated have their contracts written down
 where they would be swapped in:

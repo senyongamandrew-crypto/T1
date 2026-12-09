@@ -24,7 +24,7 @@ import {
   requestSubscriptionRenewal,
 } from "@/lib/db/platform";
 import { evaluateAccess, APP_VERSION, type PlatformAccess } from "@/lib/platform/access";
-import { leaveEmergencyTill, setPlatformSnapshot } from "@/lib/platform/state";
+import { setPlatformSnapshot } from "@/lib/platform/state";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
 import type { BillingMethod, BusinessSubscription, PlatformConfig, SubscriptionPayment } from "@/types/domain";
@@ -103,12 +103,6 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     setPlatformSnapshot(access);
   }, [access]);
-
-  // Leaving maintenance releases the emergency till: the escape hatch is for a
-  // window, not a mode.
-  React.useEffect(() => {
-    if (!access.maintenance.active) leaveEmergencyTill();
-  }, [access.maintenance.active]);
 
   const refresh = React.useCallback(async () => {
     setNonce((n) => n + 1);

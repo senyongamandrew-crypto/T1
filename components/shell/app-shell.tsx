@@ -5,13 +5,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
 import { usePlatform } from "@/components/providers/platform-provider";
-import { isEmergencyTill } from "@/lib/platform/state";
-import { MaintenanceScreen } from "@/components/platform/maintenance-screen";
 import { SubscriptionLockScreen, SubscriptionLockBanner } from "@/components/platform/subscription-lock";
 import {
   AnnouncementBanner,
-  EmergencyBanner,
   GraceBanner,
+  MaintenanceBanner,
   UpdateBanner,
 } from "@/components/platform/platform-banners";
 import { useI18n } from "@/lib/i18n/provider";
@@ -31,15 +29,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { access } = usePlatform();
 
-  /**
-   * The emergency till is a *session* fact, so it is read after mount (reading
-   * sessionStorage during render would hydrate a different tree on the server).
-   */
-  const [emergency, setEmergency] = React.useState(false);
-  React.useEffect(() => {
-    setEmergency(pathname === "/sell" && isEmergencyTill());
-  }, [pathname, access.state]);
-
   // No tenant on this device: the shell has nothing to show, so the wizard is
   // the only sensible destination. (A shop that is mid-onboarding never sees
   // an empty dashboard that looks broken.)
@@ -55,12 +44,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  // A maintenance window closes the platform, not the shop's books: nothing is
-  // rendered but the explanation and the one door left open (the cash-only till).
-  if (access.state === "maintenance" && !emergency) {
-    return <MaintenanceScreen />;
-  }
-
   return (
     <div className="min-h-dvh bg-background">
       <SideNav />
@@ -68,8 +51,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <MobileHeader />
         <DesktopHeader />
         <AnnouncementBanner />
+        <MaintenanceBanner />
         <UpdateBanner />
-        <EmergencyBanner />
         <GraceBanner />
         {access.state === "locked" ? <SubscriptionLockBanner /> : null}
         {error && (

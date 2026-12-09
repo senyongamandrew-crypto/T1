@@ -102,7 +102,7 @@ export const LANGUAGES: Language[] = [
     intl: "en-UG",
     speech: "en-UG",
     status: "complete",
-    keys: 1008,
+    keys: 1231,
     note: "Reference language — every missing phrase falls back here.",
   },
   {
@@ -115,7 +115,7 @@ export const LANGUAGES: Language[] = [
     intl: "lg-UG",
     speech: null,
     status: "complete",
-    keys: 1008,
+    keys: 1231,
     note: "Full pack, written in shop-floor Luganda.",
   },
   {

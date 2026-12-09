@@ -68,7 +68,14 @@ section("navigation");
   ok("every nav item opens a real route", missing.length === 0, missing.join(", ") || `${hrefs.length} items`);
   // Settings sits in the user menu, onboarding and the pay page are public
   // entry points, and "/" redirects to the right landing screen.
-  const reachableWithoutNav = ["/", "/settings", "/onboarding", "/offline", "/pay/[businessId]/[orderRef]"];
+  const reachableWithoutNav = [
+    "/",
+    "/settings",
+    "/onboarding",
+    "/offline",
+    "/pay/[businessId]/[orderRef]",
+    "/control-center",
+  ];
   const orphans = routes.filter((r) => !hrefs.includes(r) && !reachableWithoutNav.includes(r));
   ok("every route is reachable from the nav or a menu", orphans.length === 0, orphans.join(", ") || `${routes.length} routes`);
 }

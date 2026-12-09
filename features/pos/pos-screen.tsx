@@ -39,7 +39,8 @@ export function PosScreen() {
    * door, so it takes cash and nothing else. The guard in `completeSale` is the
    * backstop; hiding the other tenders is the courtesy.
    */
-  const cashOnly = access.state === "maintenance";
+  // Maintenance pauses the money rails, never the till.
+  const moneyRailsBlocked = access.state === "maintenance";
   const data = usePosData(business?.id, branch?.id);
 
   const [lines, setLines] = React.useState<CartLine<PosProduct>[]>([]);
@@ -327,7 +328,7 @@ export function PosScreen() {
         onOpenChange={setCheckoutOpen}
         lines={lines}
         onComplete={handleComplete}
-        cashOnly={cashOnly}
+        moneyRailsBlocked={moneyRailsBlocked}
       />
 
       <ReceiptDialog

@@ -6,20 +6,20 @@
  *   · AnnouncementBanner — the platform owner's message to every shop.
  *   · GraceBanner        — payment is late, the till still opens, for N days.
  *   · UpdateBanner       — this build is older than the platform supports.
- *   · EmergencyBanner    — the emergency till is open (maintenance window).
+ *   · MaintenanceBanner  — the platform is being serviced: sync and money rails
+ *                          are paused, the till is not.
  *
  * They stack in that order and never take more than two lines. A banner nobody
  * can dismiss is a banner nobody reads.
  */
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { ArrowUpRight, Info, Lock, RefreshCw, TimerReset, X } from "lucide-react";
+import { ArrowUpRight, Info, TimerReset, Wrench, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n/provider";
 import { useFormat } from "@/lib/i18n/format";
 import { usePlatform } from "@/components/providers/platform-provider";
 import { dismissAnnouncement, isAnnouncementDismissed } from "@/lib/db/platform";
-import { leaveEmergencyTill } from "@/lib/platform/state";
 
 export function AnnouncementBanner() {
   const { t } = useI18n();
@@ -111,30 +111,40 @@ export function UpdateBanner() {
   );
 }
 
-/** Shown on the emergency till so nobody mistakes it for a normal trading day. */
-export function EmergencyBanner() {
+/**
+ * Maintenance: a cloud pause, announced where the shop actually looks.
+ *
+ * The till stays open during a window, so this is a strip and not a screen. It
+ * says what is paused (sync, MoMo/Airtel, escrow), what is not (selling, stock,
+ * ebanja), and when the platform expects to be back — the three things a cashier
+ * gets asked at the counter.
+ */
+export function MaintenanceBanner() {
   const { t } = useI18n();
-  const router = useRouter();
+  const fmt = useFormat();
   const { access } = usePlatform();
-  const [leaving, setLeaving] = React.useState(false);
 
   if (access.state !== "maintenance") return null;
 
-  const leave = () => {
-    setLeaving(true);
-    leaveEmergencyTill();
-    router.push("/home");
-  };
+  const resumesAt = access.maintenance.resumesAt;
 
   return (
     <div className="border-b border-warning/30 bg-warning/[0.1] px-3 py-2 sm:px-4 lg:px-6">
-      <div className="mx-auto flex max-w-6xl items-center gap-2">
-        <Lock className="size-3.5 shrink-0 text-warning" />
-        <p className="min-w-0 flex-1 text-[11.5px] leading-snug">{t("platform.emergencyBanner")}</p>
-        <Button variant="ghost" size="sm" onClick={leave} disabled={leaving} className="shrink-0">
-          <RefreshCw className={leaving ? "animate-spin" : undefined} />
-          {t("platform.emergencyExit")}
-        </Button>
+      <div className="mx-auto flex max-w-6xl items-start gap-2">
+        <Wrench className="mt-0.5 size-3.5 shrink-0 text-warning" />
+        <div className="min-w-0 flex-1">
+          <p className="text-[11.5px] font-semibold leading-snug">
+            {t("platform.maintenanceTitle")}
+            <span className="ml-1.5 font-normal text-muted-foreground">
+              {resumesAt
+                ? t("platform.maintenanceResumes", { when: fmt.dateTime(resumesAt) })
+                : t("platform.maintenanceUnknown")}
+            </span>
+          </p>
+          <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
+            {access.maintenance.message?.trim() || t("platform.maintenanceBody")} {t("platform.maintenanceKeepSelling")}
+          </p>
+        </div>
       </div>
     </div>
   );

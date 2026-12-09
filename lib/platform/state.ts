@@ -51,62 +51,33 @@ export function subscribePlatformSnapshot(fn: (access: PlatformAccess | null) =>
 }
 
 /**
- * Emergency till, for a maintenance window.
- *
- * It is a *per-session* escape hatch, not a permission: it only unlocks a
- * cash-only sale, it is cleared on reload, and the guard still refuses
- * everything else. A customer with cash at a counter cannot be told to come back
- * after the migration.
- */
-const EMERGENCY_KEY = "hax_emergency_till";
-
-export function enterEmergencyTill() {
-  try {
-    window.sessionStorage.setItem(EMERGENCY_KEY, "1");
-  } catch {
-    // A browser with storage disabled simply cannot use the escape hatch.
-  }
-}
-
-export function leaveEmergencyTill() {
-  try {
-    window.sessionStorage.removeItem(EMERGENCY_KEY);
-  } catch {
-    /* ignore */
-  }
-}
-
-export function isEmergencyTill(): boolean {
-  try {
-    return window.sessionStorage.getItem(EMERGENCY_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-/**
  * The write guard.
  *
- * @param kind        What is being written. Only a cash sale has an exception.
- * @param opts.cashOnly  The caller proves the sale is cash-only. During a
- *                    maintenance window that is the one allowed write.
+ * Two rules, and nothing else:
+ *
+ *   1. A locked shop writes nothing (its data stays readable, its queue drains).
+ *   2. A maintenance window blocks only the *cloud-dependent* writes — the ones
+ *      the caller marks `rails: true` (MoMo/Airtel collection, escrow). Everything
+ *      else, including every sale, keeps running against IndexedDB, because a
+ *      counter full of customers does not care about our migration.
+ *
+ * @param kind         What is being written (kept for call-site clarity and for
+ *                     the check scripts).
+ * @param opts.rails   True when this write needs the platform to confirm money
+ *                     movement. Refused during maintenance.
  */
-export function assertCanWrite(kind: WriteKind, opts: { cashOnly?: boolean } = {}) {
+export function assertCanWrite(kind: WriteKind, opts: { rails?: boolean } = {}) {
   const access = snapshot;
   if (!access) return;
-  if (access.canWrite) return;
 
-  // Maintenance: a cash sale queued locally is still allowed, because the money
-  // has already changed hands. Nothing else is.
-  if (access.state === "maintenance" && kind === "sale" && opts.cashOnly) {
-    return;
-  }
+  if (!access.canWrite) throw new PlatformLockedError(access);
+  if (opts.rails && !access.canUseMoneyRails) throw new PlatformLockedError(access);
 
-  throw new PlatformLockedError(access);
+  void kind;
 }
 
 /** True when a write of this kind would be refused — for disabling buttons. */
-export function isWriteBlocked(kind: WriteKind, opts: { cashOnly?: boolean } = {}): boolean {
+export function isWriteBlocked(kind: WriteKind, opts: { rails?: boolean } = {}): boolean {
   try {
     assertCanWrite(kind, opts);
     return false;

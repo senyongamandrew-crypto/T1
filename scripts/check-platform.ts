@@ -9,8 +9,8 @@
  *      table with a `is_member()` policy would leak the platform to tenants.
  *   2. **The write guard** — with a suspended subscription in the snapshot, the
  *      real write functions (a sale, an expense, a stock receipt, a settings
- *      edit) must throw before touching a row; a cash sale during a maintenance
- *      window must still go through and queue.
+ *      edit) must throw before touching a row; during a maintenance window every
+ *      sale still goes through and queues, while the money rails refuse.
  *   3. **The app's own books** — every business in the seed has a subscription,
  *      a renewal request becomes one pending payment, and a queue conflict leaves
  *      one health log behind (and does not flood).
@@ -126,8 +126,11 @@ async function main() {
 
   const guard = read("lib/db/pos.ts");
   ok("a sale passes through the guard", /assertCanWrite\("sale"/.test(guard));
-  ok("only an all-cash sale is exempt", /cashOnly: onlyCash && !input\.escrow/.test(guard));
-  ok("the emergency till refuses anything but cash", /emergencyCash && !onlyCash/.test(guard));
+  ok("a sale tells the guard whether it needs the money rails", /assertCanWrite\("sale", \{ rails: usesRails \}\)/.test(guard));
+  ok(
+    "the rails flag is read from the tender, never from the total",
+    /clean\.some\(\(tender\) => tender\.method === "mtn_momo"/.test(guard),
+  );
 
   const guarded = [
     ["lib/db/mutations.ts", 4],
@@ -234,14 +237,17 @@ async function main() {
   }
   ok("a suspended shop cannot edit settings", blockedSettings);
 
-  // Maintenance: cash-only, and it must actually reach the ledger.
+  // Maintenance: the cloud pauses, the till does not.
   const maintenance = evaluateAccess({
     config: { ...configRow, maintenance_mode: true, maintenance_message: "Migrating", maintenance_ends_at: new Date().toISOString() },
     subscription: sub,
     business,
   });
   __setPlatformSnapshotForTests(maintenance);
-  ok("maintenance is not a write state", maintenance.canWrite === false && maintenance.canQueueCashSale === true);
+  ok(
+    "maintenance keeps local trade open and closes the money rails",
+    maintenance.canWrite === true && maintenance.canUseMoneyRails === false,
+  );
 
   let blockedMomo = false;
   try {
@@ -255,9 +261,8 @@ async function main() {
     ctx,
     lines: [line],
     tenders: [{ method: "cash", amount: product.sell_price }],
-    emergencyCash: true,
   });
-  ok("an emergency cash sale still goes through", Boolean(cashSale.sale.id), cashSale.sale.receipt_no);
+  ok("a cash sale still goes through during maintenance", Boolean(cashSale.sale.id), cashSale.sale.receipt_no);
   ok("and it is queued, not lost", (await db.outbox.where("entity").equals("sales").count()) > 0);
 
   let blockedMixed = false;
@@ -269,12 +274,15 @@ async function main() {
         { method: "cash", amount: 1_000 },
         { method: "mtn_momo", amount: product.sell_price - 1_000 },
       ],
-      emergencyCash: true,
     });
   } catch (err) {
-    blockedMixed = err instanceof Error && /cash only/i.test(err.message);
+    blockedMixed = err instanceof PlatformLockedError;
   }
-  ok("the emergency till refuses a split with MoMo", blockedMixed);
+  ok("one MoMo line is enough to refuse the whole sale", blockedMixed);
+  ok(
+    "the refusal is translated, never a raw code",
+    /platform\.toastMaintenance/.test(read("lib/platform/messages.ts")),
+  );
 
   // Back to normal for the rest of the run.
   __setPlatformSnapshotForTests(healthy);
@@ -312,7 +320,7 @@ async function main() {
 
   console.log(
     `\n${failures === 0 ? "✅ platform OK" : `❌ ${failures} failure${failures === 1 ? "" : "s"}`} — ` +
-      `5 tables · 7 enums · ${guarded.reduce((s, [, n]) => s + n, 0) + 1} guarded write paths · 1 emergency door`,
+      `5 tables · 7 enums · ${guarded.reduce((s, [, n]) => s + n, 0) + 1} guarded write paths · the till never closes`,
   );
   if (failures > 0) process.exitCode = 1;
 }

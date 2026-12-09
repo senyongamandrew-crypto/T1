@@ -42,18 +42,18 @@ export function CheckoutDialog({
   onOpenChange,
   lines,
   onComplete,
-  cashOnly = false,
+  moneyRailsBlocked = false,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   lines: CartLine[];
   onComplete: (result: CompletedSale, escrowMeta?: { pin: string; orderRef: string }) => void;
   /**
-   * Emergency till: the platform is in maintenance, so the only sale that can be
-   * trusted is one paid in cash at the counter. Everything else is hidden, not
-   * merely disabled — a greyed-out MoMo button invites a tap and a support call.
+   * Maintenance window: MoMo/Airtel collection and escrow need the cloud to
+   * confirm the money moved, so those two rows are paused — while cash and
+   * ebanja keep taking the sale. The till never stops.
    */
-  cashOnly?: boolean;
+  moneyRailsBlocked?: boolean;
 }) {
   const { t } = useI18n();
   const labels = useLabels();
@@ -144,7 +144,6 @@ export function CheckoutDialog({
               ? { name: buyerName.trim(), phone: buyerPhone }
               : null,
         note: note.trim() || null,
-        emergencyCash: cashOnly,
         escrow: escrowMode
           ? {
               buyer_name: buyerName,
@@ -207,7 +206,8 @@ export function CheckoutDialog({
           {!escrowMode ? (
             <>
               <div className="space-y-1.5">
-                {(cashOnly ? TENDERS.filter((tender) => tender.method === "cash") : TENDERS).map(({ method, icon: Icon }) => {
+                {TENDERS.map(({ method, icon: Icon }) => {
+                  const railsPaused = moneyRailsBlocked && (method === "mtn_momo" || method === "airtel_money");
                   const meta = PAYMENT_META[method];
                   const value = method === "cash" ? cash : method === "mtn_momo" ? mtn : method === "airtel_money" ? airtel : credit;
                   const setValue = method === "cash" ? setCash : method === "mtn_momo" ? setMtn : method === "airtel_money" ? setAirtel : setCredit;
@@ -241,15 +241,17 @@ export function CheckoutDialog({
                           inputMode="numeric"
                           value={value ? Number(parseAmount(value)).toLocaleString("en-UG") : ""}
                           onChange={(e) => setValue(e.target.value)}
-                          placeholder="0"
+                          placeholder={railsPaused ? t("pos.railsPaused") : "0"}
                           aria-label={labels.payment(method)}
+                          disabled={railsPaused}
                           className="h-11 pl-9 text-[13px] font-semibold tabular"
                         />
                       </div>
                       <button
                         type="button"
                         onClick={() => setExact(setValue, others)}
-                        className="h-11 shrink-0 rounded-lg border bg-card px-2.5 text-[10px] font-bold uppercase text-muted-foreground hover:bg-muted"
+                        disabled={railsPaused}
+                        className="h-11 shrink-0 rounded-lg border bg-card px-2.5 text-[10px] font-bold uppercase text-muted-foreground hover:bg-muted disabled:opacity-40"
                       >
                         {t("pos.exact")}
                       </button>
@@ -398,7 +400,7 @@ export function CheckoutDialog({
             </div>
           )}
 
-          {!cashOnly && (
+          {!moneyRailsBlocked && (
           <button
             type="button"
             onClick={() => setEscrowMode((v) => !v)}

@@ -35,7 +35,10 @@ export type AccessState =
   | "ok"
   /** Payment is late but inside the grace window: banner, still writable. */
   | "grace"
-  /** Platform-wide maintenance: the till is closed except for emergency cash. */
+  /**
+   * Platform-wide maintenance: the *cloud* is closed (sync, money rails, new
+   * devices). The shop's till is not — see `canWrite` below.
+   */
   | "maintenance"
   /** This shop may not write until it renews. Data stays readable. */
   | "locked";
@@ -44,10 +47,14 @@ export type LockReason = "suspended" | "trial_expired" | "past_due";
 
 export type PlatformAccess = {
   state: AccessState;
-  /** May the app write anything to the database? */
+  /** May the app write to its local database? False only when the shop is locked. */
   canWrite: boolean;
-  /** May the emergency till take cash (and queue it) while locked? */
-  canQueueCashSale: boolean;
+  /**
+   * May the app touch the money rails — MTN/Airtel collection and escrow?
+   * False during maintenance, because those need the cloud to confirm that the
+   * money actually moved. Cash and ebanja are local and stay open.
+   */
+  canUseMoneyRails: boolean;
   /** Why the till is limited; `null` when trading normally. */
   lockReason: LockReason | null;
   /** Everything the screens need, already resolved — no screen re-derives it. */
@@ -193,16 +200,20 @@ export function evaluateAccess(input: {
     supportPhone: config?.support_phone ?? null,
   };
 
-  // 1 · Maintenance closes the platform, not the shop's books.
+  // 1 · Maintenance pauses the cloud, never the counter.
+  //
+  // A maintenance window is a platform-side operation (a migration, a bad deploy
+  // being rolled back). It has no business stopping a duka from selling a bar of
+  // soap: the phone already holds the stock, the ledger and the ebanja book, so
+  // every local write stays open and the queue drains when the window ends. What
+  // does stop is anything that *requires* the server to have vetted it — sync,
+  // new-device activation, and the MoMo/Airtel/escrow rails.
   if (config?.maintenance_mode) {
     return {
       ...base,
       state: "maintenance",
-      canWrite: false,
-      // Emergency cash is the one write that survives: a customer is standing
-      // at the counter with money in hand, and the sale must still be recorded
-      // (locally, queued) so it is not lost.
-      canQueueCashSale: true,
+      canWrite: true,
+      canUseMoneyRails: false,
       lockReason: null,
       maintenance: {
         active: true,
@@ -221,7 +232,7 @@ export function evaluateAccess(input: {
       ...base,
       state: "locked",
       canWrite: false,
-      canQueueCashSale: false,
+      canUseMoneyRails: false,
       lockReason: "suspended",
       maintenance,
     };
@@ -233,7 +244,7 @@ export function evaluateAccess(input: {
       ...base,
       state: "locked",
       canWrite: false,
-      canQueueCashSale: false,
+      canUseMoneyRails: false,
       lockReason: "trial_expired",
       maintenance,
     };
@@ -248,7 +259,7 @@ export function evaluateAccess(input: {
         ...base,
         state: "locked",
         canWrite: false,
-        canQueueCashSale: false,
+        canUseMoneyRails: false,
         lockReason: "past_due",
         maintenance,
       };
@@ -257,7 +268,7 @@ export function evaluateAccess(input: {
       ...base,
       state: "grace",
       canWrite: true,
-      canQueueCashSale: true,
+      canUseMoneyRails: true,
       lockReason: null,
       maintenance,
       subscription: { ...base.subscription, graceDaysLeft: Math.max(0, graceLeft) },
@@ -268,7 +279,7 @@ export function evaluateAccess(input: {
     ...base,
     state: "ok",
     canWrite: true,
-    canQueueCashSale: true,
+    canUseMoneyRails: true,
     lockReason: null,
     maintenance,
   };

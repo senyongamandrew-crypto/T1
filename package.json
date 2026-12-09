@@ -2,7 +2,7 @@
   "name": "hax",
   "version": "0.1.0",
   "private": true,
-  "description": "Hax — offline-first Business OS for Ugandan MSMEs",
+  "description": "Hax \u2014 offline-first Business OS for Ugandan MSMEs",
   "scripts": {
     "dev": "next dev -H 0.0.0.0 -p 3000",
     "build": "next build",
@@ -15,7 +15,7 @@
     "check:credit": "tsx scripts/check-credit.ts",
     "check:branches": "tsx scripts/check-branches.ts",
     "icons": "node scripts/make-icons.mjs",
-    "db:init": "psql \"$DATABASE_URL\" -f supabase/migrations/0001_init.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0002_rls.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0003_shifts.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0004_pos_escrow.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0005_inventory.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0006_ledgers.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0007_growth.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0008_tenancy.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0009_multi_unit.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0010_platform.sql",
+    "db:init": "psql \"$DATABASE_URL\" -f supabase/migrations/0001_init.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0002_rls.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0003_shifts.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0004_pos_escrow.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0005_inventory.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0006_ledgers.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0007_growth.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0008_tenancy.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0009_multi_unit.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0010_platform.sql && psql \"$DATABASE_URL\" -f supabase/migrations/0011_control_center.sql",
     "db:seed": "psql \"$DATABASE_URL\" -f supabase/seed.sql",
     "check:shifts": "tsx scripts/check-shifts.ts",
     "check:pos": "tsx scripts/check-pos.ts",
@@ -25,9 +25,10 @@
     "check:growth": "tsx scripts/check-growth.ts",
     "check:i18n": "tsx scripts/check-i18n.ts",
     "check:tenancy": "tsx scripts/check-tenancy.ts",
-    "check:all": "tsx --test tests/*.test.ts && tsx scripts/check-i18n.ts && tsx scripts/check-ui.ts && tsx scripts/check-tenancy.ts && tsx scripts/check-db.ts && tsx scripts/check-seed.ts && tsx scripts/check-credit.ts && tsx scripts/check-branches.ts && tsx scripts/check-shifts.ts && tsx scripts/check-pos.ts && tsx scripts/check-voice.ts && tsx scripts/check-inventory.ts && tsx scripts/check-ledgers.ts && tsx scripts/check-growth.ts && tsx scripts/check-platform.ts && tsx scripts/check-dashboard.ts",
+    "check:all": "tsx --test tests/*.test.ts && tsx scripts/check-i18n.ts && tsx scripts/check-ui.ts && tsx scripts/check-tenancy.ts && tsx scripts/check-db.ts && tsx scripts/check-seed.ts && tsx scripts/check-credit.ts && tsx scripts/check-branches.ts && tsx scripts/check-shifts.ts && tsx scripts/check-pos.ts && tsx scripts/check-voice.ts && tsx scripts/check-inventory.ts && tsx scripts/check-ledgers.ts && tsx scripts/check-growth.ts && tsx scripts/check-platform.ts && tsx scripts/check-control.ts && tsx scripts/check-dashboard.ts",
     "check:ui": "tsx scripts/check-ui.ts",
-    "check:platform": "tsx scripts/check-platform.ts"
+    "check:platform": "tsx scripts/check-platform.ts",
+    "check:control": "tsx scripts/check-control.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",

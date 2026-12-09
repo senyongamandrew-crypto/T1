@@ -5,7 +5,7 @@
  * loses money if the answer is wrong:
  *
  *   1. a normal, paid-up shop sells;
- *   2. maintenance closes the till but still lets cash queue;
+ *   2. maintenance pauses the cloud and the money rails, never the till;
  *   3. a suspension locks writes and says why;
  *   4. a lapsed trial locks; a lapsed period gets a grace week first;
  *   5. a device that has never synced (no config, no subscription) still sells;
@@ -106,14 +106,14 @@ test("a paid-up shop trades normally", () => {
   const access = evaluateAccess({ config: config(), subscription: subscription(), business: business(), now: NOW });
   assert.equal(access.state, "ok");
   assert.equal(access.canWrite, true);
-  assert.equal(access.canQueueCashSale, true);
+  assert.equal(access.canUseMoneyRails, true);
   assert.equal(access.subscription.plan, "growth");
   assert.equal(access.subscription.smsCredits, 180);
   assert.equal(access.subscription.agentCode, "AGT-KLA-014");
   assert.equal(access.needsUpdate, false);
 });
 
-test("maintenance closes the till, but a cash sale may still queue", () => {
+test("maintenance pauses the cloud, never the till", () => {
   const access = evaluateAccess({
     config: config({ maintenance_mode: true, maintenance_message: "Migrating to a faster server", maintenance_ends_at: inDays(0.05) }),
     subscription: subscription(),
@@ -121,8 +121,8 @@ test("maintenance closes the till, but a cash sale may still queue", () => {
     now: NOW,
   });
   assert.equal(access.state, "maintenance");
-  assert.equal(access.canWrite, false);
-  assert.equal(access.canQueueCashSale, true, "the customer at the counter waits for nobody");
+  assert.equal(access.canWrite, true, "the shop keeps selling in IndexedDB");
+  assert.equal(access.canUseMoneyRails, false, "MoMo and escrow need the server to confirm");
   assert.equal(access.maintenance.message, "Migrating to a faster server");
   assert.ok(access.maintenance.resumesAt);
   assert.equal(access.lockReason, null, "maintenance is not a billing problem");
@@ -148,7 +148,7 @@ test("a suspension locks writes, explains itself and never touches the queue", (
   });
   assert.equal(access.state, "locked");
   assert.equal(access.canWrite, false);
-  assert.equal(access.canQueueCashSale, false);
+  assert.equal(access.canUseMoneyRails, false);
   assert.equal(access.lockReason, "suspended");
   assert.equal(lockMessageKey(access.lockReason), "platform.lockedSuspended");
 });

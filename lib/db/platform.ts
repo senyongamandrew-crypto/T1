@@ -18,7 +18,6 @@
 import { getDb, getMeta, setMeta } from "./index";
 import { enqueue } from "./sync";
 import { newId } from "@/lib/utils";
-import { isEmergencyTill } from "@/lib/platform/state";
 import { evaluateAccess, priceFor, type PlatformAccess } from "@/lib/platform/access";
 import { APP_VERSION } from "@/lib/platform/access";
 import type {
@@ -238,9 +237,4 @@ export async function dismissAnnouncement(text: string) {
 export async function isAnnouncementDismissed(text: string): Promise<boolean> {
   const seen = await getMeta<string>(ANNOUNCEMENT_KEY);
   return seen === text;
-}
-
-/** Whether this session is in the emergency cash-only till. */
-export function inEmergencyTill(): boolean {
-  return isEmergencyTill();
 }
