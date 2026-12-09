@@ -126,9 +126,13 @@ export function whatsappLink(text: string, phone?: string | null): string {
 }
 
 /**
- * Visible order link shown to the buyer. It is scoped to the tenant, so a buyer
- * of shop A can never land on shop B's order page, and no shop's branding is
- * baked into the domain.
+ * Visible order link shown to the buyer: `/pay?b=<business>&o=<order>`.
+ *
+ * Query parameters rather than path segments on purpose. The whole app is
+ * statically exportable (that is how it ships as an Android app through
+ * Capacitor), and a dynamic `[businessId]/[orderRef]` route cannot be exported
+ * without inventing parameters at build time. The tenant scope is unchanged: the
+ * page refuses an order whose business id does not match.
  */
 export function escrowLink(orderRef: string, businessId?: string | null): string {
   // `window` can exist without `location` (workers, test shims, prerender), so
@@ -137,7 +141,8 @@ export function escrowLink(orderRef: string, businessId?: string | null): string
     typeof window !== "undefined" && window.location?.origin
       ? window.location.origin
       : "https://app.hax.ug";
-  return businessId
-    ? `${origin}/pay/${businessId}/${orderRef}`
-    : `${origin}/pay/${orderRef}`;
+  const query = new URLSearchParams();
+  if (businessId) query.set("b", businessId);
+  query.set("o", orderRef);
+  return `${origin}/pay?${query.toString()}`;
 }

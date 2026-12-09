@@ -25,10 +25,12 @@
     "check:growth": "tsx scripts/check-growth.ts",
     "check:i18n": "tsx scripts/check-i18n.ts",
     "check:tenancy": "tsx scripts/check-tenancy.ts",
-    "check:all": "tsx --test tests/*.test.ts && tsx scripts/check-i18n.ts && tsx scripts/check-ui.ts && tsx scripts/check-tenancy.ts && tsx scripts/check-db.ts && tsx scripts/check-seed.ts && tsx scripts/check-credit.ts && tsx scripts/check-branches.ts && tsx scripts/check-shifts.ts && tsx scripts/check-pos.ts && tsx scripts/check-voice.ts && tsx scripts/check-inventory.ts && tsx scripts/check-ledgers.ts && tsx scripts/check-growth.ts && tsx scripts/check-platform.ts && tsx scripts/check-control.ts && tsx scripts/check-dashboard.ts",
+    "check:all": "tsx --test tests/*.test.ts && tsx scripts/check-i18n.ts && tsx scripts/check-ui.ts && tsx scripts/check-tenancy.ts && tsx scripts/check-db.ts && tsx scripts/check-seed.ts && tsx scripts/check-credit.ts && tsx scripts/check-branches.ts && tsx scripts/check-shifts.ts && tsx scripts/check-pos.ts && tsx scripts/check-voice.ts && tsx scripts/check-inventory.ts && tsx scripts/check-ledgers.ts && tsx scripts/check-growth.ts && tsx scripts/check-platform.ts && tsx scripts/check-control.ts && tsx scripts/check-pwa.ts && tsx scripts/check-dashboard.ts",
     "check:ui": "tsx scripts/check-ui.ts",
     "check:platform": "tsx scripts/check-platform.ts",
-    "check:control": "tsx scripts/check-control.ts"
+    "check:control": "tsx scripts/check-control.ts",
+    "build:static": "HAX_STATIC=1 next build",
+    "check:pwa": "tsx scripts/check-pwa.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",

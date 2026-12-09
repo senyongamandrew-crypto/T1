@@ -1,18 +1,39 @@
 /*
  * Hax service worker — low-bandwidth, offline-first.
  *
+ * This file is what makes the installed app open without a network. It is also
+ * why installing is a real convenience and not a cosmetic shortcut: the shell,
+ * the manifest and the icons are cached on first load, so a phone that loses
+ * signal keeps a working till.
+ *
  * Strategy:
  *   navigation  -> network first, fall back to the cached shell, then /offline
  *   static/_next-> stale-while-revalidate (hashed filenames make this safe)
  *   everything else -> network, no cache
  *
- * Data is NOT cached here: the app owns its data in IndexedDB.
+ * Data is NOT cached here: the app owns its data in IndexedDB, which is what
+ * survives the app being closed, updated or installed.
+ *
+ * VERSION is bumped whenever the shell list or the strategy changes; the activate
+ * handler then deletes every cache that does not start with it.
  */
-const VERSION = "hax-v1";
+const VERSION = "hax-v2";
 const SHELL_CACHE = `${VERSION}-shell`;
 const STATIC_CACHE = `${VERSION}-static`;
 
-const SHELL_URLS = ["/home", "/sell", "/stock", "/ledgers", "/growth", "/offline"];
+/** The screens a cashier can reach with no signal, plus what install needs. */
+const SHELL_URLS = [
+  "/home",
+  "/sell",
+  "/stock",
+  "/ledgers",
+  "/growth",
+  "/offline",
+  "/manifest.webmanifest",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/apple-touch-icon.png",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -42,7 +63,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // App routes
+  // App routes: fresh when there is signal, the cached shell when there is not.
   if (request.mode === "navigate") {
     event.respondWith(
       (async () => {
@@ -52,16 +73,24 @@ self.addEventListener("fetch", (event) => {
           cache.put(request, fresh.clone());
           return fresh;
         } catch {
-          const cached = (await caches.match(request)) || (await caches.match("/home"));
-          return cached || caches.match("/offline");
+          return (
+            (await caches.match(request)) ||
+            (await caches.match("/home")) ||
+            (await caches.match("/offline")) ||
+            new Response("Offline", { status: 503, headers: { "Content-Type": "text/plain" } })
+          );
         }
       })(),
     );
     return;
   }
 
-  // Build assets and icons
-  if (url.pathname.startsWith("/_next/static") || url.pathname.match(/\.(png|svg|woff2?|css|js)$/)) {
+  // Build assets, icons and the manifest
+  if (
+    url.pathname.startsWith("/_next/static") ||
+    url.pathname === "/manifest.webmanifest" ||
+    url.pathname.match(/\.(png|svg|woff2?|css|js)$/)
+  ) {
     event.respondWith(
       (async () => {
         const cache = await caches.open(STATIC_CACHE);
@@ -78,6 +107,7 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
+// A new build can ask the waiting worker to take over after the first reload.
 self.addEventListener("message", (event) => {
   if (event.data === "SKIP_WAITING") self.skipWaiting();
 });

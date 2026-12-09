@@ -108,7 +108,7 @@ renders the **active business row**:
 * `BusinessMark` shows the uploaded logo, then the emoji, and only falls back to
   the platform tile when a business has neither.
 * Receipts skip a missing phone or TIN instead of printing `null`.
-* The escrow pay link is `…/pay/{business_id}/{order_ref}`, so a buyer can never
+* The escrow pay link is `…/pay?b={business_id}&o={order_ref}`, so a buyer can never
   land in another shop, and no shop name is baked into a domain.
 * Reminders print the shop's own collection number.
 

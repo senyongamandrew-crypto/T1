@@ -310,7 +310,7 @@ async function main() {
   );
   ok(
     "the escrow pay link is scoped to one shop and one order",
-    escrowLink("ORD-7781", ctx.business_id).endsWith(`/pay/${ctx.business_id}/ORD-7781`),
+    escrowLink("ORD-7781", ctx.business_id).endsWith(`/pay?b=${ctx.business_id}&o=ORD-7781`),
     escrowLink("ORD-7781", ctx.business_id),
   );
 
