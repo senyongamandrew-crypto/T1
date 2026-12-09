@@ -1,0 +1,140 @@
+"use client";
+
+import Dexie, { type Table } from "dexie";
+import type {
+  AuditLog,
+  Branch,
+  Business,
+  Category,
+  CreditEntry,
+  Customer,
+  Device,
+  EfrisRecord,
+  EscrowTransaction,
+  Expense,
+  MetaRow,
+  MomoMessage,
+  OutboxOp,
+  Payment,
+  CategoryTemplate,
+  Product,
+  ProductSellingUnit,
+  PurchaseOrder,
+  Sale,
+  SaleItem,
+  Shift,
+  StockBatch,
+  StockLevel,
+  StockMovement,
+  Supplier,
+  TaxObligation,
+  UserRoleRecord,
+  BusinessSubscription,
+  PlatformConfig,
+  SubscriptionPayment,
+  SystemHealthLog,
+} from "@/types/domain";
+import { DB_NAME, SCHEMA_VERSION, STORES, STORES_V5, STORES_V6, STORES_V7, STORES_V8 } from "./schema";
+
+export class HaxDatabase extends Dexie {
+  businesses!: Table<Business, string>;
+  branches!: Table<Branch, string>;
+  users_roles!: Table<UserRoleRecord, string>;
+  categories!: Table<Category, string>;
+  products!: Table<Product, string>;
+  product_units!: Table<ProductSellingUnit, string>;
+  category_templates!: Table<CategoryTemplate, string>;
+  stock_levels!: Table<StockLevel, string>;
+  stock_batches!: Table<StockBatch, string>;
+  stock_movements!: Table<StockMovement, string>;
+  sales!: Table<Sale, string>;
+  sale_items!: Table<SaleItem, string>;
+  payments!: Table<Payment, string>;
+  customers!: Table<Customer, string>;
+  customers_credit_ledger!: Table<CreditEntry, string>;
+  expenses!: Table<Expense, string>;
+  momo_parsed_messages!: Table<MomoMessage, string>;
+  efris_tax_records!: Table<EfrisRecord, string>;
+  escrow_transactions!: Table<EscrowTransaction, string>;
+  audit_logs!: Table<AuditLog, string>;
+  devices!: Table<Device, string>;
+  suppliers!: Table<Supplier, string>;
+  purchase_orders!: Table<PurchaseOrder, string>;
+  tax_obligations!: Table<TaxObligation, string>;
+  shifts!: Table<Shift, string>;
+  outbox!: Table<OutboxOp, string>;
+  /** Server-owned platform mirrors (0010_platform.sql). */
+  platform_config!: Table<PlatformConfig, string>;
+  business_subscriptions!: Table<BusinessSubscription, string>;
+  subscription_payments!: Table<SubscriptionPayment, string>;
+  system_health_logs!: Table<SystemHealthLog, string>;
+  meta!: Table<MetaRow, string>;
+
+  constructor() {
+    super(DB_NAME);
+    this.version(5).stores(STORES_V5);
+    this.version(6)
+      .stores(STORES_V6)
+      .upgrade(async (tx) => {
+        // v5 → v6: `product_batches` becomes `stock_batches` with base-unit
+        // quantities and a four-decimal per-base-unit cost. Existing rows keep
+        // their numbers (a v5 quantity was already counted in the product's
+        // own package) and gain the new bookkeeping fields.
+        const legacy = tx.table("product_batches");
+        const rows = (await legacy.toArray()) as Record<string, unknown>[];
+        if (rows.length && tx.db.tables.some((t) => t.name === "stock_batches")) {
+          await tx
+            .table("stock_batches")
+            .bulkPut(
+              rows.map((row) => ({
+                ...row,
+                supplier_id: (row.supplier_id as string | null) ?? null,
+                batch_number: (row.batch_number as string | null) ?? (row.batch_no as string | null) ?? null,
+                buying_cost_per_base_unit: Number(row.buying_cost_per_base_unit ?? row.cost_price ?? 0),
+                initial_base_qty: Number(row.initial_base_qty ?? row.quantity ?? 0),
+                remaining_base_qty: Number(row.remaining_base_qty ?? row.quantity ?? 0),
+                note: (row.note as string | null) ?? null,
+                sync_status: (row.sync_status as string | null) ?? "synced",
+                version: Number(row.version ?? 1),
+                updated_at: (row.updated_at as string | null) ?? (row.created_at as string | null) ?? new Date().toISOString(),
+                deleted_at: (row.deleted_at as string | null) ?? null,
+                last_device_id: (row.last_device_id as string | null) ?? null,
+              })),
+            );
+        }
+      });
+    // v7 drops the copied-out store. Deleting it here (rather than in v6)
+    // keeps the rows readable while the copy above is still running.
+    this.version(7).stores(STORES_V7);
+    // v8 is additive: four platform mirrors, no existing store touched, so an
+    // upgrade cannot lose a shop's rows.
+    this.version(8).stores(STORES_V8);
+  }
+}
+
+let _db: HaxDatabase | null = null;
+
+/** Lazy singleton — safe during SSR where indexedDB does not exist. */
+export function getDb(): HaxDatabase {
+  if (typeof window === "undefined") {
+    throw new Error("getDb() is client-only. Guard with a mounted check.");
+  }
+  if (!_db) _db = new HaxDatabase();
+  return _db;
+}
+
+export function hasIndexedDb(): boolean {
+  return typeof window !== "undefined" && "indexedDB" in window;
+}
+
+/** Read a meta value (seed version, last pull cursor…). */
+export async function getMeta<T = unknown>(key: string): Promise<T | undefined> {
+  const row = await getDb().meta.get(key);
+  return row?.value as T | undefined;
+}
+
+export async function setMeta(key: string, value: unknown) {
+  await getDb().meta.put({ key, value, updated_at: new Date().toISOString() });
+}
+
+export * from "./schema";

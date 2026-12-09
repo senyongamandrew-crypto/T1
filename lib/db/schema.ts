@@ -1,0 +1,136 @@
+/**
+ * Dexie schema — the offline mirror of the Postgres database.
+ *
+ * Rules:
+ *  - Table names match the Postgres table names exactly (1:1 sync mapping).
+ *  - Index every field the UI filters or sorts on, so a shop with 5,000
+ *    products still opens instantly on a 1GB-RAM Android.
+ *  - Compound indexes use Dexie's `[a+b]` syntax, e.g. `[branch_id+sale_at]`.
+ *  - No index on JSON blobs (settings/payload) — they are read as whole rows.
+ */
+import type Dexie from "dexie";
+
+export const DB_NAME = "hax_v1";
+/**
+ * v6 renamed `product_batches` to `stock_batches` and added selling units and
+ * category templates. v7 drops the legacy store once its rows have been copied
+ * (Dexie cannot rename a store in place, so the copy needs both alive).
+ * v8 adds the platform mirrors — config, subscription, payments, health — so a
+ * shop with no network still knows whether it may trade.
+ */
+export const SCHEMA_VERSION = 8;
+
+/** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
+export const STORES = {
+  businesses: "id, name",
+  branches: "id, business_id, is_default, code",
+  users_roles: "id, business_id, user_id, role, branch_id",
+  categories: "id, business_id, sort_order",
+  products:
+    "id, business_id, sku, barcode, name, category_id, base_unit, [business_id+is_active]",
+  /** Sellable packages per product: single piece, quarter kg, sack, carton. */
+  product_units:
+    "id, business_id, branch_id, product_id, barcode, is_default_sale_unit, [product_id+sort_order], [business_id+barcode], [branch_id+product_id]",
+  /** Which fields a shop type sees (expiry, batches, sizes, fractions). */
+  category_templates: "code, sort_order",
+  stock_levels: "id, business_id, branch_id, product_id, [branch_id+product_id]",
+  stock_batches:
+    "id, business_id, branch_id, product_id, supplier_id, batch_number, expiry_date, received_at, [branch_id+product_id], [branch_id+expiry_date], [business_id+supplier_id]",
+  stock_movements:
+    "id, business_id, branch_id, product_id, movement_type, reference_id, occurred_at, sync_status, [branch_id+occurred_at]",
+  sales:
+    "id, business_id, branch_id, receipt_no, sale_at, status, customer_id, sync_status, client_uuid, [branch_id+sale_at], [business_id+status]",
+  sale_items: "id, sale_id, business_id, product_id, [sale_id+product_id]",
+  payments:
+    "id, business_id, branch_id, sale_id, customer_id, expense_id, method, paid_at, direction, sync_status, reconciled",
+  customers: "id, business_id, phone, name, [business_id+phone]",
+  customers_credit_ledger:
+    "id, business_id, branch_id, customer_id, entry_type, occurred_at, sync_status, [customer_id+occurred_at]",
+  expenses:
+    "id, business_id, branch_id, category, spent_at, sync_status, [branch_id+spent_at]",
+  momo_parsed_messages:
+    "id, business_id, provider, status, message_at, transaction_id",
+  efris_tax_records: "id, business_id, branch_id, sale_id, status, submitted_at",
+  escrow_transactions: "id, business_id, branch_id, sale_id, status, held_at",
+  audit_logs: "id, business_id, branch_id, action, table_name, created_at, [business_id+created_at]",
+  devices: "id, business_id, last_seen_at",
+  suppliers: "id, business_id, name, [business_id+name]",
+  purchase_orders:
+    "id, business_id, branch_id, supplier_id, status, po_no, created_at, [business_id+status]",
+  tax_obligations: "id, business_id, kind, due_date, status",
+  shifts:
+    "id, business_id, branch_id, status, opened_at, opened_by, [branch_id+opened_at]",
+  /** Client-only: the write-ahead queue that drains to Postgres. */
+  outbox: "id, business_id, entity, entity_id, status, created_at, [status+created_at]",
+  /** Platform mirrors: read-mostly, owned by the server. See 0010_platform.sql. */
+  platform_config: "id",
+  business_subscriptions: "id, business_id, status, plan_tier, [business_id+status]",
+  subscription_payments:
+    "id, business_id, subscription_id, status, created_at, [business_id+created_at]",
+  system_health_logs:
+    "log_id, business_id, severity, created_at, resolved_at, [business_id+created_at]",
+  /** Client-only: seed version, session prefs, last pull cursor. */
+  meta: "key",
+} satisfies Record<string, string>;
+
+/** The v5 shape, kept so an existing phone can be upgraded in place. */
+export const STORES_V5 = {
+  ...STORES,
+  products: "id, business_id, sku, barcode, name, category_id, [business_id+is_active]",
+  product_batches:
+    "id, business_id, branch_id, product_id, expiry_date, received_at, [branch_id+product_id], [branch_id+expiry_date]",
+} as Record<string, string>;
+
+/** v6: the new stores exist alongside the legacy one being copied out of. */
+export const STORES_V6 = {
+  ...STORES,
+  product_batches: "id, business_id, branch_id, product_id, expiry_date, received_at",
+} as Record<string, string>;
+
+/**
+ * v7: the legacy store is dropped. Dexie deletes a store by mapping it to
+ * `null` — omitting it from the map would leave the data behind.
+ */
+export const STORES_V7 = {
+  ...STORES,
+  product_batches: null,
+} as Record<string, string | null>;
+
+export type TableName = keyof typeof STORES;
+
+/**
+ * Tables the Cashier role must not be able to read locally.
+ * Mirrors the RLS policies in supabase/migrations/0002_rls.sql.
+ */
+export const CASHIER_RESTRICTED_TABLES: TableName[] = ["audit_logs"];
+
+export const SYNCABLE_TABLES: TableName[] = [
+  "branches",
+  "users_roles",
+  "categories",
+  "products",
+  "product_units",
+  "stock_levels",
+  "stock_batches",
+  "stock_movements",
+  "suppliers",
+  "purchase_orders",
+  "sales",
+  "sale_items",
+  "payments",
+  "customers",
+  "customers_credit_ledger",
+  "expenses",
+  "momo_parsed_messages",
+  "efris_tax_records",
+  "escrow_transactions",
+  "shifts",
+  "audit_logs",
+];
+
+/** v8: the platform mirrors, additive only — no store changes shape. */
+export const STORES_V8 = { ...STORES } as Record<string, string | null>;
+
+export function buildStores(db: Dexie) {
+  return STORES;
+}

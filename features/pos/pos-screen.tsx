@@ -1,0 +1,378 @@
+"use client";
+
+import * as React from "react";
+import { ScanLine, ShoppingBag, ShoppingCart, WifiOff } from "lucide-react";
+import { toast } from "sonner";
+import { useSession } from "@/components/providers/session-provider";
+import { usePlatform } from "@/components/providers/platform-provider";
+import { useI18n } from "@/lib/i18n/provider";
+import { ugx } from "@/lib/format";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import type { CompletedSale } from "@/lib/db/pos";
+import type { EscrowTransaction, ProductSellingUnit } from "@/types/domain";
+import { addToCart, removeLine, stepLine, cartBaseQty, multiplierOf } from "@/lib/pos/cart";
+import { usePosData } from "./use-pos-data";
+import { ProductBrowser } from "./product-grid";
+import { CartPanel, cartTotals, type CartLine } from "./cart-panel";
+import { VoiceEntryDialog } from "./voice-entry";
+import { CheckoutDialog } from "./checkout-dialog";
+import { ReceiptDialog } from "./receipt-dialog";
+import { EscrowQueue, EscrowShareDialog } from "./escrow";
+import { ShiftPanel } from "./shift-panel";
+import type { PosProduct } from "./use-pos-data";
+
+export function PosScreen() {
+  const { t } = useI18n();
+  const { business, branch, can } = useSession();
+  const { access } = usePlatform();
+  /**
+   * Maintenance window: this screen is only reachable through the emergency
+   * door, so it takes cash and nothing else. The guard in `completeSale` is the
+   * backstop; hiding the other tenders is the courtesy.
+   */
+  // Maintenance pauses the money rails, never the till.
+  const moneyRailsBlocked = access.state === "maintenance";
+  const data = usePosData(business?.id, branch?.id);
+
+  const [lines, setLines] = React.useState<CartLine<PosProduct>[]>([]);
+  const [query, setQuery] = React.useState("");
+  const [category, setCategory] = React.useState<string | null>(null);
+  const [voiceOpen, setVoiceOpen] = React.useState(false);
+  const [scanOpen, setScanOpen] = React.useState(false);
+  const [scanValue, setScanValue] = React.useState("");
+  const [checkoutOpen, setCheckoutOpen] = React.useState(false);
+  const [cartOpen, setCartOpen] = React.useState(false);
+  const [receipt, setReceipt] = React.useState<CompletedSale | null>(null);
+  const [receiptOpen, setReceiptOpen] = React.useState(false);
+  const [escrowShare, setEscrowShare] = React.useState<{
+    pin: string;
+    orderRef: string;
+    escrow: EscrowTransaction;
+  } | null>(null);
+
+  const totals = cartTotals(lines);
+
+  /**
+   * Add packages to the cart. The stock guard is in base units across every
+   * pack size, so "one sack" and "three half-kilos" of the same flour cannot
+   * together promise more than the shelf holds.
+   */
+  const addProduct = React.useCallback(
+    (
+      product: PosProduct,
+      unit: ProductSellingUnit | null = product.sell_unit,
+      quantity = 1,
+      unitPrice?: number,
+    ) => {
+      setLines((prev) => {
+        const result = addToCart({ lines: prev, product, unit, quantity, unitPrice });
+        if (result.status === "stock") {
+          const free = Math.floor(
+            Math.max(0, product.base_stock - cartBaseQty(prev, product.id)) /
+              multiplierOf(unit),
+          );
+          toast.warning(
+            free > 0
+              ? `${product.name}: only ${free} left in that pack`
+              : `${product.name}: not enough stock`,
+          );
+        }
+        return result.lines;
+      });
+    },
+    [],
+  );
+
+  const inc = (key: string) =>
+    setLines((prev) => stepLine(prev, key, 1));
+  const dec = (key: string) => setLines((prev) => stepLine(prev, key, -1));
+  const remove = (key: string) => setLines((prev) => removeLine(prev, key));
+
+  /* Scanning / typing a barcode ------------------------------------------ */
+  /**
+   * A barcode belongs to a *package*, not only to a product: the same sugar has
+   * one code on the sack and another on the half-kilo. Scanning either puts the
+   * right pack in the cart.
+   */
+  const findByCode = (
+    code: string,
+  ): { product: PosProduct; unit: ProductSellingUnit | null } | undefined => {
+    const clean = code.trim().toLowerCase();
+    if (!clean) return undefined;
+    for (const product of data?.products ?? []) {
+      const unitHit = product.units.find((u) => u.barcode?.toLowerCase() === clean);
+      if (unitHit) return { product, unit: unitHit };
+      if (
+        product.barcode?.toLowerCase() === clean ||
+        product.sku.toLowerCase() === clean ||
+        product.id.toLowerCase() === clean
+      ) {
+        return { product, unit: product.sell_unit };
+      }
+    }
+    return undefined;
+  };
+
+  const handleSearchEnter = () => {
+    const found = findByCode(query);
+    if (found) {
+      addProduct(found.product, found.unit);
+      setQuery("");
+    }
+  };
+
+  const handleScanSubmit = () => {
+    const found = findByCode(scanValue);
+    if (found) {
+      addProduct(found.product, found.unit);
+      toast.success(`+ ${found.product.name}`, {
+        description: found.unit ? found.unit.unit_name : (found.product.barcode ?? found.product.sku),
+      });
+      setScanValue("");
+    } else {
+      toast.error(t("pos.scanNoMatch", { code: scanValue }));
+    }
+  };
+
+  /* Post-sale ------------------------------------------------------------- */
+  function handleComplete(result: CompletedSale, meta?: { pin: string; orderRef: string }) {
+    setLines([]);
+    setReceipt(result);
+    if (meta && result.escrow) {
+      setEscrowShare({ pin: meta.pin, orderRef: meta.orderRef, escrow: result.escrow });
+      setReceiptOpen(false);
+    } else {
+      setReceiptOpen(true);
+    }
+  }
+
+  if (!data) return <PosSkeleton />;
+
+  return (
+    <div className="space-y-3 pb-24 lg:pb-0">
+      {/* header ------------------------------------------------------------ */}
+      <div className="flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="truncate font-display text-[22px] font-bold leading-tight tracking-tight">
+            {t("pos.title")}
+          </h1>
+          <p className="mt-0.5 text-[11px] font-medium text-muted-foreground">
+            {t("dash.txCount", { count: data.today.count })} · {ugx(data.today.total)}
+          </p>
+        </div>
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wide text-success">
+          <WifiOff className="size-3.5" aria-hidden />
+          {t("pos.offlineReady")}
+        </span>
+      </div>
+
+      {/* A cashier has no dashboard, so the drawer lives on the till. */}
+      {!can("report.view") ? <ShiftPanel compact /> : null}
+
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0">
+          <ProductBrowser
+            products={data.products}
+            categories={data.categories}
+            query={query}
+            onQuery={setQuery}
+            category={category}
+            onCategory={setCategory}
+            onPick={(p, unit) => addProduct(p, unit)}
+            onVoice={() => setVoiceOpen(true)}
+            onScan={() => {
+              setScanValue("");
+              setScanOpen(true);
+            }}
+          />
+        </div>
+
+        {/* desktop cart ---------------------------------------------------- */}
+        <aside className="hidden lg:block">
+          <div className="hax-card sticky top-20 flex max-h-[calc(100dvh-6rem)] flex-col p-3">
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="font-display text-[13px] font-bold">{t("sell.cart")}</h2>
+              <span className="text-[10px] font-semibold text-muted-foreground">
+                {t("pos.cartLines", { count: totals.count })}
+              </span>
+            </div>
+            <CartPanel
+              lines={lines}
+              onInc={inc}
+              onDec={dec}
+              onRemove={remove}
+              onCharge={() => setCheckoutOpen(true)}
+              onClear={() => setLines([])}
+              className="min-h-0 flex-1"
+            />
+          </div>
+        </aside>
+      </div>
+
+      {/* escrow queue ------------------------------------------------------ */}
+      <EscrowQueue escrows={data.heldEscrows} />
+
+      {/* mobile cart bar --------------------------------------------------- */}
+      {lines.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setCartOpen(true)}
+          className="fixed inset-x-3 bottom-[76px] z-30 flex items-center gap-2.5 rounded-lg border border-brand bg-brand px-3 py-2.5 text-brand-foreground shadow-raised lg:hidden"
+        >
+          <span className="relative flex size-8 items-center justify-center rounded-lg bg-black/15">
+            <ShoppingCart className="size-4" />
+            <span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-ink text-[9px] font-bold text-background">
+              {totals.count}
+            </span>
+          </span>
+          <span className="min-w-0 flex-1 text-left">
+            <span className="block text-[12px] font-bold leading-tight">
+              {t("pos.viewCart")}
+            </span>
+            <span className="block text-[10px] opacity-80">
+              {t("pos.charge", { amount: ugx(totals.total) })}
+            </span>
+          </span>
+          <span className="shrink-0 font-display text-[15px] font-bold tabular">
+            {ugx(totals.total)}
+          </span>
+        </button>
+      )}
+
+      {/* mobile cart sheet -------------------------------------------------- */}
+      <Dialog open={cartOpen} onOpenChange={setCartOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <ShoppingBag className="size-4" />
+              {t("sell.cart")}
+            </DialogTitle>
+            <DialogDescription>{t("pos.cartLines", { count: totals.count })}</DialogDescription>
+          </DialogHeader>
+          <CartPanel
+            lines={lines}
+            onInc={inc}
+            onDec={dec}
+            onRemove={remove}
+            onCharge={() => {
+              setCartOpen(false);
+              setCheckoutOpen(true);
+            }}
+            onClear={() => {
+              setLines([]);
+              setCartOpen(false);
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+
+      {/* scan dialog -------------------------------------------------------- */}
+      <Dialog open={scanOpen} onOpenChange={setScanOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <ScanLine className="size-4" />
+              {t("sell.scan")}
+            </DialogTitle>
+            <DialogDescription>{t("pos.scanPrompt")}</DialogDescription>
+          </DialogHeader>
+          <Input
+            value={scanValue}
+            onChange={(e) => setScanValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleScanSubmit();
+              }
+            }}
+            autoFocus
+            inputMode="numeric"
+            placeholder="6001234500011"
+            className="h-12 text-center font-mono text-[15px] tabular"
+          />
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setScanOpen(false)} className="flex-1">
+              {t("common.close")}
+            </Button>
+            <Button onClick={handleScanSubmit} disabled={!scanValue} className="flex-1">
+              {t("common.add")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* dialogs ------------------------------------------------------------ */}
+      <VoiceEntryDialog
+        open={voiceOpen}
+        onOpenChange={setVoiceOpen}
+        products={data.products}
+        onAdd={(parsed) => {
+          for (const line of parsed) {
+            if (!line.product) continue;
+            addProduct(line.product, line.unit, line.quantity, line.unitPrice ?? undefined);
+          }
+        }}
+      />
+
+      <CheckoutDialog
+        open={checkoutOpen}
+        onOpenChange={setCheckoutOpen}
+        lines={lines}
+        onComplete={handleComplete}
+        moneyRailsBlocked={moneyRailsBlocked}
+      />
+
+      <ReceiptDialog
+        result={receipt}
+        open={receiptOpen}
+        onClose={() => setReceiptOpen(false)}
+        onNewSale={() => {
+          setReceiptOpen(false);
+          setReceipt(null);
+        }}
+      />
+
+      <EscrowShareDialog
+        data={escrowShare}
+        onClose={() => setEscrowShare(null)}
+        onDone={() => {
+          setEscrowShare(null);
+          setReceiptOpen(true);
+        }}
+      />
+
+      {!can("sale.create") && (
+        <p className="text-center text-[11px] text-destructive">{t("common.notAllowed")}</p>
+      )}
+    </div>
+  );
+}
+
+function PosSkeleton() {
+  return (
+    <div className="space-y-3">
+      <Skeleton className="h-5 w-28" />
+      <Skeleton className="h-11 rounded-lg" />
+      <div className="flex gap-1.5">
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-7 w-20 rounded-md" />
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+        {Array.from({ length: 12 }).map((_, i) => (
+          <Skeleton key={i} className="h-[92px] rounded-lg" />
+        ))}
+      </div>
+    </div>
+  );
+}
+

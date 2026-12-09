@@ -1,0 +1,860 @@
+/**
+ * Row shapes shared by Postgres (supabase/migrations) and IndexedDB (lib/db).
+ * Field names are snake_case on purpose: a local row can be POSTed to PostgREST
+ * without a mapping layer, which removes a whole class of sync bugs.
+ */
+import type {
+  AuditAction,
+  CreditEntryType,
+  EfrisStatus,
+  EscrowStatus,
+  ExpenseCategory,
+  MomoMessageStatus,
+  MomoProvider,
+  PaymentMethod,
+  SaleStatus,
+  StockMovementType,
+  SyncStatus,
+  TaxKind,
+  UserRole,
+} from "@/lib/domain";
+
+/** Every mutable, syncable row carries this block. */
+export type SyncColumns = {
+  /** Server truth marker for the offline queue. */
+  sync_status: SyncStatus;
+  /** Optimistic-concurrency counter — server rejects stale writes. */
+  version: number;
+  created_at: string;
+  updated_at: string;
+  /** Soft delete: rows are never hard-deleted after a sale references them. */
+  deleted_at: string | null;
+  /** Device that last wrote this row (audit + conflict diagnosis). */
+  last_device_id: string | null;
+};
+
+/**
+ * The seven categories the onboarding wizard offers. The category is not just a
+ * label: it decides which product features are switched on (expiry and batches
+ * for a pharmacy, sizes and colours for a boutique, bulk-to-unit pricing for a
+ * wholesaler) and which starter catalogue is offered.
+ */
+export const BUSINESS_CATEGORIES = [
+  "retail",
+  "pharmacy",
+  "hardware",
+  "boutique",
+  "wholesale",
+  "agro_inputs",
+  "food_beverage",
+] as const;
+export type BusinessCategory = (typeof BUSINESS_CATEGORIES)[number];
+/** Historical name for the same union — one column, one meaning. */
+export type BusinessType = BusinessCategory;
+
+export type PlanCode = "starter" | "growth" | "pro";
+export type PlanStatus = "trial" | "active" | "past_due" | "cancelled";
+
+/**
+ * Everything a business configures about itself. Stored as JSONB so a new
+ * setting ships without a migration, but typed here so the UI cannot invent
+ * keys or read a string where a number belongs.
+ */
+export type BusinessSettings = {
+  /** Default UI language for staff who have not chosen one. */
+  locale?: string;
+  /** Printed at the bottom of every receipt. */
+  receipt_footer?: string;
+  /** Where customer money lands. */
+  collection?: {
+    method: "mtn_momo" | "airtel_money";
+    number: string;
+    merchant_code?: string | null;
+  };
+  /** Category presets the owner confirmed during onboarding. */
+  presets?: {
+    expiry: boolean;
+    batches: boolean;
+    variants: boolean;
+    bulk_to_unit: boolean;
+  };
+  /** True once the wizard has been completed (or explicitly skipped). */
+  onboarding_complete?: boolean;
+  /** Free-text notes the owner keeps on the business. */
+  [key: string]: unknown;
+};
+
+export type Business = {
+  id: string;
+  name: string;
+  legal_name: string | null;
+  /** URA Tax Identification Number — printed on receipts when present. */
+  tin: string | null;
+  category: BusinessCategory;
+  currency: "UGX";
+  timezone: string;
+  district: string;
+  address: string | null;
+  phone: string | null;
+  email: string | null;
+  owner_user_id: string;
+  logo_emoji: string;
+  /** Optional uploaded mark; when set it wins over the emoji everywhere. */
+  logo_url: string | null;
+  efris_enabled: boolean;
+  efris_device_id: string | null;
+  /** Business can close the day at a set time for cash-ups. */
+  closing_time: string | null;
+  plan: PlanCode;
+  plan_status: PlanStatus;
+  trial_ends_at: string | null;
+  settings: BusinessSettings;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+};
+
+export type Branch = {
+  id: string;
+  business_id: string;
+  name: string;
+  code: string;
+  address: string | null;
+  district: string | null;
+  phone: string | null;
+  is_default: boolean;
+  opens_at: string | null;
+  closes_at: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+};
+
+export type UserRoleRecord = SyncColumns & {
+  id: string;
+  business_id: string;
+  /** null = access to every branch (owner/manager). */
+  branch_id: string | null;
+  user_id: string;
+  full_name: string;
+  phone: string;
+  role: UserRole;
+  /** Demo-only: real builds store an argon2 hash server-side and never sync it. */
+  pin_hint: string | null;
+  is_active: boolean;
+  /**
+   * This person's chosen UI language (a code from locales/languages.ts).
+   * A preference, not a permission — synced so a second phone keeps it.
+   */
+  locale: string | null;
+  last_seen_at: string | null;
+};
+
+export type Category = SyncColumns & {
+  id: string;
+  business_id: string;
+  name: string;
+  name_lg: string | null;
+  emoji: string | null;
+  color: string | null;
+  sort_order: number;
+};
+
+export type ProductUnit = "pcs" | "kg" | "g" | "litre" | "ml" | "box" | "crate" | "pack" | "tablet" | "roll" | "bag";
+
+/** Uganda VAT treatment: standard 18%, zero-rated (exports), or exempt. */
+export type VatClass = "standard" | "zero_rated" | "exempt";
+
+export type Product = SyncColumns & {
+  id: string;
+  business_id: string;
+  sku: string;
+  barcode: string | null;
+  name: string;
+  name_lg: string | null;
+  category_id: string | null;
+  supplier_id: string | null;
+  /** The package the product is bought in ("kg", "bag", "pcs"…). */
+  unit: ProductUnit;
+  /**
+   * The unit every stock number for this product is counted in: the smallest
+   * one the shop can sell (g for sugar sold by the quarter, pcs for a crate of
+   * soda). Stored explicitly so a 50 kg sack product can be kept in grams
+   * without anyone having to re-derive it from `unit` at the till.
+   */
+  base_unit: ProductUnit;
+  /** All money is a whole-shilling integer (UGX has no minor unit). */
+  cost_price: number;
+  sell_price: number;
+  wholesale_price: number | null;
+  tax_rate: number;
+  /**
+   * How URA treats this product. Kept explicit rather than inferred from
+   * tax_rate, because "0%" means two very different things: exempt (no VAT,
+   * no credit) and zero-rated (0% but still taxable and creditable).
+   */
+  vat_class: VatClass;
+  track_stock: boolean;
+  reorder_level: number;
+  expiry_tracked: boolean;
+  emoji: string | null;
+  is_active: boolean;
+};
+
+export type StockLevel = {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  product_id: string;
+  /**
+   * Base units on the shelf. Always an integer, always the smallest unit the
+   * product is sold in (grams for a sack of posho, pieces for a crate of soda).
+   * `product_units` turns this number into whatever package a customer asks for.
+   */
+  quantity: number;
+  /** Reorder point for THIS branch, in base units. */
+  reorder_level: number;
+  /** Weighted average cost of one BASE UNIT, rounded to whole shillings. */
+  avg_cost: number;
+  /**
+   * The same cost held to four decimals (UGX per base unit), because a gram of
+   * posho costs 3.6 shillings and rounding that to 4 invents profit.
+   */
+  avg_cost_per_base_unit: number;
+  updated_at: string;
+  sync_status: SyncStatus;
+};
+
+export type StockMovement = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  product_id: string;
+  movement_type: StockMovementType;
+  /** Signed base units: +50 000 g received, −250 g sold. */
+  quantity: number;
+  /** Cost of ONE base unit (UGX, up to 4 dp) at the moment of the movement. */
+  unit_cost: number;
+  quantity_after: number;
+  /** Batch this movement created or drew down, when batch tracking is on. */
+  batch_id: string | null;
+  reference_type: "sale" | "purchase" | "transfer" | "manual" | "return" | null;
+  reference_id: string | null;
+  reason: string | null;
+  note: string | null;
+  created_by: string;
+  created_by_name: string;
+  occurred_at: string;
+  device_id: string | null;
+};
+
+export type SaleChannel = "walk_in" | "whatsapp" | "phone_call" | "delivery" | "market_day";
+
+export type PaymentStatus = "paid" | "partial" | "unpaid";
+
+export type Sale = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  receipt_no: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  served_by: string;
+  served_by_name: string;
+  channel: SaleChannel;
+  status: SaleStatus;
+  subtotal: number;
+  discount_total: number;
+  tax_total: number;
+  total: number;
+  amount_paid: number;
+  balance_due: number;
+  payment_status: PaymentStatus;
+  cost_total: number;
+  note: string | null;
+  sale_at: string;
+  voided_at: string | null;
+  voided_by: string | null;
+  void_reason: string | null;
+  device_id: string | null;
+  /** Idempotency key: two devices retrying the same sale create one row. */
+  client_uuid: string;
+};
+
+export type SaleItem = SyncColumns & {
+  id: string;
+  sale_id: string;
+  business_id: string;
+  product_id: string;
+  product_name: string;
+  /** Packages sold (1 sack, 3 half-kilos) — what the customer asked for. */
+  quantity: number;
+  /** The package that was sold; null on legacy rows written before tiers. */
+  unit_id: string | null;
+  /** Its name as printed on the receipt ("Sack 50kg", "Quarter Kg"). */
+  unit_name: string | null;
+  /** Base units in one package — 50 000 for the sack above. */
+  base_unit_multiplier: number;
+  /** quantity × multiplier: the shelf movement, in base units. */
+  base_qty: number;
+  unit_price: number;
+  unit_cost: number;
+  discount: number;
+  line_total: number;
+  is_voided: boolean;
+};
+
+export type PaymentDirection = "in" | "out";
+
+export type Payment = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  sale_id: string | null;
+  customer_id: string | null;
+  expense_id: string | null;
+  direction: PaymentDirection;
+  method: PaymentMethod;
+  amount: number;
+  /** MoMo/Airtel transaction id, cheque no, or "cash". */
+  reference: string | null;
+  provider_tx_id: string | null;
+  momo_sender_name: string | null;
+  momo_sender_phone: string | null;
+  received_by: string;
+  received_by_name: string;
+  paid_at: string;
+  reconciled: boolean;
+  momo_message_id: string | null;
+  escrow_id: string | null;
+  note: string | null;
+};
+
+export type Customer = SyncColumns & {
+  id: string;
+  business_id: string;
+  name: string;
+  phone: string;
+  location: string | null;
+  credit_limit: number;
+  /** 0–100, nudged by repayment behaviour. Seeds the ebanja risk badge. */
+  trust_score: number;
+  notes: string | null;
+  last_activity_at: string | null;
+};
+
+export type CreditEntry = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  customer_id: string;
+  customer_name: string;
+  entry_type: CreditEntryType;
+  /** Signed: + increases what the customer owes, − reduces it. */
+  amount: number;
+  balance_after: number;
+  sale_id: string | null;
+  payment_id: string | null;
+  due_date: string | null;
+  note: string | null;
+  recorded_by: string;
+  recorded_by_name: string;
+  occurred_at: string;
+};
+
+export type Expense = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  category: ExpenseCategory;
+  description: string;
+  amount: number;
+  payment_method: PaymentMethod;
+  paid_to: string | null;
+  spent_by: string;
+  spent_by_name: string;
+  spent_at: string;
+  receipt_ref: string | null;
+  is_recurring: boolean;
+};
+
+export type MomoMessage = SyncColumns & {
+  id: string;
+  business_id: string;
+  provider: MomoProvider;
+  source: "sms" | "notification" | "manual" | "csv_import";
+  raw_text: string;
+  amount: number | null;
+  fee: number | null;
+  balance_after: number | null;
+  transaction_id: string | null;
+  sender_name: string | null;
+  sender_phone: string | null;
+  direction: PaymentDirection;
+  /** 0–1 parser confidence; < 0.75 forces status "needs_review". */
+  confidence: number;
+  status: MomoMessageStatus;
+  matched_payment_id: string | null;
+  message_at: string;
+  parsed_at: string;
+};
+
+export type EfrisRecord = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  sale_id: string;
+  invoice_no: string | null;
+  fiscal_code: string | null;
+  taxable_amount: number;
+  vat_amount: number;
+  total: number;
+  status: EfrisStatus;
+  qr_payload: string | null;
+  submitted_at: string | null;
+  accepted_at: string | null;
+  rejection_reason: string | null;
+  retry_count: number;
+};
+
+export type EscrowTransaction = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  sale_id: string | null;
+  buyer_name: string;
+  buyer_phone: string;
+  /** Shareable order reference, e.g. HX-4K7Q2. */
+  order_ref: string;
+  amount: number;
+  fee: number;
+  status: EscrowStatus;
+  courier: string | null;
+  delivery_note: string | null;
+  /** Masked tail of the 6-digit delivery PIN, shown while the order is held. */
+  release_code_hint: string | null;
+  /** sha256(order_ref + ":" + pin). The PIN itself is never stored. */
+  release_code_hash: string | null;
+  pin_attempts: number;
+  /** Who typed the PIN to release the money. */
+  confirmed_by: "buyer" | "rider" | "shop" | null;
+  held_at: string;
+  released_at: string | null;
+  refunded_at: string | null;
+  dispute_reason: string | null;
+};
+
+export type AuditLog = {
+  id: string;
+  business_id: string;
+  branch_id: string | null;
+  actor_id: string;
+  actor_name: string;
+  actor_role: UserRole;
+  action: AuditAction;
+  table_name: string;
+  record_id: string;
+  entity_label: string | null;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  reason: string | null;
+  device_id: string | null;
+  ip: string | null;
+  created_at: string;
+  sync_status: SyncStatus;
+};
+
+export type Device = {
+  id: string;
+  business_id: string;
+  branch_id: string | null;
+  name: string;
+  platform: "android" | "ios" | "web" | "desktop";
+  app_version: string;
+  last_seen_at: string;
+  last_sync_at: string | null;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Shift (cash-up) — the anti-theft control                                    */
+/* -------------------------------------------------------------------------- */
+
+export type ShiftStatus = "open" | "closed" | "flagged";
+
+/**
+ * One trading shift at one branch. The cash-up compares what the recorded
+ * sales say should be in the drawer with what the attendant actually counted.
+ * A variance is never silently accepted: it is stored here AND written to
+ * `audit_logs` (append-only) with the person who closed the shift.
+ */
+export type Shift = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  opened_by: string;
+  opened_by_name: string;
+  opened_at: string;
+  closed_by: string | null;
+  closed_by_name: string | null;
+  closed_at: string | null;
+  /** Cash the attendant started with (float / change). */
+  opening_float: number;
+  /** Snapshot of what the app expected at the moment of closing. */
+  expected_cash: number;
+  expected_mtn: number;
+  expected_airtel: number;
+  counted_cash: number | null;
+  counted_mtn: number | null;
+  counted_airtel: number | null;
+  /** counted − expected. Negative = short (theft or error). */
+  cash_variance: number;
+  momo_variance: number;
+  variance_reason: string | null;
+  status: ShiftStatus;
+  closed_by_role: UserRole | null;
+  note: string | null;
+};
+
+export type TaxObligation = {
+  id: string;
+  business_id: string;
+  kind: TaxKind;
+  label: string;
+  period: string;
+  amount_due: number;
+  due_date: string;
+  status: "upcoming" | "due" | "paid" | "overdue";
+};
+
+/* -------------------------------------------------------------------------- */
+/* Purchasing (Module 2)                                                       */
+/* -------------------------------------------------------------------------- */
+
+export type Supplier = SyncColumns & {
+  id: string;
+  business_id: string;
+  name: string;
+  contact_name: string | null;
+  phone: string;
+  district: string | null;
+  /** Free text: "30 days", "cash on delivery", "half now" */
+  terms: string | null;
+  /** Days between sending an order and the lorry arriving. */
+  lead_days: number;
+  is_active: boolean;
+  notes: string | null;
+};
+
+/**
+ * One delivery of one product into one branch, at a known cost and (for food
+ * and medicine) a known expiry date.
+ *
+ * Stock is the sum of its batches; the batch table is what makes "expiring
+ * soon", FEFO pick order and a truthful write-off possible. Quantities are in
+ * BASE UNITS, and the per-base-unit cost is kept to four decimals so a sack
+ * bought in bulk does not round itself into profit.
+ */
+export type StockBatch = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  product_id: string;
+  /** Who delivered it — null for opening balances and stock found in a audit. */
+  supplier_id: string | null;
+  /** The supplier's batch/lot number, as printed on the delivery note. */
+  batch_number: string | null;
+  /** ISO date (YYYY-MM-DD) or null for products that do not expire. */
+  expiry_date: string | null;
+  /** UGX per base unit, 4 dp: 180 000 for a 50 kg sack = 3.6000 per gram. */
+  buying_cost_per_base_unit: number;
+  /** What arrived, in base units. Never changes — it is the batch's history. */
+  initial_base_qty: number;
+  /** What is left, in base units. Never goes below zero. */
+  remaining_base_qty: number;
+  received_at: string;
+  note: string | null;
+};
+
+/** Historical name — the table was renamed to `stock_batches` in migration 0009. */
+export type ProductBatch = StockBatch;
+
+/* -------------------------------------------------------------------------- */
+/* Selling units (multi-tier pricing)                                          */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One sellable package of a product. A 50 kg sack, a half-kilo, a single
+ * sachet and a carton of twelve are four rows here and one product row.
+ *
+ * `base_unit_multiplier` is the whole point: it is the exact integer number of
+ * base units in the package, so quantity × multiplier is the shelf movement and
+ * no conversion is ever a decimal.
+ */
+export type ProductSellingUnit = SyncColumns & {
+  id: string;
+  business_id: string;
+  /**
+   * Null = this price applies at every branch. A branch row overrides it, which
+   * is how a shop in a richer area prices the same sack differently without
+   * forking the product.
+   */
+  branch_id: string | null;
+  product_id: string;
+  /** What the shop calls it: "Single Piece", "Quarter Kg (250g)", "Sack 50kg". */
+  unit_name: string;
+  unit_name_lg: string | null;
+  /** Exact integer conversion to the product's base unit. */
+  base_unit_multiplier: number;
+  /** UGX for one of this package. */
+  retail_price: number;
+  /** UGX per package when the customer crosses `wholesale_min_qty`. */
+  wholesale_price: number | null;
+  /** Packages needed before the wholesale price applies. */
+  wholesale_min_qty: number | null;
+  /** Optional barcode unique to this pack size. */
+  barcode: string | null;
+  /** The unit the till starts on when this product is picked. */
+  is_default_sale_unit: boolean;
+  sort_order: number;
+  is_active: boolean;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Category templates                                                          */
+/* -------------------------------------------------------------------------- */
+
+export const CATEGORY_TEMPLATE_CODES = [
+  "general_retail",
+  "pharmacy_agrovet",
+  "hardware_building",
+  "boutique_apparel",
+  "wholesale_beverages",
+] as const;
+export type CategoryTemplateCode = (typeof CATEGORY_TEMPLATE_CODES)[number];
+
+/**
+ * Which product fields a shop of a given type actually sees. A pharmacy must be
+ * asked for a batch number and an expiry date on every intake; a boutique needs
+ * size and colour; a hardware shop needs neither, and asking makes the intake
+ * form long enough that a busy shop stops recording stock at all.
+ */
+export type CategoryTemplateFields = {
+  expiry_date: boolean;
+  batch_number: boolean;
+  size_color: boolean;
+  fractional_weights: boolean;
+  multi_tier_pricing: boolean;
+};
+
+export type CategoryTemplate = {
+  code: CategoryTemplateCode;
+  name: string;
+  name_lg: string | null;
+  /** Business categories that use this template by default. */
+  applies_to: BusinessCategory[];
+  fields: CategoryTemplateFields;
+  /** Starter units offered when a product is created under this template. */
+  default_units: { unit_name: string; base_unit_multiplier: number }[];
+  sort_order: number;
+};
+
+export type PurchaseOrderChannel = "whatsapp" | "ussd" | "sms" | "manual";
+export const PO_CHANNELS: PurchaseOrderChannel[] = ["whatsapp", "ussd", "sms", "manual"];
+
+export type PurchaseOrderStatus = "draft" | "sent" | "received" | "cancelled";
+export const PO_STATUSES: PurchaseOrderStatus[] = ["draft", "sent", "received", "cancelled"];
+
+export type PurchaseOrderItem = {
+  product_id: string;
+  name: string;
+  sku: string;
+  unit: ProductUnit;
+  /**
+   * The package being ordered when the product has a ladder ("Sack 50kg",
+   * "Carton (100 pcs)"). Null on older rows, which ordered the product's own
+   * pack. The supplier reads this name out to the loader, so it is part of the
+   * order, not a display detail.
+   */
+  unit_name?: string | null;
+  /** Base units in one ordered package; null = 1. */
+  base_unit_multiplier?: number | null;
+  /** Packages being ordered (not money) — suppliers sell whole packs. */
+  quantity: number;
+  /** Expected buying price per PACKAGE; the supplier may confirm a different one. */
+  unit_cost: number;
+};
+
+export type PurchaseOrder = {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  supplier_id: string;
+  supplier_name: string;
+  po_no: string;
+  status: PurchaseOrderStatus;
+  channel: PurchaseOrderChannel;
+  items: PurchaseOrderItem[];
+  item_count: number;
+  total: number;
+  /** The exact text that was sent, so the shop can prove what it asked for. */
+  message: string;
+  note: string | null;
+  created_by: string;
+  created_by_name: string;
+  sent_at: string | null;
+  received_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Client-only tables                                                          */
+/* -------------------------------------------------------------------------- */
+
+export type OutboxOpKind = "upsert" | "delete";
+
+export type OutboxOp = {
+  id: string;
+  business_id: string;
+  entity: string;
+  entity_id: string;
+  op: OutboxOpKind;
+  payload: unknown;
+  status: "pending" | "synced" | "conflict" | "failed";
+  attempts: number;
+  last_error: string | null;
+  created_at: string;
+  synced_at: string | null;
+};
+
+export type MetaRow = { key: string; value: unknown; updated_at: string };
+
+/* -------------------------------------------------------------------------- */
+/* Platform governance (supabase/migrations/0010_platform.sql)                 */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Who operates the platform. Deliberately NOT `users_roles`: that table answers
+ * "what may this person do inside THIS shop". A platform admin answers to the
+ * platform owner, may be in no shop at all, and must never be able to read a
+ * tenant's books.
+ */
+export const PLATFORM_ROLES = ["founder", "support", "moderator"] as const;
+export type PlatformRole = (typeof PLATFORM_ROLES)[number];
+
+export type PlatformAdmin = {
+  admin_id: string;
+  user_id: string;
+  full_name: string;
+  role: PlatformRole;
+  is_active: boolean;
+  note: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  last_seen_at: string | null;
+};
+
+/**
+ * The billing tiers the platform sells. They map onto the legacy `plan_code`
+ * the shop already stores (free_starter→starter, pro_shop→growth,
+ * enterprise_branch→pro) so branch limits keep working unchanged.
+ */
+export const SUBSCRIPTION_TIERS = ["free_starter", "pro_shop", "enterprise_branch"] as const;
+export type SubscriptionTier = (typeof SUBSCRIPTION_TIERS)[number];
+
+export const SUBSCRIPTION_STATES = ["trialing", "active", "past_due", "suspended"] as const;
+export type SubscriptionState = (typeof SUBSCRIPTION_STATES)[number];
+
+export const BILLING_CYCLES = ["monthly", "annual"] as const;
+export type BillingCycle = (typeof BILLING_CYCLES)[number];
+
+export type BusinessSubscription = {
+  id: string;
+  business_id: string;
+  plan_tier: SubscriptionTier;
+  status: SubscriptionState;
+  billing_cycle: BillingCycle;
+  trial_ends_at: string | null;
+  current_period_start: string | null;
+  current_period_end: string | null;
+  amount_ugx: number;
+  /** Arrears: what the shop still owes on the last period. */
+  balance_ugx: number;
+  /** Automated ebanja reminder SMS left in this period. */
+  sms_credits_balance: number;
+  sms_credits_reset_at: string | null;
+  /** Field agent who closed the sale; null for self-service signups. */
+  onboarded_by_agent_code: string | null;
+  suspended_at: string | null;
+  suspended_reason: string | null;
+  last_payment_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export const BILLING_METHODS = ["mtn_momo", "airtel_money", "cash", "bank_transfer"] as const;
+export type BillingMethod = (typeof BILLING_METHODS)[number];
+
+export const PAYMENT_STATES = ["pending", "confirmed", "failed", "refunded"] as const;
+export type PaymentState = (typeof PAYMENT_STATES)[number];
+
+export type SubscriptionPayment = {
+  id: string;
+  business_id: string;
+  subscription_id: string | null;
+  amount_ugx: number;
+  method: BillingMethod;
+  status: PaymentState;
+  payer_phone: string | null;
+  provider_tx_id: string | null;
+  period_start: string | null;
+  period_end: string | null;
+  requested_by: string | null;
+  confirmed_by: string | null;
+  confirmed_at: string | null;
+  failure_reason: string | null;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export const HEALTH_SEVERITIES = ["warning", "critical"] as const;
+export type HealthSeverity = (typeof HEALTH_SEVERITIES)[number];
+
+/**
+ * A failure the shop's phone wants the platform to know about: a crash, an
+ * offline-sync conflict, a webhook that never arrived. Filed by the device,
+ * resolved by a human.
+ */
+export type SystemHealthLog = {
+  log_id: string;
+  /** Null = platform-wide (nothing to do with one shop). */
+  business_id: string | null;
+  device_id: string | null;
+  app_version: string | null;
+  severity: HealthSeverity;
+  error_summary: string;
+  error_detail: Record<string, unknown> | null;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  resolution_note: string | null;
+  created_at: string;
+};
+
+/**
+ * The single platform switchboard. Readable by every signed-in phone (a phone
+ * in maintenance must be able to ask why), writable only by a founder.
+ */
+export type PlatformConfig = {
+  id: "platform";
+  maintenance_mode: boolean;
+  maintenance_message: string | null;
+  maintenance_ends_at: string | null;
+  /** Below this, the app tells the shop to update (and says why). */
+  min_supported_app_version: string;
+  announcement_banner: string | null;
+  support_phone: string | null;
+  updated_by: string | null;
+  updated_at: string;
+};

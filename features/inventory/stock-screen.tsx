@@ -1,0 +1,604 @@
+"use client";
+
+/**
+ * Module 2 — Stock.
+ *
+ * The screen answers three questions in the order a shop owner asks them:
+ *   1. What is running out?           (filters + one glance at the list)
+ *   2. What did it cost and what do I make on it?  (buying / selling / margin)
+ *   3. What do I need to order, and can I order it from a basic phone?
+ */
+
+import * as React from "react";
+import {
+  ArrowDownUp,
+  Boxes,
+  PackageCheck,
+  CalendarClock,
+  ClipboardList,
+  PackageMinus,
+  PackagePlus,
+  PencilLine,
+  Search,
+  Skull,
+  TriangleAlert,
+  Truck,
+} from "lucide-react";
+import { toast } from "sonner";
+import { useSession } from "@/components/providers/session-provider";
+import { useI18n } from "@/lib/i18n/provider";
+import { useFormat } from "@/lib/i18n/format";
+import { ugx, ugxCompact, ugxPlain } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { expiringLabel, formatDayShort } from "@/lib/inventory/labels";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { StatCard } from "@/components/shared/stat-card";
+import { Section } from "@/components/shared/section";
+import { EmptyState } from "@/components/shared/bits";
+import { useInventoryData, type InventoryRow } from "./use-inventory-data";
+import { markOrderReceived } from "@/lib/db/inventory";
+import type { PurchaseOrder } from "@/types/domain";
+import { IntakeSheet } from "./intake-sheet";
+import { WastageSheet } from "./wastage-sheet";
+import { ProductSheet } from "./product-sheet";
+import { BatchHealth } from "./batch-health";
+import { PurchaseOrderSheet } from "./purchase-order-sheet";
+
+type Filter = "all" | "low" | "out" | "expiring";
+
+const FILTERS: { key: Filter; icon: React.ElementType }[] = [
+  { key: "all", icon: Boxes },
+  { key: "low", icon: TriangleAlert },
+  { key: "out", icon: PackageMinus },
+  { key: "expiring", icon: CalendarClock },
+];
+
+export function StockScreen() {
+  const { t } = useI18n();
+  const fmt = useFormat();
+  const { branch, business, staff, role, can, requirePermission } = useSession();
+  const data = useInventoryData(business?.id, branch?.id);
+
+  const [query, setQuery] = React.useState("");
+  const [filter, setFilter] = React.useState<Filter>("all");
+  const [intakeOpen, setIntakeOpen] = React.useState(false);
+  const [wastageOpen, setWastageOpen] = React.useState(false);
+  const [target, setTarget] = React.useState<InventoryRow | null>(null);
+  const [orderOpen, setOrderOpen] = React.useState(false);
+  const [productOpen, setProductOpen] = React.useState(false);
+  const [productTarget, setProductTarget] = React.useState<string | null>(null);
+
+  const costVisible = can("product.view_cost");
+
+  const counts = React.useMemo(() => {
+    const rows = data?.rows ?? [];
+    return {
+      all: rows.length,
+      low: rows.filter((r) => r.status === "low").length,
+      out: rows.filter((r) => r.status === "out").length,
+      expiring: rows.filter((r) => r.expiry === "expired" || r.expiry === "soon").length,
+    };
+  }, [data?.rows]);
+
+  const rows = React.useMemo(() => {
+    if (!data) return [];
+    const q = query.trim().toLowerCase();
+    return data.rows.filter((row) => {
+      const matchesQuery =
+        !q ||
+        row.product.name.toLowerCase().includes(q) ||
+        row.product.sku.toLowerCase().includes(q) ||
+        (row.product.barcode ?? "").toLowerCase().includes(q);
+      const matchesFilter =
+        filter === "all" ||
+        (filter === "low" && row.status === "low") ||
+        (filter === "out" && row.status === "out") ||
+        (filter === "expiring" && (row.expiry === "expired" || row.expiry === "soon"));
+      return matchesQuery && matchesFilter;
+    });
+  }, [data, query, filter]);
+
+  const openIntake = (row: InventoryRow | null = null) => {
+    if (!requirePermission("stock.adjust")) return;
+    setTarget(row);
+    setIntakeOpen(true);
+  };
+
+  const openWastage = (row: InventoryRow | null = null) => {
+    if (!requirePermission("stock.adjust")) return;
+    setTarget(row);
+    setWastageOpen(true);
+  };
+
+  const openProduct = (productId: string | null = null) => {
+    if (!requirePermission("stock.adjust")) return;
+    setProductTarget(productId);
+    setProductOpen(true);
+  };
+
+  const openOrders = () => {
+    if (!requirePermission("supplier.order")) return;
+    setOrderOpen(true);
+  };
+
+  /** Closing a sent order: the lorry actually arrived. */
+  const closeOrder = async (order: PurchaseOrder) => {
+    if (!staff || !business) return;
+    await markOrderReceived({
+      ctx: { business_id: business.id, branch_id: order.branch_id, staff, role },
+      order,
+    });
+    toast.success(t("inv.receivedToast", { po: order.po_no }));
+  };
+
+  if (!data) return <StockSkeleton />;
+
+  const { kpi } = data;
+
+  return (
+    <div className="space-y-3 pb-4">
+      {/* header ------------------------------------------------------------ */}
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="font-display text-[22px] font-bold leading-tight tracking-tight">
+            {t("inv.title")}
+          </h1>
+          <p className="mt-0.5 text-[11px] font-medium text-muted-foreground">
+            {branch?.name} · {kpi.skus} {t("stock.products").toLowerCase()} · {kpi.unitsOnHand}{" "}
+            {t("inv.unitsOnHand")}
+          </p>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Button size="sm" variant="outline" onClick={() => openWastage()} className="gap-1.5">
+            <Skull className="size-3.5" />
+            <span className="hidden sm:inline">{t("inv.wastage")}</span>
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => openProduct(null)} className="gap-1.5">
+            <PencilLine className="size-3.5" />
+            <span className="hidden sm:inline">{t("prod.new")}</span>
+          </Button>
+          <Button size="sm" onClick={() => openIntake()} className="gap-1.5">
+            <PackagePlus className="size-3.5" />
+            {t("inv.receive")}
+          </Button>
+          <Button size="sm" variant="outline" onClick={openOrders} className="gap-1.5">
+            <Truck className="size-3.5" />
+            {t("inv.orderSupplies")}
+            {counts.low + counts.out > 0 && (
+              <span className="ml-0.5 rounded bg-black/15 px-1 text-[10px] font-bold">
+                {counts.low + counts.out}
+              </span>
+            )}
+          </Button>
+        </div>
+      </div>
+
+      {/* KPI strip --------------------------------------------------------- */}
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <StatCard
+          label={t("inv.stockAtCost")}
+          value={costVisible ? ugx(kpi.costValue) : "•••"}
+          hint={
+            costVisible
+              ? `${t("inv.retailValue")}: ${ugxCompact(kpi.retailValue)}`
+              : t("stock.costLocked")
+          }
+          icon={Boxes}
+          tone="brand"
+          locked={!costVisible}
+        />
+        <StatCard
+          label={t("inv.lowTitle")}
+          value={String(kpi.lowCount)}
+          hint={`${kpi.outCount} ${t("inv.outTitle").toLowerCase()}`}
+          icon={TriangleAlert}
+          tone={kpi.lowCount > 0 ? "warning" : "success"}
+        />
+        <StatCard
+          label={t("inv.expiringSoon")}
+          value={String(kpi.expiringCount)}
+          hint={kpi.expiredCount > 0 ? `${kpi.expiredCount} ${t("inv.expired").toLowerCase()}` : undefined}
+          icon={CalendarClock}
+          tone={kpi.expiringCount > 0 ? "warning" : "default"}
+        />
+        <StatCard
+          label={t("inv.lost30")}
+          value={costVisible ? ugxCompact(kpi.wastageValue30) : "•••"}
+          hint={`${kpi.wastageUnits30} ${t("inv.unitsOnHand")} · ${t("inv.lostHint")}`}
+          icon={Skull}
+          tone={kpi.wastageValue30 > 0 ? "danger" : "success"}
+          locked={!costVisible}
+        />
+      </div>
+
+      {/* list -------------------------------------------------------------- */}
+      <div className="hax-card overflow-hidden">
+        <div className="space-y-2 border-b p-3">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={`${t("common.search")} ${t("stock.products").toLowerCase()}`}
+              className="pl-9"
+              inputMode="search"
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+            {FILTERS.map(({ key, icon: Icon }) => {
+              const label =
+                key === "all"
+                  ? t("inv.all")
+                  : key === "low"
+                    ? t("inv.lowTitle")
+                    : key === "out"
+                      ? t("inv.outTitle")
+                      : t("inv.expiringFilter");
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setFilter(key)}
+                  aria-pressed={filter === key}
+                  className={cn(
+                    "inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11.5px] font-semibold transition-colors",
+                    filter === key
+                      ? "border-foreground bg-foreground text-background"
+                      : "bg-card text-muted-foreground hover:border-foreground/25",
+                  )}
+                >
+                  <Icon className="size-3" />
+                  {label}
+                  <span
+                    className={cn(
+                      "rounded px-1 text-[9.5px] font-bold tabular",
+                      filter === key ? "bg-background/20" : "bg-muted",
+                    )}
+                  >
+                    {counts[key]}
+                  </span>
+                </button>
+              );
+            })}
+            <span className="ml-auto hidden shrink-0 items-center gap-1 text-[10.5px] text-muted-foreground sm:inline-flex">
+              <ArrowDownUp className="size-3" />
+              {rows.length} {t("common.items")}
+            </span>
+          </div>
+        </div>
+
+        {rows.length === 0 ? (
+          <EmptyState
+            icon={Boxes}
+            title={t("inv.none")}
+            description={t("inv.noneHint")}
+            action={
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setQuery("");
+                  setFilter("all");
+                }}
+              >
+                {t("common.clear")}
+              </Button>
+            }
+          />
+        ) : (
+          <>
+            {/* desktop column labels */}
+            <div className="hidden items-center gap-2 border-b bg-muted/40 px-3 py-1.5 text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground lg:flex">
+              <span className="flex-1">{t("inv.product")}</span>
+              <span className="w-24 text-right">
+              {t("inv.buying")}
+              <span className="ml-1 font-medium normal-case tracking-normal text-muted-foreground/70">
+                / {t("inv.unit").toLowerCase()}
+              </span>
+            </span>
+              <span className="w-24 text-right">{t("inv.selling")}</span>
+              <span className="w-16 text-right">{t("inv.margin")}</span>
+              <span className="w-20 text-right">{t("inv.onHand")}</span>
+              <span className="w-28 text-right">{t("inv.expiry")}</span>
+              <span className="w-[88px]" />
+            </div>
+            <ul className="divide-y">
+              {rows.map((row) => (
+                <StockRow
+                  key={row.product.id}
+                  row={row}
+                  costVisible={costVisible}
+                  onRestock={() => openIntake(row)}
+                  onWastage={() => openWastage(row)}
+                  onEdit={() => openProduct(row.product.id)}
+                />
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+
+      {/* expiry & batch health --------------------------------------------- */}
+      <BatchHealth data={data} costVisible={costVisible} onEditProduct={(id) => openProduct(id)} />
+
+      {/* purchase-order book ---------------------------------------------- */}
+      <Section
+        title={t("inv.poBook")}
+        action={`${data.orders.length}`}
+        padded={false}
+        className="overflow-hidden"
+      >
+        {data.orders.length === 0 ? (
+          <p className="px-3.5 py-6 text-center text-[12px] text-muted-foreground">{t("inv.poEmpty")}</p>
+        ) : (
+          <ul className="divide-y">
+            {data.orders.slice(0, 5).map((order) => (
+              <li key={order.id} className="flex items-center gap-2.5 px-3.5 py-2">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
+                  <ClipboardList className="size-3.5 text-muted-foreground" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[12px] font-semibold">
+                    {order.po_no} · {order.supplier_name}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground">
+                    {order.item_count} {t("common.items")} ·{" "}
+                    {order.sent_at ? fmt.date(order.sent_at) : fmt.date(order.created_at)} ·{" "}
+                    {order.channel === "ussd" ? "*284#" : order.channel === "whatsapp" ? "WhatsApp" : "—"}
+                  </p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <p className="text-[12px] font-bold tabular">{ugxPlain(order.total)}</p>
+                  {order.status === "sent" ? (
+                    <button
+                      type="button"
+                      onClick={() => void closeOrder(order)}
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-info/40 bg-info/10 px-1.5 text-[9.5px] font-bold uppercase tracking-wide text-info hover:bg-info/15"
+                    >
+                      <PackageCheck className="size-3" />
+                      {t("inv.markReceived")}
+                    </button>
+                  ) : (
+                    <Badge variant={order.status === "received" ? "success" : "muted"} size="sm">
+                      {order.status === "received" ? t("inv.poReceived") : t("inv.poDraft")}
+                    </Badge>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      <IntakeSheet
+        open={intakeOpen}
+        onOpenChange={setIntakeOpen}
+        data={data}
+        initialProduct={target}
+      />
+
+      <WastageSheet
+        open={wastageOpen}
+        onOpenChange={setWastageOpen}
+        data={data}
+        initialProduct={target}
+      />
+
+      <ProductSheet
+        open={productOpen}
+        onOpenChange={setProductOpen}
+        data={data}
+        productId={productTarget}
+      />
+
+      <PurchaseOrderSheet open={orderOpen} onOpenChange={setOrderOpen} data={data} />
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Row                                                                         */
+/* -------------------------------------------------------------------------- */
+
+function StockRow({
+  row,
+  costVisible,
+  onRestock,
+  onWastage,
+  onEdit,
+}: {
+  row: InventoryRow;
+  costVisible: boolean;
+  onRestock: () => void;
+  onWastage: () => void;
+  onEdit: () => void;
+}) {
+  const { t } = useI18n();
+  const fmt = useFormat();
+  const ratio = Math.min(100, (row.quantity / Math.max(row.reorder_level * 3, 1)) * 100);
+  const tone = row.status === "out" ? "danger" : row.status === "low" ? "warning" : "success";
+  const expiry = expiringLabel(row, t);
+
+  return (
+    <li className="px-3 py-2.5 transition-colors hover:bg-muted/40">
+      <div className="flex items-center gap-2">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-base">
+          {row.product.emoji ?? "📦"}
+        </span>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-[12.5px] font-semibold leading-tight">{row.product.name}</span>
+            {row.status !== "ok" && (
+              <Badge variant={row.status === "out" ? "danger" : "warning"} size="sm">
+                {row.status === "out" ? t("inv.outTitle") : t("inv.lowTitle")}
+              </Badge>
+            )}
+            {row.expiry === "expired" && (
+              <Badge variant="danger" size="sm">
+                {t("inv.expired")}
+              </Badge>
+            )}
+            {row.expiry === "soon" && expiry && (
+              <Badge variant="warning" size="sm">
+                {expiry}
+              </Badge>
+            )}
+          </div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-muted-foreground">
+            <span className="font-mono text-[9.5px] uppercase">{row.product.sku}</span>
+            <span>·</span>
+            <span>
+              {t("inv.reorderAtPacks", { count: row.reorder_packs, unit: row.display_unit })}
+            </span>
+            {row.cover_days !== null && (
+              <>
+                <span className="hidden sm:inline">·</span>
+                <span className="hidden sm:inline">
+                  {t("inv.daysCover")} {row.cover_days}d
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* desktop money columns */}
+        <div className="hidden items-center gap-2 lg:flex">
+          <div className="w-24 text-right">
+            <p
+              className="text-[11.5px] font-semibold tabular"
+              title={`${ugxPlain(row.avg_cost)} ${t("inv.perBaseUnit", { unit: row.product.base_unit })}`}
+            >
+              {costVisible ? ugxPlain(row.avg_cost_pack) : "•••"}
+            </p>
+          </div>
+          <div className="w-24 text-right">
+            <p className="text-[11.5px] font-semibold tabular">{ugxPlain(row.avg_sell_pack)}</p>
+          </div>
+          <div className="w-16 text-right">
+            <p
+              className={cn(
+                "text-[11.5px] font-bold tabular",
+                !costVisible
+                  ? "text-muted-foreground"
+                  : row.margin >= 20
+                    ? "text-success"
+                    : row.margin >= 10
+                      ? "text-foreground"
+                      : "text-destructive",
+              )}
+            >
+              {costVisible ? `${row.margin.toFixed(0)}%` : "•••"}
+            </p>
+          </div>
+          <div className="w-28 text-right">
+            {row.expiry_date ? (
+              <>
+                <p className="text-[11px] font-semibold tabular">{fmt.dayShort(row.expiry_date)}</p>
+                <p className="text-[9px] text-muted-foreground">{expiry ?? ""}</p>
+              </>
+            ) : (
+              <p className="text-[10px] text-muted-foreground">{t("inv.noExpiry")}</p>
+            )}
+          </div>
+        </div>
+
+        <div className="w-16 shrink-0 text-right lg:w-20">
+          <div className="flex items-baseline justify-end gap-1">
+            <span className="text-[13px] font-bold tabular">{row.display_qty}</span>
+            <span className="ml-1 text-[9px] uppercase text-muted-foreground">
+              {row.display_unit}
+            </span>
+          </div>
+          <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted">
+            <div
+              className={cn(
+                "h-full rounded-full",
+                tone === "danger" ? "bg-destructive" : tone === "warning" ? "bg-warning" : "bg-success",
+              )}
+              style={{ width: `${Math.max(ratio, row.quantity > 0 ? 6 : 0)}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="flex shrink-0 gap-1">
+          <button
+            type="button"
+            onClick={onEdit}
+            aria-label={t("prod.editTitle")}
+            title={t("prod.editTitle")}
+            className="flex size-11 items-center justify-center rounded-lg border bg-card text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+          >
+            <PencilLine className="size-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onRestock}
+            aria-label={t("inv.receive")}
+            title={t("inv.receive")}
+            className="flex size-11 items-center justify-center rounded-lg border bg-card text-muted-foreground transition-colors hover:border-success/40 hover:bg-success/10 hover:text-success"
+          >
+            <PackagePlus className="size-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onWastage}
+            aria-label={t("inv.wastage")}
+            title={t("inv.wastage")}
+            className="flex size-11 items-center justify-center rounded-lg border bg-card text-muted-foreground transition-colors hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+          >
+            <PackageMinus className="size-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* phone: the three numbers the brief asks for, on their own line */}
+      <div className="mt-1.5 flex items-center gap-3 pl-11 text-[10.5px] lg:hidden">
+        <span className="text-muted-foreground">
+          {t("inv.buying")}{" "}
+          <b
+            className="tabular text-foreground"
+            title={`${ugxPlain(row.avg_cost)} ${t("inv.perBaseUnit", { unit: row.product.base_unit })}`}
+          >
+            {costVisible ? ugxPlain(row.avg_cost_pack) : "•••"}
+          </b>
+        </span>
+        <span className="text-muted-foreground">
+          {t("inv.selling")} <b className="tabular text-foreground">{ugxPlain(row.avg_sell_pack)}</b>
+        </span>
+        <span className="text-muted-foreground">
+          {t("inv.margin")}{" "}
+          <b
+            className={cn(
+              "tabular",
+              !costVisible ? "text-muted-foreground" : row.margin >= 20 ? "text-success" : "text-foreground",
+            )}
+          >
+            {costVisible ? `${row.margin.toFixed(0)}%` : "•••"}
+          </b>
+        </span>
+        {row.expiry_date && (
+          <span className="ml-auto text-muted-foreground">{fmt.dayShort(row.expiry_date)}</span>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function StockSkeleton() {
+  return (
+    <div className="space-y-3">
+      <Skeleton className="h-6 w-40" />
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-[86px] rounded-lg" />
+        ))}
+      </div>
+      <Skeleton className="h-[520px] rounded-lg" />
+    </div>
+  );
+}

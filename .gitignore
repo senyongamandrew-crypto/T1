@@ -1,0 +1,28 @@
+# dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# next
+.next/
+out/
+build/
+dist/
+
+# env
+.env
+.env.*
+!.env.example
+
+# logs / os
+npm-debug.log*
+yarn-error.log*
+.DS_Store
+
+# typescript
+*.tsbuildinfo
+
+# local tooling
+.vercel
+.turbo
+coverage/
