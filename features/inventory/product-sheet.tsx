@@ -1,0 +1,897 @@
+"use client";
+
+/**
+ * Product & Packaging Builder.
+ *
+ * The owner picks a shape for the product ("Piece → Packet → Carton", "Grams →
+ * Quarter → Half → Kg → Sack"), types what one bulk package cost, and watches a
+ * margin appear next to every portion size. Nothing here invents a product per
+ * pack size: the rungs are multipliers on one base unit, which is why the shelf
+ * count can never disagree with itself.
+ *
+ * Layout rules this screen follows:
+ *  - one flat list of rungs with hairlines, no cards inside cards,
+ *  - every money and quantity column is tabular,
+ *  - all touch targets are at least 44px high on phones,
+ *  - the margin is driven by the *batch cost*, not by the last selling price.
+ */
+
+import * as React from "react";
+import { Check, Package, Plus, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { useI18n } from "@/lib/i18n/provider";
+import { useSession } from "@/components/providers/session-provider";
+import { ugxPlain } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { marginPct } from "@/lib/inventory/costing";
+import { COST_SCALE } from "@/lib/inventory/units";
+import {
+  UNIT_PRESETS,
+  presetByCode,
+  suggestedPrice,
+  type UnitPresetCode,
+} from "@/lib/inventory/presets";
+import {
+  CatalogError,
+  loadProductDraft,
+  saveProduct,
+  suggestSku,
+  type UnitDraft,
+} from "@/lib/db/catalog";
+import type { CategoryTemplate, ProductUnit } from "@/types/domain";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import type { InventoryData } from "./use-inventory-data";
+
+/** Preset names are UI copy, so they live in the dictionary, not the module. */
+const PRESET_LABEL = {
+  piece_pack_carton: "pack.piece_pack_carton",
+  weight_quarters: "pack.weight_quarters",
+  bottle_crate: "pack.bottle_crate",
+  single_piece: "pack.single_piece",
+  custom: "pack.custom",
+} as const satisfies Record<UnitPresetCode, string>;
+
+/** Base units a shop actually counts in. A cm ladder would need its own column. */
+const BASE_UNITS: { value: ProductUnit; label: string }[] = [
+  { value: "pcs", label: "pcs" },
+  { value: "g", label: "g" },
+  { value: "ml", label: "ml" },
+  { value: "tablet", label: "tablet" },
+  { value: "roll", label: "roll" },
+];
+
+type DraftRung = {
+  key: string;
+  id?: string;
+  unit_name: string;
+  base_unit_multiplier: number;
+  retail_price: number;
+  wholesale_price: number | null;
+  wholesale_min_qty: number | null;
+  barcode: string | null;
+  is_default_sale_unit: boolean;
+  /** True once the owner has typed a price — suggestions stop overwriting it. */
+  touched: boolean;
+};
+
+const newKey = () => `r_${Math.random().toString(36).slice(2, 9)}`;
+
+export function ProductSheet({
+  open,
+  onOpenChange,
+  data,
+  productId = null,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  data: InventoryData;
+  productId?: string | null;
+}) {
+  const { t } = useI18n();
+  const { staff, role, business, branch, requirePermission } = useSession();
+  const editing = !!productId;
+
+  const [name, setName] = React.useState("");
+  const [sku, setSku] = React.useState("");
+  const [categoryId, setCategoryId] = React.useState("");
+  const [supplierId, setSupplierId] = React.useState("");
+  const [preset, setPreset] = React.useState<UnitPresetCode>("piece_pack_carton");
+  const [baseUnit, setBaseUnit] = React.useState<ProductUnit>("pcs");
+  const [rungs, setRungs] = React.useState<DraftRung[]>([]);
+  const [bulkCost, setBulkCost] = React.useState("");
+  const [bulkMultiplier, setBulkMultiplier] = React.useState(1);
+  const [marginTarget, setMarginTarget] = React.useState(20);
+  const [reorder, setReorder] = React.useState(10);
+  const [expiryTracked, setExpiryTracked] = React.useState(false);
+  const [openingQty, setOpeningQty] = React.useState("");
+  const [openingCost, setOpeningCost] = React.useState("");
+  const [openingRung, setOpeningRung] = React.useState(1);
+  const [openingExpiry, setOpeningExpiry] = React.useState("");
+  const [openingBatch, setOpeningBatch] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [loading, setLoading] = React.useState(false);
+
+  /* --------------------------------------------------------- templates */
+  /**
+   * The shop type decides which fields exist: a pharmacy must be asked for a
+   * batch and a date, a hardware shop must not be.
+   */
+  const template: CategoryTemplate | null = React.useMemo(() => {
+    const category = business?.category;
+    if (!category) return null;
+    return data.templates.find((tpl) => tpl.applies_to.includes(category)) ?? null;
+  }, [business?.category, data.templates]);
+
+  const firstCategoryId = data.categories[0]?.id ?? "";
+  const firstCategoryRef = React.useRef(firstCategoryId);
+  firstCategoryRef.current = firstCategoryId;
+
+  const allowFractions = template ? template.fields.fractional_weights : true;
+  const expiryRequired = template ? template.fields.expiry_date : false;
+
+  const rungsFromPreset = React.useCallback(
+    (code: UnitPresetCode) => {
+      const shape = presetByCode(code);
+      const shapeRungs =
+        allowFractions || shape.base_unit === "pcs"
+          ? shape.rungs
+          : shape.rungs.filter((r) => r.multiplier >= 1_000);
+      const list = shapeRungs.length > 0 ? shapeRungs : shape.rungs;
+      return {
+        base: shape.base_unit,
+        rows: list.map<DraftRung>((r) => ({
+          key: newKey(),
+          unit_name: r.name,
+          base_unit_multiplier: r.multiplier,
+          retail_price: 0,
+          wholesale_price: null,
+          wholesale_min_qty: null,
+          barcode: null,
+          is_default_sale_unit: r.is_default,
+          touched: false,
+        })),
+      };
+    },
+    [allowFractions],
+  );
+
+  // The reset below must not depend on `rungsFromPreset`'s identity: the
+  // category templates arrive from a live query, and a re-render must never
+  // clear what the owner has already typed.
+  const makeRungsRef = React.useRef(rungsFromPreset);
+  makeRungsRef.current = rungsFromPreset;
+
+  /** Reset the whole sheet every time it opens — yesterday's product never lingers. */
+  React.useEffect(() => {
+    if (!open) return;
+    setBusy(false);
+    setLoading(false);
+    setBulkCost("");
+    setMarginTarget(20);
+    setOpeningQty("");
+    setOpeningCost("");
+    setOpeningExpiry("");
+    setOpeningBatch("");
+    if (!productId) {
+      const shape = makeRungsRef.current("piece_pack_carton");
+      setName("");
+      setSku("");
+      setCategoryId(firstCategoryRef.current);
+      setSupplierId("");
+      setPreset("piece_pack_carton");
+      setBaseUnit(shape.base);
+      setRungs(shape.rows);
+      setBulkMultiplier(shape.rows[shape.rows.length - 1]?.base_unit_multiplier ?? 1);
+      setReorder(10);
+      setExpiryTracked(false);
+      setOpeningRung(shape.rows[0]?.base_unit_multiplier ?? 1);
+      return;
+    }
+    let alive = true;
+    setLoading(true);
+    void (async () => {
+      const draft = await loadProductDraft(productId);
+      if (!alive || !draft) {
+        setLoading(false);
+        return;
+      }
+      const product = draft.product;
+      setName(product.name);
+      setSku(product.sku);
+      setCategoryId(product.category_id ?? "");
+      setSupplierId(product.supplier_id ?? "");
+      setBaseUnit(product.base_unit);
+      setPreset(product.base_unit === "g" || product.base_unit === "ml" ? "weight_quarters" : "piece_pack_carton");
+      setReorder(product.reorder_level);
+      setExpiryTracked(product.expiry_tracked);
+      setRungs(
+        draft.units.map((unit) => ({
+          key: unit.id,
+          id: unit.id,
+          unit_name: unit.unit_name,
+          base_unit_multiplier: unit.base_unit_multiplier,
+          retail_price: unit.retail_price,
+          wholesale_price: unit.wholesale_price,
+          wholesale_min_qty: unit.wholesale_min_qty,
+          barcode: unit.barcode,
+          is_default_sale_unit: unit.is_default_sale_unit,
+          touched: true,
+        })),
+      );
+      const biggest = draft.units.reduce(
+        (max, u) => (u.base_unit_multiplier > max ? u.base_unit_multiplier : max),
+        1,
+      );
+      setBulkMultiplier(biggest);
+      // Open the margin table on the cost the shelf already carries, so an edit
+      // starts from the truth instead of from an empty box.
+      const level = data.rows.find((r) => r.product.id === productId);
+      const perBase = level?.avg_cost_per_base_unit ?? 0;
+      if (perBase > 0) setBulkCost(String(Math.round(perBase * biggest)));
+      setOpeningRung(
+        draft.units.find((u) => u.is_default_sale_unit)?.base_unit_multiplier ??
+          draft.units[0]?.base_unit_multiplier ??
+          1,
+      );
+      setLoading(false);
+    })();
+    return () => {
+      alive = false;
+    };
+    // `data` is a live query: it must not re-run this reset while the owner types.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, productId]);
+
+  /* -------------------------------------------------- cost per base unit */
+  const baseCostMicros = React.useMemo(() => {
+    const cost = Number(bulkCost);
+    if (!Number.isFinite(cost) || cost <= 0 || bulkMultiplier <= 0) return 0;
+    return Math.round((cost * COST_SCALE) / bulkMultiplier);
+  }, [bulkCost, bulkMultiplier]);
+
+  /** Fill any price the owner has not typed, from the bulk cost and target margin. */
+  React.useEffect(() => {
+    if (baseCostMicros <= 0) return;
+    setRungs((prev) =>
+      prev.map((rung) => {
+        if (rung.touched) return rung;
+        const share =
+          UNIT_PRESETS.flatMap((p) => p.rungs).find(
+            (r) => r.multiplier === rung.base_unit_multiplier,
+          )?.share ?? 1;
+        const price = suggestedPrice(baseCostMicros, { multiplier: rung.base_unit_multiplier, share }, marginTarget);
+        if (price <= 0) return rung;
+        const wholesale = Math.max(1, Math.round(price * 0.94));
+        return {
+          ...rung,
+          retail_price: price,
+          wholesale_price: rung.wholesale_price ?? wholesale,
+          wholesale_min_qty: rung.wholesale_min_qty ?? (rung.base_unit_multiplier >= 1_000 ? 5 : 10),
+        };
+      }),
+    );
+  }, [baseCostMicros, marginTarget]);
+
+  const bulkOptions = React.useMemo(() => {
+    const seen = new Set<number>();
+    return rungs
+      .filter((r) => r.base_unit_multiplier >= 1)
+      .filter((r) => (seen.has(r.base_unit_multiplier) ? false : seen.add(r.base_unit_multiplier)))
+      .sort((a, b) => b.base_unit_multiplier - a.base_unit_multiplier);
+  }, [rungs]);
+
+  const choosePreset = (code: UnitPresetCode) => {
+    setPreset(code);
+    const shape = rungsFromPreset(code);
+    setBaseUnit(shape.base);
+    // A new ladder starts at the margin the owner is already looking at: the
+    // bulk cost does not change just because the package shape did.
+    const rows =
+      baseCostMicros > 0
+        ? shape.rows.map((rung) => {
+            const share =
+              UNIT_PRESETS.flatMap((p) => p.rungs).find(
+                (r) => r.multiplier === rung.base_unit_multiplier,
+              )?.share ?? 1;
+            const price = suggestedPrice(
+              baseCostMicros,
+              { multiplier: rung.base_unit_multiplier, share },
+              marginTarget,
+            );
+            return price > 0 ? { ...rung, retail_price: price } : rung;
+          })
+        : shape.rows;
+    setRungs(rows);
+    setBulkMultiplier(shape.rows[shape.rows.length - 1]?.base_unit_multiplier ?? 1);
+    setOpeningRung(shape.rows[0]?.base_unit_multiplier ?? 1);
+  };
+
+  const patchRung = (key: string, patch: Partial<DraftRung>) => {
+    setRungs((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  };
+
+  const addRung = () => {
+    const biggest = rungs.reduce((max, r) => Math.max(max, r.base_unit_multiplier), 1);
+    setRungs((prev) => [
+      ...prev,
+      {
+        key: newKey(),
+        unit_name: "",
+        base_unit_multiplier: biggest * 2,
+        retail_price: 0,
+        wholesale_price: null,
+        wholesale_min_qty: null,
+        barcode: null,
+        is_default_sale_unit: false,
+        touched: true,
+      },
+    ]);
+    setPreset("custom");
+  };
+
+  const setDefault = (key: string) => {
+    setRungs((prev) => prev.map((r) => ({ ...r, is_default_sale_unit: r.key === key })));
+  };
+
+  const openingBase = Math.max(0, Math.round(Number(openingQty) || 0)) * openingRung;
+
+  const submit = async () => {
+    if (!staff || !business || !branch) return;
+    if (!requirePermission("stock.adjust")) return;
+    // Opening stock for a product that expires is a batch; a batch without a
+    // date cannot be sold FEFO and cannot warn anyone.
+    if (!editing && openingBase > 0 && (expiryTracked || expiryRequired) && !openingExpiry) {
+      toast.error(t("inv.expiryRequiredLine"));
+      return;
+    }
+
+    const units: UnitDraft[] = rungs.map((r) => ({
+      id: r.id,
+      unit_name: r.unit_name,
+      base_unit_multiplier: Math.round(r.base_unit_multiplier),
+      retail_price: Math.round(Number(r.retail_price) || 0),
+      wholesale_price:
+        r.wholesale_price != null && Number(r.wholesale_price) > 0
+          ? Math.round(Number(r.wholesale_price))
+          : null,
+      wholesale_min_qty:
+        r.wholesale_price != null && Number(r.wholesale_price) > 0
+          ? Math.max(1, Math.round(Number(r.wholesale_min_qty) || 1))
+          : null,
+      barcode: r.barcode?.trim() || null,
+      is_default_sale_unit: r.is_default_sale_unit,
+    }));
+
+    setBusy(true);
+    try {
+      const existingSkus = new Set(
+        data.rows.filter((r) => r.product.id !== productId).map((r) => r.product.sku.toUpperCase()),
+      );
+      await saveProduct({
+        ctx: { business_id: business.id, branch_id: branch.id, staff, role },
+        productId,
+        draft: {
+          name,
+          sku: sku.trim() || suggestSku(name, existingSkus),
+          barcode: null,
+          emoji: data.rows.find((r) => r.product.id === productId)?.product.emoji ?? null,
+          category_id: categoryId || null,
+          supplier_id: supplierId || null,
+          unit: baseUnit,
+          base_unit: baseUnit,
+          reorder_level: Math.max(0, Math.round(Number(reorder) || 0)),
+          expiry_tracked: expiryTracked || expiryRequired,
+          tax_rate: 18,
+          vat_class: "standard",
+        },
+        units,
+        opening:
+          !editing && openingBase > 0
+            ? {
+                quantity: Math.round(Number(openingQty) || 0),
+                multiplier: openingRung,
+                totalCost: Math.max(0, Math.round(Number(openingCost) || 0)),
+                expiryDate: openingExpiry || null,
+                batchNumber: openingBatch || null,
+                supplier_id: supplierId || null,
+              }
+            : null,
+      });
+      toast.success(t("prod.saved", { name: name.trim() }), {
+        description: ugxPlain(Number(openingCost) || 0),
+      });
+      onOpenChange(false);
+    } catch (err) {
+      toast.error(err instanceof CatalogError ? err.message : t("err.generic"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const ladderValid =
+    rungs.length > 0 &&
+    rungs.every((r) => r.unit_name.trim().length >= 2 && r.base_unit_multiplier >= 1 && r.retail_price > 0) &&
+    rungs.filter((r) => r.is_default_sale_unit).length === 1 &&
+    (openingBase === 0 || Number(openingCost) > 0);
+
+  const cheapest = rungs.reduce<number | null>((min, r) => {
+    if (r.retail_price <= 0) return min;
+    return min === null ? r.retail_price : Math.min(min, r.retail_price);
+  }, null);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-2xl p-0">
+        <div className="border-b px-4 pb-3 pt-4">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Package className="size-4" />
+              {editing ? t("prod.editTitle") : t("prod.new")}
+            </DialogTitle>
+            <DialogDescription>{t("prod.subtitle")}</DialogDescription>
+          </DialogHeader>
+        </div>
+
+        <div className="space-y-4 px-4 py-3">
+          {/* identity -------------------------------------------------- */}
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="block sm:col-span-2">
+              <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                {t("prod.name")}
+              </span>
+              <Input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={t("prod.namePlaceholder")}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                {t("prod.category")}
+              </span>
+              <select
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+                className="h-11 w-full rounded-lg border border-input bg-card px-2 text-[13px] font-medium"
+              >
+                <option value="">{t("prod.noCategory")}</option>
+                {data.categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                {t("prod.supplier")}
+              </span>
+              <select
+                value={supplierId}
+                onChange={(e) => setSupplierId(e.target.value)}
+                className="h-11 w-full rounded-lg border border-input bg-card px-2 text-[13px] font-medium"
+              >
+                <option value="">{t("inv.noSupplier")}</option>
+                {data.suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {/* packaging shape ------------------------------------------- */}
+          <div className="border-t pt-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                {t("prod.preset")}
+              </span>
+              <label className="flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
+                {t("prod.baseUnit")}
+                <select
+                  value={baseUnit}
+                  onChange={(e) => setBaseUnit(e.target.value as ProductUnit)}
+                  className="h-8 rounded-md border border-input bg-card px-1.5 text-[11.5px] font-semibold text-foreground"
+                >
+                  {BASE_UNITS.map((u) => (
+                    <option key={u.value} value={u.value}>
+                      {u.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+              {UNIT_PRESETS.map((p) => (
+                <button
+                  key={p.code}
+                  type="button"
+                  onClick={() => choosePreset(p.code)}
+                  aria-pressed={preset === p.code}
+                  className={cn(
+                    "h-9 shrink-0 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors",
+                    preset === p.code
+                      ? "border-foreground bg-foreground text-background"
+                      : "bg-card text-muted-foreground hover:border-foreground/25",
+                  )}
+                >
+                  {t(PRESET_LABEL[p.code])}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1 text-[10.5px] leading-snug text-muted-foreground">{t("prod.baseHint")}</p>
+          </div>
+
+          {/* bulk cost ------------------------------------------------- */}
+          <div className="flex flex-wrap items-end gap-2 border-t pt-3">
+            <label className="block min-w-[150px] flex-1">
+              <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                {t("prod.costTitle")}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-muted-foreground">UGX</span>
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  step={100}
+                  value={bulkCost}
+                  onChange={(e) => setBulkCost(e.target.value)}
+                  placeholder="180000"
+                  className="tabular"
+                />
+                <select
+                  value={bulkMultiplier}
+                  onChange={(e) => setBulkMultiplier(Number(e.target.value))}
+                  className="h-11 shrink-0 rounded-lg border border-input bg-card px-1.5 text-[11.5px] font-semibold"
+                >
+                  {bulkOptions.map((r) => (
+                    <option key={r.base_unit_multiplier} value={r.base_unit_multiplier}>
+                      {r.unit_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </label>
+            <div className="w-20">
+              <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                {t("prod.targetMargin")}
+              </span>
+              <Input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={90}
+                value={marginTarget}
+                onChange={(e) => setMarginTarget(Number(e.target.value) || 0)}
+                className="tabular"
+              />
+            </div>
+            <div className="min-w-[110px] pb-1 text-right">
+              <p className="text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
+                {t("prod.costPerBase", { unit: baseUnit })}
+              </p>
+              <p className="text-[13px] font-bold tabular">
+                {baseCostMicros > 0 ? `UGX ${(baseCostMicros / COST_SCALE).toFixed(4)}` : "—"}
+              </p>
+            </div>
+          </div>
+
+          {/* the ladder ------------------------------------------------ */}
+          <div className="border-t pt-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                {t("prod.packages")}
+              </span>
+              <button
+                type="button"
+                onClick={addRung}
+                className="inline-flex h-8 items-center gap-1 rounded-md border px-2 text-[10.5px] font-bold uppercase tracking-wide text-muted-foreground hover:text-foreground"
+              >
+                <Plus className="size-3" />
+                {t("prod.addRung")}
+              </button>
+            </div>
+            <p className="mt-1 text-[10.5px] leading-snug text-muted-foreground">{t("prod.marginHint")}</p>
+
+            <ul className="mt-2 divide-y rounded-lg border">
+              {rungs.map((rung) => {
+                const cost =
+                  baseCostMicros > 0
+                    ? (baseCostMicros * rung.base_unit_multiplier) / COST_SCALE
+                    : 0;
+                const margin = marginPct(cost, rung.retail_price);
+                const wholesaleMargin =
+                  rung.wholesale_price != null ? marginPct(cost, rung.wholesale_price) : null;
+                return (
+                  <li key={rung.key} className="px-2.5 py-2">
+                    <div className="grid grid-cols-12 items-end gap-x-2 gap-y-1.5">
+                      <label className="col-span-7 sm:col-span-4">
+                        <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+                          {t("prod.package")}
+                        </span>
+                        <Input
+                          value={rung.unit_name}
+                          onChange={(e) => patchRung(rung.key, { unit_name: e.target.value })}
+                          placeholder="Half Kg (500g)"
+                          className="h-10"
+                        />
+                      </label>
+                      <label className="col-span-5 sm:col-span-2">
+                        <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+                          {t("prod.size", { unit: baseUnit })}
+                        </span>
+                        <Input
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          value={rung.base_unit_multiplier}
+                          onChange={(e) =>
+                            patchRung(rung.key, {
+                              base_unit_multiplier: Math.max(1, Math.round(Number(e.target.value) || 1)),
+                            })
+                          }
+                          className="h-10 tabular"
+                        />
+                      </label>
+                      <label className="col-span-7 sm:col-span-2">
+                        <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+                          {t("prod.price")}
+                        </span>
+                        <Input
+                          type="number"
+                          inputMode="numeric"
+                          min={0}
+                          step={50}
+                          value={rung.retail_price || ""}
+                          onChange={(e) =>
+                            patchRung(rung.key, {
+                              retail_price: Math.round(Number(e.target.value) || 0),
+                              touched: true,
+                            })
+                          }
+                          className="h-10 tabular"
+                        />
+                      </label>
+                      <div className="col-span-5 sm:col-span-2">
+                        <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+                          {t("inv.margin")}
+                        </span>
+                        <p
+                          className={cn(
+                            "flex h-10 items-center text-[13px] font-bold tabular",
+                            rung.retail_price <= 0
+                              ? "text-muted-foreground"
+                              : margin >= 20
+                                ? "text-success"
+                                : margin >= 10
+                                  ? "text-foreground"
+                                  : "text-destructive",
+                          )}
+                        >
+                          {rung.retail_price <= 0 || baseCostMicros <= 0 ? "—" : `${margin.toFixed(0)}%`}
+                        </p>
+                        {rung.retail_price > 0 && baseCostMicros > 0 && (
+                          <p className="-mt-1 text-[9px] text-muted-foreground tabular">
+                            +{ugxPlain(Math.round(rung.retail_price - cost))}
+                          </p>
+                        )}
+                      </div>
+                      <div className="col-span-12 flex items-center justify-between gap-2 sm:col-span-2">
+                        <button
+                          type="button"
+                          onClick={() => setDefault(rung.key)}
+                          aria-pressed={rung.is_default_sale_unit}
+                          className={cn(
+                            "inline-flex h-10 items-center gap-1 rounded-md border px-2 text-[10px] font-bold uppercase tracking-wide",
+                            rung.is_default_sale_unit
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          <Check className="size-3" />
+                          {t("prod.default")}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={t("common.remove")}
+                          disabled={rungs.length === 1}
+                          onClick={() => setRungs((prev) => prev.filter((r) => r.key !== rung.key))}
+                          className="flex size-10 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-30"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 rounded-md bg-muted/50 px-2 py-1.5">
+                      <span className="text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
+                        {t("prod.wholesale")}
+                      </span>
+                      <Input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        step={50}
+                        value={rung.wholesale_price ?? ""}
+                        onChange={(e) =>
+                          patchRung(rung.key, {
+                            wholesale_price: e.target.value === "" ? null : Math.round(Number(e.target.value) || 0),
+                            touched: true,
+                          })
+                        }
+                        placeholder="—"
+                        className="h-8 w-24 tabular"
+                      />
+                      <span className="text-[10px] text-muted-foreground">{t("prod.minQty")}</span>
+                      <Input
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        value={rung.wholesale_min_qty ?? ""}
+                        onChange={(e) =>
+                          patchRung(rung.key, {
+                            wholesale_min_qty: e.target.value === "" ? null : Math.max(1, Math.round(Number(e.target.value) || 1)),
+                          })
+                        }
+                        placeholder="5"
+                        className="h-8 w-16 tabular"
+                      />
+                      {wholesaleMargin !== null && baseCostMicros > 0 && (
+                        <span className="ml-auto text-[10px] font-semibold text-muted-foreground tabular">
+                          {t("inv.margin")} {wholesaleMargin.toFixed(0)}%
+                        </span>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            {cheapest !== null && (
+              <p className="mt-1.5 text-[10.5px] text-muted-foreground">
+                {t("prod.cheapest", { price: ugxPlain(cheapest) })}
+              </p>
+            )}
+          </div>
+
+          {/* opening stock --------------------------------------------- */}
+          {!editing && (
+            <div className="border-t pt-3">
+              <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                {t("prod.opening")}
+              </span>
+              <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
+                {t("prod.openingHint")}
+              </p>
+              <div className="mt-2 grid grid-cols-12 gap-2">
+                <label className="col-span-3">
+                  <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+                    {t("inv.quantity")}
+                  </span>
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={openingQty}
+                    onChange={(e) => setOpeningQty(e.target.value)}
+                    placeholder="0"
+                    className="tabular"
+                  />
+                </label>
+                <label className="col-span-5">
+                  <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+                    {t("prod.package")}
+                  </span>
+                  <select
+                    value={openingRung}
+                    onChange={(e) => setOpeningRung(Number(e.target.value))}
+                    className="h-11 w-full rounded-lg border border-input bg-card px-1.5 text-[12px] font-medium"
+                  >
+                    {rungs.map((r) => (
+                      <option key={r.key} value={r.base_unit_multiplier}>
+                        {r.unit_name || `${r.base_unit_multiplier} ${baseUnit}`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="col-span-4">
+                  <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+                    {t("prod.openingCost")}
+                  </span>
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    step={100}
+                    value={openingCost}
+                    onChange={(e) => setOpeningCost(e.target.value)}
+                    className="tabular"
+                  />
+                </label>
+                {(expiryTracked || expiryRequired) && (
+                  <>
+                    <label className="col-span-6">
+                      <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+                        {t("inv.expiry")}
+                      </span>
+                      <Input
+                        type="date"
+                        value={openingExpiry}
+                        onChange={(e) => setOpeningExpiry(e.target.value)}
+                      />
+                    </label>
+                    <label className="col-span-6">
+                      <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+                        {t("batch.batch")}
+                      </span>
+                      <Input
+                        value={openingBatch}
+                        onChange={(e) => setOpeningBatch(e.target.value)}
+                        placeholder="B-2041"
+                      />
+                    </label>
+                  </>
+                )}
+              </div>
+              <label className="mt-2 flex items-center justify-between gap-3 border-t pt-2">
+                <span className="text-[12px] font-medium">{t("prod.tracksExpiry")}</span>
+                <input
+                  type="checkbox"
+                  checked={expiryTracked || expiryRequired}
+                  disabled={expiryRequired}
+                  onChange={(e) => setExpiryTracked(e.target.checked)}
+                  className="size-5 accent-[var(--primary)]"
+                />
+              </label>
+              <label className="mt-1 flex items-center justify-between gap-3">
+                <span className="text-[12px] font-medium">{t("prod.reorderLevel")}</span>
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  value={reorder}
+                  onChange={(e) => setReorder(Number(e.target.value) || 0)}
+                  className="h-9 w-24 tabular"
+                />
+              </label>
+            </div>
+          )}
+        </div>
+
+        <div className="sticky bottom-0 flex items-center gap-2 border-t bg-card px-4 py-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
+              {t("prod.ladderSummary", { count: rungs.length })}
+            </p>
+            <p className="truncate text-[11px] text-muted-foreground">
+              {baseCostMicros > 0
+                ? t("prod.costPerBase", { unit: baseUnit }) + `: UGX ${(baseCostMicros / COST_SCALE).toFixed(4)}`
+                : t("prod.priceNeeded")}
+            </p>
+          </div>
+          <Button variant="outline" onClick={() => onOpenChange(false)} className="hidden sm:inline-flex">
+            {t("common.cancel")}
+          </Button>
+          <Button
+            onClick={() => void submit()}
+            disabled={busy || loading || name.trim().length < 2 || !ladderValid}
+            className="gap-1.5"
+          >
+            <Package className="size-4" />
+            {t("common.save")}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

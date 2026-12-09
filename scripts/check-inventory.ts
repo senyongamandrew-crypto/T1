@@ -338,6 +338,173 @@ async function main() {
       templates.find((t) => t.code === "boutique_apparel")?.fields.expiry_date === false,
   );
 
+  /* --------------------------------- 8c · the intake screen's write paths */
+  const { saveProduct, createSupplier, CatalogError } = await import("../lib/db/catalog");
+  const { intakeMath, spreadInvoiceTotal } = await import("../lib/inventory/intake");
+
+  const supplier = await createSupplier({
+    ctx,
+    name: "Kikuubo Sachet Wholesalers",
+    phone: "0772 555 111",
+  });
+  ok("a supplier can be added while the lorry is unloading", supplier.id.startsWith("sup_"), supplier.name);
+
+  const firstCategory = (await db.categories.where("business_id").equals(ctx.business_id).first())!;
+  const ladder = [
+    { unit_name: "Single Sachet", base_unit_multiplier: 1, retail_price: 200 },
+    { unit_name: "10-Pack", base_unit_multiplier: 10, retail_price: 1_800 },
+    { unit_name: "Box (100 pcs)", base_unit_multiplier: 100, retail_price: 16_000 },
+  ];
+  const saved = await saveProduct({
+    ctx,
+    productId: null,
+    draft: {
+      name: "Omo Sachet 10g",
+      sku: "OMO-SACHET-10G",
+      barcode: null,
+      emoji: "🧺",
+      category_id: firstCategory.id,
+      supplier_id: supplier.id,
+      unit: "pcs",
+      base_unit: "pcs",
+      reorder_level: 50,
+      expiry_tracked: false,
+      tax_rate: 18,
+      vat_class: "standard",
+    },
+    units: ladder.map((u, i) => ({
+      ...u,
+      wholesale_price: i === 2 ? 15_000 : null,
+      wholesale_min_qty: i === 2 ? 5 : null,
+      barcode: i === 0 ? "6009988776655" : null,
+      is_default_sale_unit: i === 0,
+    })),
+    opening: null,
+  });
+
+  const omo = (await db.products.get(saved.productId))!;
+  const omoUnits = await db.product_units.where("product_id").equals(omo.id).toArray();
+  ok(
+    "the builder saves one product with three package sizes",
+    omoUnits.length === 3 && omoUnits.filter((u) => u.is_default_sale_unit).length === 1,
+    omoUnits.map((u) => `${u.unit_name}×${u.base_unit_multiplier}`).join(", "),
+  );
+  ok("the till price follows the default rung", omo.sell_price === 200 && omo.base_unit === "pcs");
+  ok(
+    "every ladder multiplier is a whole number of base units",
+    omoUnits.every((u) => Number.isInteger(u.base_unit_multiplier) && u.base_unit_multiplier > 0),
+  );
+
+  let duplicateRefused = false;
+  try {
+    await saveProduct({
+      ctx,
+      productId: null,
+      draft: { ...omo, name: "Duplicate Rung Test", sku: "DUP-RUNG-1", category_id: firstCategory.id, supplier_id: null, unit: "pcs", base_unit: "pcs", reorder_level: 1, expiry_tracked: false, tax_rate: 18, vat_class: "standard" },
+      units: [
+        { unit_name: "Piece", base_unit_multiplier: 1, retail_price: 100, wholesale_price: null, wholesale_min_qty: null, barcode: null, is_default_sale_unit: true },
+        { unit_name: "Also a piece", base_unit_multiplier: 1, retail_price: 90, wholesale_price: null, wholesale_min_qty: null, barcode: null, is_default_sale_unit: false },
+      ],
+      opening: null,
+    });
+  } catch (err) {
+    duplicateRefused = err instanceof CatalogError;
+  }
+  ok("two packages with one multiplier are refused", duplicateRefused);
+
+  let wholesaleRefused = false;
+  try {
+    await saveProduct({
+      ctx,
+      productId: null,
+      draft: { ...omo, name: "Wholesale Guard Test", sku: "WHOLE-GUARD-1", category_id: firstCategory.id, supplier_id: null, unit: "pcs", base_unit: "pcs", reorder_level: 1, expiry_tracked: false, tax_rate: 18, vat_class: "standard" },
+      units: [
+        { unit_name: "Piece", base_unit_multiplier: 1, retail_price: 1_000, wholesale_price: 1_200, wholesale_min_qty: 3, barcode: null, is_default_sale_unit: true },
+      ],
+      opening: null,
+    });
+  } catch (err) {
+    wholesaleRefused = err instanceof CatalogError;
+  }
+  ok("wholesale above retail is refused, not saved", wholesaleRefused);
+
+  // Five boxes of a hundred, UGX 72 500 on the invoice: 500 pieces at 145 each.
+  const boxUnit = omoUnits.find((u) => u.base_unit_multiplier === 100)!;
+  const omoBefore = await db.stock_levels
+    .where("[branch_id+product_id]")
+    .equals([ctx.branch_id, omo.id])
+    .first();
+  const boxMath = intakeMath({ quantity: 5, multiplier: 100, lineCost: 72_500, retailPrice: boxUnit.retail_price });
+  ok("five boxes of a hundred is five hundred pieces", boxMath.baseQty === 500, String(boxMath.baseQty));
+  ok(
+    "spreading an invoice never invents or loses a shilling",
+    spreadInvoiceTotal([50_000, 22_501], 72_502).reduce((a, b) => a + b, 0) === 72_502,
+  );
+
+  await receiveStock({
+    ctx,
+    supplierId: supplier.id,
+    invoiceRef: "INV-7781",
+    lines: [{ product: omo, quantity: 5, unit: boxUnit, unitCost: 14_500, lineTotal: 72_500 }],
+  });
+  const omoAfter = (await db.stock_levels
+    .where("[branch_id+product_id]")
+    .equals([ctx.branch_id, omo.id])
+    .first())!;
+  ok(
+    "receiving five boxes puts 500 pieces on the shelf",
+    omoAfter.quantity === (omoBefore?.quantity ?? 0) + 500,
+    `${omoBefore?.quantity ?? 0} → ${omoAfter.quantity}`,
+  );
+  ok(
+    "the batch cost is the invoice divided by base units, to four decimals",
+    omoAfter.avg_cost_per_base_unit === 145,
+    String(omoAfter.avg_cost_per_base_unit),
+  );
+  const omoBatches = await db.stock_batches
+    .where("[branch_id+product_id]")
+    .equals([ctx.branch_id, omo.id])
+    .toArray();
+  ok(
+    "the batch ledger equals the shelf after a bulk intake",
+    omoBatches.reduce((sum, b) => sum + b.remaining_base_qty, 0) === omoAfter.quantity &&
+      omoBatches.every((b) => b.supplier_id === supplier.id),
+    `${omoBatches.length} batch(es)`,
+  );
+
+  let expiryRefused = false;
+  try {
+    await receiveStock({
+      ctx,
+      supplierId: supplier.id,
+      lines: [{ product: milk, quantity: 1, unitCost: 3_000 }],
+    });
+  } catch (err) {
+    expiryRefused = err instanceof InventoryError;
+  }
+  ok("expiry-tracked stock cannot be received without a date", expiryRefused);
+
+  let expiryAccepted = false;
+  try {
+    await receiveStock({
+      ctx,
+      supplierId: supplier.id,
+      lines: [
+        {
+          product: milk,
+          quantity: 1,
+          unitCost: 3_000,
+          expiryDate: new Date(Date.now() + 21 * 86_400_000).toISOString().slice(0, 10),
+          batchNumber: "B-7781",
+        },
+      ],
+    });
+    expiryAccepted = true;
+  } catch {
+    expiryAccepted = false;
+  }
+  ok("the same product is accepted with a date", expiryAccepted);
+
   /* --------------------------------------------------- 9 · sync + totals */
   const pending = (await db.outbox.toArray()).filter((op) => op.status === "pending");
   ok("inventory writes are queued for sync", pending.length > 10, `${pending.length} ops`);

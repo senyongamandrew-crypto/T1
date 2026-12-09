@@ -7,6 +7,7 @@ import { marginPct, expiryState, stockStatus, daysToExpiry, type ExpiryState } f
 import { basePerPackage } from "@/lib/inventory/units";
 import type {
   Category,
+  CategoryTemplate,
   Product,
   ProductSellingUnit,
   PurchaseOrder,
@@ -28,6 +29,8 @@ export type InventoryRow = {
   display_unit: string;
   reorder_level: number;
   avg_cost: number;
+  /** The same cost to four decimals — what a delivery is blended against. */
+  avg_cost_per_base_unit: number;
   expiry_date: string | null;
   expiry: ExpiryState;
   days_left: number | null;
@@ -46,6 +49,8 @@ export type InventoryData = {
   batches: StockBatch[];
   unitsByProduct: Map<string, ProductSellingUnit[]>;
   categories: Category[];
+  /** The five shop shapes — what this business's intake form must ask for. */
+  templates: CategoryTemplate[];
   suppliers: Supplier[];
   orders: PurchaseOrder[];
   recentMovements: StockMovement[];
@@ -84,7 +89,7 @@ export function useInventoryData(
     const now = new Date();
     const cutoff30 = now.getTime() - 30 * 86_400_000;
 
-    const [products, levels, batches, units, categories, suppliers, orders, movements] = await Promise.all([
+    const [products, levels, batches, units, categories, suppliers, orders, movements, templates] = await Promise.all([
       db.products.where("business_id").equals(businessId).toArray(),
       db.stock_levels.where("branch_id").equals(branchId).toArray(),
       db.stock_batches.where("branch_id").equals(branchId).toArray(),
@@ -93,6 +98,7 @@ export function useInventoryData(
       db.suppliers.where("business_id").equals(businessId).toArray(),
       db.purchase_orders.where("business_id").equals(businessId).toArray(),
       db.stock_movements.where("branch_id").equals(branchId).toArray(),
+      db.category_templates.toArray(),
     ]);
 
     const unitsByProduct = new Map<string, ProductSellingUnit[]>();
@@ -138,6 +144,7 @@ export function useInventoryData(
         const quantity = level?.quantity ?? 0;
         const reorder_level = level?.reorder_level ?? product.reorder_level;
         const avg_cost = level?.avg_cost_per_base_unit ?? product.cost_price;
+        const avg_cost_per_base_unit = level?.avg_cost_per_base_unit ?? product.cost_price;
         const sold30 = soldByProduct.get(product.id) ?? 0;
         const perDay = sold30 / 30;
         const batch = earliestBatch.get(product.id);
@@ -157,6 +164,7 @@ export function useInventoryData(
           display_unit,
           reorder_level,
           avg_cost,
+          avg_cost_per_base_unit,
           expiry_date: batch?.expiry_date ?? null,
           expiry: expiryState(batch?.expiry_date ?? null, now),
           days_left: daysToExpiry(batch?.expiry_date ?? null, now),
@@ -191,6 +199,7 @@ export function useInventoryData(
       batches,
       unitsByProduct,
       categories,
+      templates,
       suppliers: [...suppliers].sort((a, b) => a.name.localeCompare(b.name)),
       // The whole purchase book: numbering must never collide across branches.
       orders: [...orders].sort((a, b) => b.created_at.localeCompare(a.created_at)),

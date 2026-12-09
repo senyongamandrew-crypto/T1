@@ -134,8 +134,17 @@ export type RestockLine = {
   unit?: ProductSellingUnit | null;
   /** What the supplier charged for this delivery, per PACKAGE. */
   unitCost: number;
+  /**
+   * What the whole line cost on the invoice (UGX). Preferred over `unitCost`
+   * whenever the owner typed the money they actually paid: dividing a line's
+   * true cost by its package count and multiplying back would lose shillings,
+   * and a batch cost that does not add up to the invoice is a phantom profit.
+   */
+  lineTotal?: number | null;
   /** New batch date, ISO YYYY-MM-DD. Replaces the shelf's current batch date. */
   expiryDate?: string | null;
+  /** The supplier's lot number for THIS line, when it differs per product. */
+  batchNumber?: string | null;
 };
 
 export type ReceiveStockInput = {
@@ -173,6 +182,18 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
     }
     if (!Number.isFinite(line.unitCost) || line.unitCost < 0) {
       throw new InventoryError("invalid", `${line.product.name}: buying price cannot be negative.`);
+    }
+    if (line.lineTotal != null && (!Number.isFinite(line.lineTotal) || line.lineTotal < 0)) {
+      throw new InventoryError("invalid", `${line.product.name}: the line cost cannot be negative.`);
+    }
+    // A pharmacy or a milk crate is worthless without a date: the batch is what
+    // FEFO picks from and what "expiring soon" counts, so an expiry-tracked
+    // product cannot enter the shelf anonymously.
+    if (line.product.expiry_tracked && !line.expiryDate) {
+      throw new InventoryError(
+        "invalid",
+        `${line.product.name}: this category tracks expiry — enter the date on the package.`,
+      );
     }
   }
 
@@ -228,8 +249,14 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
       throw err;
     }
     const unitCost = Math.round(line.unitCost);
+    const lineMoney =
+      line.lineTotal != null
+        ? Math.round(line.lineTotal)
+        : Math.round(line.quantity) * unitCost;
+    // The batch's cost per base unit comes from the money actually paid, so a
+    // carton of 100 for UGX 25 000 is 250 micros per piece — not 250.5.
     const receivedCostMicros =
-      multiplier > 1 ? Math.round((unitCost * COST_SCALE) / multiplier) : unitCost * COST_SCALE;
+      qty > 0 ? Math.round((lineMoney * COST_SCALE) / qty) : 0;
     const weighted = calculateWeightedCost({
       onHandBase: current,
       averageCostMicros: currentCostMicros,
@@ -238,7 +265,7 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
     });
     const avgCost = Math.round(weighted.avgCostMicros / COST_SCALE);
 
-    totalCost += Math.round(line.quantity) * unitCost;
+    totalCost += lineMoney;
     itemsReceived += qty;
 
     const after = current + qty;
@@ -289,7 +316,10 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
       product_id: line.product.id,
       supplier_id: input.supplierId ?? line.product.supplier_id ?? null,
       batch_number:
-        input.batchNumber?.trim() || input.invoiceRef?.trim() || receiptPlaceholder,
+        line.batchNumber?.trim() ||
+        input.batchNumber?.trim() ||
+        input.invoiceRef?.trim() ||
+        receiptPlaceholder,
       expiry_date: line.expiryDate ?? null,
       // What one base unit cost on this delivery: a 50 kg sack at 180 000 is
       // 3.6000 per gram, and that is the number profit is computed from.

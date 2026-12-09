@@ -115,6 +115,10 @@ disagree about the shelf.
 | What a delivery cost per base unit | `stock_batches.buying_cost_per_base_unit` (4 dp), `initial_base_qty` |
 | What is left of that delivery | `stock_batches.remaining_base_qty`, consumed FEFO |
 | Which fields a shop type is asked for | `category_templates.fields` (expiry, batch, size/colour, fractional weights) |
+| Who writes the ladder | `lib/db/catalog.ts` (`saveProduct`) — one transaction for product, units, opening batch, audit and outbox |
+| Which ladder a shop starts on | `lib/inventory/presets.ts` (piece/packet/carton, grams/quarter/half/kg/sack, bottle/crate, custom) |
+| How a delivery becomes batches | `lib/inventory/intake.ts` (`intakeMath`, `spreadInvoiceTotal`) then `receiveStock()` |
+| Where the money in a batch is shown | `features/inventory/batch-health.tsx`, valued at `remaining_base_qty × buying_cost_per_base_unit` |
 
 Money never rides on a float: costs per base unit are stored to four decimals,
 weighted averages are blended in micro-shillings, and every quantity stays an

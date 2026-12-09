@@ -18,6 +18,7 @@ import {
   ClipboardList,
   PackageMinus,
   PackagePlus,
+  PencilLine,
   Search,
   Skull,
   TriangleAlert,
@@ -40,7 +41,10 @@ import { EmptyState } from "@/components/shared/bits";
 import { useInventoryData, type InventoryRow } from "./use-inventory-data";
 import { markOrderReceived } from "@/lib/db/inventory";
 import type { PurchaseOrder } from "@/types/domain";
-import { StockMovementDialog, type MovementMode } from "./stock-movement-dialog";
+import { IntakeSheet } from "./intake-sheet";
+import { WastageSheet } from "./wastage-sheet";
+import { ProductSheet } from "./product-sheet";
+import { BatchHealth } from "./batch-health";
 import { PurchaseOrderSheet } from "./purchase-order-sheet";
 
 type Filter = "all" | "low" | "out" | "expiring";
@@ -60,10 +64,12 @@ export function StockScreen() {
 
   const [query, setQuery] = React.useState("");
   const [filter, setFilter] = React.useState<Filter>("all");
-  const [movementOpen, setMovementOpen] = React.useState(false);
-  const [movementMode, setMovementMode] = React.useState<MovementMode>("in");
+  const [intakeOpen, setIntakeOpen] = React.useState(false);
+  const [wastageOpen, setWastageOpen] = React.useState(false);
   const [target, setTarget] = React.useState<InventoryRow | null>(null);
   const [orderOpen, setOrderOpen] = React.useState(false);
+  const [productOpen, setProductOpen] = React.useState(false);
+  const [productTarget, setProductTarget] = React.useState<string | null>(null);
 
   const costVisible = can("product.view_cost");
 
@@ -95,11 +101,22 @@ export function StockScreen() {
     });
   }, [data, query, filter]);
 
-  const openMovement = (mode: MovementMode, row: InventoryRow | null = null) => {
+  const openIntake = (row: InventoryRow | null = null) => {
     if (!requirePermission("stock.adjust")) return;
-    setMovementMode(mode);
     setTarget(row);
-    setMovementOpen(true);
+    setIntakeOpen(true);
+  };
+
+  const openWastage = (row: InventoryRow | null = null) => {
+    if (!requirePermission("stock.adjust")) return;
+    setTarget(row);
+    setWastageOpen(true);
+  };
+
+  const openProduct = (productId: string | null = null) => {
+    if (!requirePermission("stock.adjust")) return;
+    setProductTarget(productId);
+    setProductOpen(true);
   };
 
   const openOrders = () => {
@@ -135,15 +152,19 @@ export function StockScreen() {
           </p>
         </div>
         <div className="flex items-center gap-1.5">
-          <Button size="sm" variant="outline" onClick={() => openMovement("waste")} className="gap-1.5">
+          <Button size="sm" variant="outline" onClick={() => openWastage()} className="gap-1.5">
             <Skull className="size-3.5" />
             <span className="hidden sm:inline">{t("inv.wastage")}</span>
           </Button>
-          <Button size="sm" variant="outline" onClick={() => openMovement("in")} className="gap-1.5">
-            <PackagePlus className="size-3.5" />
-            <span className="hidden sm:inline">{t("inv.receive")}</span>
+          <Button size="sm" variant="outline" onClick={() => openProduct(null)} className="gap-1.5">
+            <PencilLine className="size-3.5" />
+            <span className="hidden sm:inline">{t("prod.new")}</span>
           </Button>
-          <Button size="sm" onClick={openOrders} className="gap-1.5">
+          <Button size="sm" onClick={() => openIntake()} className="gap-1.5">
+            <PackagePlus className="size-3.5" />
+            {t("inv.receive")}
+          </Button>
+          <Button size="sm" variant="outline" onClick={openOrders} className="gap-1.5">
             <Truck className="size-3.5" />
             {t("inv.orderSupplies")}
             {counts.low + counts.out > 0 && (
@@ -286,14 +307,18 @@ export function StockScreen() {
                   key={row.product.id}
                   row={row}
                   costVisible={costVisible}
-                  onRestock={() => openMovement("in", row)}
-                  onWastage={() => openMovement("waste", row)}
+                  onRestock={() => openIntake(row)}
+                  onWastage={() => openWastage(row)}
+                  onEdit={() => openProduct(row.product.id)}
                 />
               ))}
             </ul>
           </>
         )}
       </div>
+
+      {/* expiry & batch health --------------------------------------------- */}
+      <BatchHealth data={data} costVisible={costVisible} onEditProduct={(id) => openProduct(id)} />
 
       {/* purchase-order book ---------------------------------------------- */}
       <Section
@@ -344,12 +369,25 @@ export function StockScreen() {
         )}
       </Section>
 
-      <StockMovementDialog
-        open={movementOpen}
-        onOpenChange={setMovementOpen}
+      <IntakeSheet
+        open={intakeOpen}
+        onOpenChange={setIntakeOpen}
         data={data}
-        initialMode={movementMode}
         initialProduct={target}
+      />
+
+      <WastageSheet
+        open={wastageOpen}
+        onOpenChange={setWastageOpen}
+        data={data}
+        initialProduct={target}
+      />
+
+      <ProductSheet
+        open={productOpen}
+        onOpenChange={setProductOpen}
+        data={data}
+        productId={productTarget}
       />
 
       <PurchaseOrderSheet open={orderOpen} onOpenChange={setOrderOpen} data={data} />
@@ -366,11 +404,13 @@ function StockRow({
   costVisible,
   onRestock,
   onWastage,
+  onEdit,
 }: {
   row: InventoryRow;
   costVisible: boolean;
   onRestock: () => void;
   onWastage: () => void;
+  onEdit: () => void;
 }) {
   const { t } = useI18n();
   const fmt = useFormat();
@@ -478,6 +518,15 @@ function StockRow({
         </div>
 
         <div className="flex shrink-0 gap-1">
+          <button
+            type="button"
+            onClick={onEdit}
+            aria-label={t("prod.editTitle")}
+            title={t("prod.editTitle")}
+            className="flex size-11 items-center justify-center rounded-lg border bg-card text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+          >
+            <PencilLine className="size-4" />
+          </button>
           <button
             type="button"
             onClick={onRestock}

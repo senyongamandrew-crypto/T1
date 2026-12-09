@@ -5,9 +5,12 @@ number changed for a reason.
 
 | File | Responsibility |
 | --- | --- |
-| `stock-screen.tsx` | master list, filters, KPIs, purchase-order book |
+| `stock-screen.tsx` | master list, filters, KPIs, batch health, purchase-order book |
 | `use-inventory-data.ts` | live rows: quantity, weighted cost, margin, expiry, 30-day velocity |
-| `stock-movement-dialog.tsx` | stock-in (delivery) and write-off (damage / expiry / missing) |
+| `product-sheet.tsx` | Product & Packaging Builder: preset ladder, tier prices, live margins |
+| `intake-sheet.tsx` | bulk intake: cartons and sacks in, supplier, invoice total, expiry |
+| `batch-health.tsx` | 30 / 60 / 90-day expiring batches and the capital sitting in them |
+| `wastage-sheet.tsx` | write-off (damage / expiry / missing) |
 | `purchase-order-sheet.tsx` | pick low stock → compose the message → WhatsApp or `*284#` |
 | `ussd-dialog.tsx` | the feature-phone gateway, drawn on screen |
 
@@ -20,6 +23,45 @@ count on hand, and the batch that expires first.
 
 Costs and margins are hidden for Cashier accounts (`product.view_cost`), both in
 the UI and by RLS on the server.
+
+## Product & packaging
+
+One product, one base unit (piece, gram, millilitre), many sellable packages.
+The builder opens on a **unit structure preset** — *Piece → Packet → Carton*,
+*Grams → Quarter → Half → Kg → Sack*, *Single Bottle → Crate* — and stores each
+rung as an integer multiplier:
+
+```
+Single Piece   ×1      UGX 200     margin 32%
+10-Pack        ×10     UGX 1 800   margin 24%
+Box (100 pcs)  ×100    UGX 16 000  margin 21%
+```
+
+Type what the bulk package cost and every margin fills in from that batch cost —
+`margin = (price − cost × multiplier) / price` — never from the last selling
+price. Wholesale needs a price **and** a threshold, must sit below the retail
+price, and one rung (and only one) is the till's default. A rung removed from
+the ladder is deactivated, never deleted, because old receipts still point at it.
+
+## Bulk intake
+
+The owner receives what actually arrived: *5 Cartons (100 pcs each)* becomes 500
+pieces on the shelf, in one batch, at `72 500 ÷ 500 = 145` a piece. The line cost
+is the money on the invoice, so the batches always add up to what left the
+drawer; if the invoice total differs from the lines, one press spreads the
+difference (largest-remainder allocation — no shillings invented, none lost).
+
+A supplier is required, and can be added from the sheet with a name and a phone.
+Expiry is mandatory wherever the category tracks it; `receiveStock` refuses the
+delivery rather than letting an undated milk crate onto the shelf.
+
+## Expiry & batch health
+
+Batches with stock left, soonest expiry first, valued at **what was paid** — not
+at the hope of a sale. The 30 / 60 / 90-day windows are nested and exclude stock
+that has already expired, which gets its own tab and its own total. The action is
+"change prices", which opens the same packaging builder: discounting is an edit,
+not a new concept.
 
 ## Stock in
 
