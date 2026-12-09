@@ -88,7 +88,7 @@ cashier to pick — never a guess. `tests/pos-cart.test.ts` and
 2. `completeSale` stores the order as `held`, with `sha256(order_ref + ":" + pin)`
    and only the last two PIN digits visible.
 3. The share sheet gives the buyer the link and the 6-digit PIN over WhatsApp.
-   The link is `/pay/<business_id>/<order_ref>` and resolves to `pay-order.tsx`,
+   The link is `/pay?b=<business_id>&o=<order_ref>`, resolved by `pay-route.tsx`
    which shows the shop, the amount held, the items and a PIN box — so the buyer
    (or the rider at the door) can confirm delivery without the merchant's
    navigation. It is scoped by business id, so one shop's link cannot open

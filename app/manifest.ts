@@ -1,5 +1,15 @@
 import type { MetadataRoute } from "next";
 
+/**
+ * The install manifest — the difference between "a website" and "an app on the
+ * home screen".
+ *
+ * Static on purpose: the same file must exist in a server deployment and in the
+ * optional static export (`HAX_STATIC=1`), where a request-time route cannot be
+ * prerendered.
+ */
+export const dynamic = "force-static";
+
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Hax — shop ledger",
@@ -11,6 +21,12 @@ export default function manifest(): MetadataRoute.Manifest {
     scope: "/",
     display: "standalone",
     display_override: ["standalone", "minimal-ui"],
+    // There is no store listing: Hax *is* the web app. Saying so stops browsers
+    // from offering a related native app that does not exist.
+    prefer_related_applications: false,
+    // Reuse the window already open instead of stacking duplicates when the shop
+    // taps a shortcut with Hax already running.
+    launch_handler: { client_mode: "navigate-existing" },
     orientation: "portrait",
     background_color: "#FBFAF7",
     theme_color: "#0E1317",

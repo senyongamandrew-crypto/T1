@@ -388,6 +388,13 @@ rails without stopping the till, a renewal lock that never hides a trader's
 books, a subscription card in Settings, and crash / sync-conflict reporting. See
 [`docs/PLATFORM.md`](./PLATFORM.md).
 
+Hax is installed, not downloaded: it is a Progressive Web App. Opening the site
+once and choosing *Install* (Chrome) or *Share → Add to Home Screen* (Safari) puts
+the Hax icon on the home screen, where it opens full-screen and works with no
+network — the till, stock and ebanja books already live in the phone's storage.
+The manifest, the service worker, the icons and the install strip are covered by
+`npm run check:pwa`; the how-to is in [`docs/PWA.md`](./PWA.md).
+
 The founder's room is `/control-center` — noindex, unlinked, its own database
 (`hax_control`), its own session, and a gate re-checked on every query: platform
 overview, tenant directory with an audited owner drawer, health feed, the

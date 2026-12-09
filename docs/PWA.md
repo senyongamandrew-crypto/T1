@@ -1,0 +1,121 @@
+# Install Hax on a phone
+
+Hax is a **Progressive Web App**. There is no Play Store listing and no APK to
+sideload: a shop opens the site once, adds it to the home screen, and from then
+on it opens full-screen with the Hax icon and works with no network.
+
+That is not a downgrade from a native app for this product. The till, the stock
+book and the ebanja ledger already live in the phone's own storage (IndexedDB),
+so the browser *is* the runtime — a wrapper would only add a download step and a
+store account.
+
+---
+
+## 1. Install it
+
+### Android (Chrome, Edge, Samsung Internet)
+
+1. Open the Hax URL in the browser.
+2. Tap the **Install** strip at the top of the screen — or the **⋮** menu →
+   *Install app* / *Add to Home screen*.
+3. Confirm. The Hax icon appears on the home screen.
+
+The strip only appears while the app is not yet installed, and it can be
+dismissed for good; Chrome's own menu entry stays available either way.
+
+### iPhone / iPad (Safari)
+
+iOS has no install prompt, so the app shows the instructions instead:
+
+1. Open the Hax URL **in Safari** (not Chrome — iOS only installs from Safari).
+2. Tap **Share** (the square with an arrow) in the toolbar.
+3. Scroll and tap **Add to Home Screen**, then **Add**.
+
+It then opens without Safari's address bar, like any other app.
+
+### Desktop
+
+Chrome/Edge: the install icon in the address bar, or **⋮** → *Install Hax*. The
+app gets its own window and dock/taskbar icon.
+
+The same offer lives in **Settings → Install on this phone**, with the steps
+written out — that card is permanent, so a cashier who dismissed the strip can
+find it again.
+
+---
+
+## 2. What makes it installable
+
+| Piece | Where | Why it matters |
+| --- | --- | --- |
+| Manifest | `app/manifest.ts` → `/manifest.webmanifest` | `name`, `short_name`, `start_url: /home`, `scope: /`, `display: standalone`, theme and background colours, maskable icon, `prefer_related_applications: false`, `launch_handler: navigate-existing` |
+| Icons | `public/icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, `icon.svg` | 192 + 512 (one maskable) is the minimum Chrome accepts; 180 is what iOS uses |
+| Service worker | `public/sw.js` | Pre-caches `/home`, `/sell`, `/stock`, `/ledgers`, `/growth`, `/offline`, the manifest and the icons — the installed app opens with no signal |
+| Registration | `components/providers/sw-registrar.tsx` | Registers `/sw.js` at scope `/`, production only (a stale shell would hide HMR in dev) |
+| Install UI | `components/pwa/install-prompt.tsx` | Captures `beforeinstallprompt`, drops the strip once installed, gives iOS the Share steps |
+| HTTPS | the host | Service workers and installation require a secure origin. `http://localhost` is the one exception. |
+
+`npm run check:pwa` asserts every row above, including that the declared icon
+sizes match the real PNG dimensions.
+
+---
+
+## 3. Hosting it
+
+The default build is a normal Next.js server app:
+
+```bash
+npm run build && npm start          # any Node host: Vercel, Railway, a VPS
+```
+
+For a host with **no Node server**, export it to static files:
+
+```bash
+npm run build:static                # → out/
+npx serve out                       # or drag `out/` into Netlify
+```
+
+`HAX_STATIC=1` turns on `output: "export"`, `trailingSlash` and unoptimised
+images, and drops the response headers (a static host owns those). Everything
+else — routes, service worker, manifest, install prompt — is identical.
+
+Notes for static hosts:
+
+* **Vercel / Netlify** deploy the default build with zero configuration; HTTPS
+  and the `sw.js` headers are handled for you.
+* **GitHub Pages** works with `out/`, but a project site lives under a sub-path
+  (`/T1/`), which needs `basePath`/`assetPrefix` set to that prefix — otherwise
+  the service worker and the icons resolve to the domain root. A user/organisation
+  site (`<name>.github.io`) needs nothing.
+* The app is fully client-side, so no database, no server runtime and no secrets
+  are required to serve it.
+
+---
+
+## 4. Updates
+
+The service worker is network-first for navigations: a phone with signal always
+gets the newest shell, and drops back to the cache only when the fetch fails.
+`sw.js` carries a `VERSION` (`hax-v2`); bumping it deletes older caches on
+activate, so a stale build cannot linger forever. There is no "update now"
+dialog on purpose — a shop mid-sale should never be interrupted by one.
+
+The app's data is untouched by any of this: IndexedDB is not cleared when the
+shell cache is.
+
+---
+
+## 5. Why not an APK
+
+An Android wrapper (Capacitor/Cordova) was prototyped and removed. It bought
+nothing this app needs:
+
+* the product is offline-first **by architecture** — a WebView adds no offline
+  capability that the service worker and IndexedDB do not already provide;
+* an APK means a sideloaded file (Play Protect warnings) or a store account, a
+  signing key to keep safe, and a rebuild for every front-end change;
+* the same URL installs on Android, iPhone and desktop, and updates itself.
+
+The one thing a wrapper would add — a Play Store listing — is a distribution
+decision, not a technical one. If Hax ever needs one, [Bubblewrap](https://github.com/GoogleChromeLabs/bubblewrap)
+or PWABuilder can wrap this exact PWA without changing the app.

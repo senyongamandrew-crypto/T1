@@ -73,7 +73,7 @@ section("navigation");
     "/settings",
     "/onboarding",
     "/offline",
-    "/pay/[businessId]/[orderRef]",
+    "/pay",
     "/control-center",
   ];
   const orphans = routes.filter((r) => !hrefs.includes(r) && !reachableWithoutNav.includes(r));

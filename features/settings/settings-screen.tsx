@@ -25,6 +25,7 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { AddBranchForm, AddStaffForm, BusinessEditor, PlanCard, SubscriptionCard } from "./settings-forms";
+import { InstallCard } from "@/components/pwa/install-prompt";
 import { revokeDevice, setStaffActive } from "@/lib/db/settings";
 
 export function SettingsScreen() {
@@ -304,6 +305,9 @@ export function SettingsScreen() {
           {t("settings.devicesHint")}
         </p>
       </section>
+
+      {/* Install on this phone --------------------------------------------- */}
+      <InstallCard />
 
       {/* Appearance & language -------------------------------------------- */}
       <section className="hax-card overflow-hidden">

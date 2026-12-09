@@ -12,6 +12,7 @@ import {
   MaintenanceBanner,
   UpdateBanner,
 } from "@/components/platform/platform-banners";
+import { InstallPrompt } from "@/components/pwa/install-prompt";
 import { useI18n } from "@/lib/i18n/provider";
 import { MobileHeader, DesktopHeader } from "./app-header";
 import { BottomNav } from "./bottom-nav";
@@ -51,6 +52,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <MobileHeader />
         <DesktopHeader />
         <AnnouncementBanner />
+        <InstallPrompt />
         <MaintenanceBanner />
         <UpdateBanner />
         <GraceBanner />

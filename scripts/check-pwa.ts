@@ -1,0 +1,119 @@
+/**
+ * Installability, checked instead of hoped for.
+ *
+ * "Add to home screen" is not one feature, it is a chain of small contracts, and
+ * a PWA that fails any of them silently becomes a bookmark with a nice icon:
+ *
+ *   1. **The manifest** — name, start_url inside scope, standalone display, theme,
+ *      and a 192 + a 512 icon, one of them maskable. Chrome refuses to install
+ *      without those, and an Android launcher crops a non-maskable icon badly.
+ *   2. **The icons themselves** — declared sizes must be the real pixel sizes, or
+ *      the install sheet shows a blurry stamp.
+ *   3. **The service worker** — registered in production, scoped to `/`, caching
+ *      the shell and the manifest so the installed app opens with no signal.
+ *   4. **The prompt** — a `beforeinstallprompt` handler and an iOS fallback, both
+ *      wired into the shell and into Settings, because Safari has no prompt.
+ *   5. **No packaging detour** — no Capacitor/Cordova left in the tree: the app
+ *      ships as the web app, not as a wrapped one.
+ *
+ *   npx tsx scripts/check-pwa.ts
+ */
+import fs from "node:fs";
+import path from "node:path";
+
+let failures = 0;
+const ok = (label: string, cond: boolean, detail = "") => {
+  console.log(`${cond ? "✅" : "❌"} ${label}${detail ? ` — ${detail}` : ""}`);
+  if (!cond) failures += 1;
+};
+const section = (name: string) => console.log(`\n── ${name} ${"─".repeat(Math.max(0, 58 - name.length))}`);
+const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), "utf8");
+const exists = (file: string) => fs.existsSync(path.join(process.cwd(), file));
+
+/** Width and height straight out of the PNG IHDR chunk. */
+function pngSize(file: string): { width: number; height: number } | null {
+  const buffer = fs.readFileSync(path.join(process.cwd(), file));
+  if (buffer.length < 24 || buffer.readUInt32BE(0) !== 0x89504e47) return null;
+  return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
+}
+
+const manifest = read("app/manifest.ts");
+
+section("The manifest");
+ok("the manifest exists", manifest.includes("MetadataRoute.Manifest"));
+ok("it is static, so a static host can serve it", /export const dynamic = "force-static"/.test(manifest));
+ok("it has a name and a short name", /name: "Hax/.test(manifest) && /short_name: "Hax"/.test(manifest));
+ok("start_url is inside the scope", /start_url: "\/home"/.test(manifest) && /scope: "\/"/.test(manifest));
+ok("it opens standalone, not in a browser tab", /display: "standalone"/.test(manifest));
+ok("it declares a theme and a background colour", /theme_color: "#/.test(manifest) && /background_color: "#/.test(manifest));
+ok("it says the app is not in a store", /prefer_related_applications: false/.test(manifest));
+ok("it reuses the open window instead of stacking copies", /launch_handler: \{ client_mode: "navigate-existing" \}/.test(manifest));
+
+const iconEntries = [...manifest.matchAll(/\{ src: "([^"]+)", sizes: "([^"]+)", type: "([^"]+)"(?:, purpose: "([^"]+)")? \}/g)];
+ok("it lists an icon set", iconEntries.length >= 3, `${iconEntries.length} entries`);
+ok(
+  "192 and 512 are both declared",
+  iconEntries.some((m) => m[2] === "192x192") && iconEntries.some((m) => m[2] === "512x512"),
+);
+ok(
+  "one icon is maskable, for the Android launcher",
+  iconEntries.some((m) => m[4] === "maskable" && m[2] === "512x512"),
+);
+
+section("The icons are the size they claim");
+for (const [file, expected] of [
+  ["public/icon-192.png", 192],
+  ["public/icon-512.png", 512],
+  ["public/apple-touch-icon.png", 180],
+] as const) {
+  const size = exists(file) ? pngSize(file) : null;
+  ok(
+    `${file.replace("public/", "")} is a real ${expected}px PNG`,
+    Boolean(size) && size!.width === expected && size!.height === expected,
+    size ? `${size.width}×${size.height}` : "missing",
+  );
+}
+ok("an SVG icon is offered for the tab", exists("public/icon.svg"));
+
+section("The service worker");
+const sw = read("public/sw.js");
+ok("it caches an app shell", /SHELL_URLS/.test(sw) && /caches\.open\(SHELL_CACHE\)/.test(sw));
+for (const route of ["/home", "/sell", "/stock", "/ledgers", "/offline"]) {
+  ok(`the shell includes ${route}`, sw.includes(`"${route}"`));
+}
+ok("it caches the manifest and icons, so install works offline too", /manifest\.webmanifest/.test(sw) && /icon-512\.png/.test(sw));
+ok("navigations fall back to the shell, then /offline", /request\.mode === "navigate"/.test(sw) && /caches\.match\("\/offline"\)/.test(sw));
+ok("a version bump clears the old caches", /keys\.filter\(\(k\) => !k\.startsWith\(VERSION\)\)/.test(sw));
+
+const registrar = read("components/providers/sw-registrar.tsx");
+ok("the worker is registered in production only", /NODE_ENV !== "production"/.test(registrar));
+ok("it registers with a root scope", /serviceWorker\.register\("\/sw\.js", \{ scope: "\/" \}\)/.test(registrar));
+
+section("The install button");
+const prompt = read("components/pwa/install-prompt.tsx");
+ok("the browser prompt is captured", /beforeinstallprompt/.test(prompt));
+ok("…and kept until the cashier taps, not fired on sight", /event\.preventDefault\(\)/.test(prompt) && /userChoice/.test(prompt));
+ok("iOS gets real instructions instead of a dead button", /isIosDevice/.test(prompt) && /pwa\.stepIos/.test(prompt));
+ok("an installed app stops asking", /runningStandalone/.test(prompt) && /appinstalled/.test(prompt));
+ok("dismissal is remembered", /localStorage\.setItem\(DISMISS_KEY/.test(prompt));
+ok("the strip is mounted in the shell", /<InstallPrompt \/>/.test(read("components/shell/app-shell.tsx")));
+ok("and the settings card explains it", /<InstallCard \/>/.test(read("features/settings/settings-screen.tsx")));
+
+section("No packaging detour");
+ok("no Capacitor project in the tree", !exists("android") && !exists("capacitor.config.ts"));
+const pkg = read("package.json");
+ok("no Capacitor or Cordova dependency", !/@capacitor|cordova/.test(pkg));
+ok("the static build target is named for hosting, not for APKs", /HAX_STATIC=1 next build/.test(pkg));
+ok("there is a documented install path", exists("docs/PWA.md"));
+
+section("The page tells the platform it is an app");
+const layout = read("app/layout.tsx");
+ok("the manifest is linked", /manifest: "\/manifest\.webmanifest"/.test(layout));
+ok("iOS gets a standalone status bar", /appleWebApp: \{/.test(layout) && /statusBarStyle/.test(layout));
+ok("the theme colour follows the system theme", /themeColor: \[/.test(layout));
+
+console.log(
+  `\n${failures === 0 ? "✅ pwa OK" : `❌ ${failures} failure${failures === 1 ? "" : "s"}`} — ` +
+    `1 manifest · ${iconEntries.length} icons · shell of ${(sw.match(/"\/(home|sell|stock|ledgers|growth|offline)"/g) ?? []).length} screens · install prompt wired`,
+);
+if (failures > 0) process.exitCode = 1;
