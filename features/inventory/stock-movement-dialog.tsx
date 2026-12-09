@@ -420,7 +420,7 @@ export function StockMovementDialog({
                 <select
                   value={supplierId}
                   onChange={(e) => setSupplierId(e.target.value)}
-                  className="h-11 w-full rounded-lg border-2 border-input bg-card px-2 text-[13px] font-medium"
+                  className="h-11 w-full rounded-lg border border-input bg-card px-2 text-[13px] font-medium"
                 >
                   <option value="">{t("inv.noSupplier")}</option>
                   {suppliers.map((s) => (
@@ -575,7 +575,7 @@ export function StockMovementDialog({
                 rows={3}
                 placeholder={t("inv.reasonPlaceholder")}
                 className={cn(
-                  "w-full rounded-lg border-2 bg-card px-3 py-2 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+                  "w-full rounded-lg border border-border bg-card px-3 py-2 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
                   reasonError ? "border-destructive" : "border-input",
                 )}
               />

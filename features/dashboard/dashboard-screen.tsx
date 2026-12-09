@@ -53,20 +53,22 @@ export function DashboardScreen() {
 
   return (
     <div className="space-y-3.5">
-      {/* Greeting --------------------------------------------------------- */}
-      <div className="flex items-end justify-between gap-3">
+      {/* Masthead --------------------------------------------------------- */}
+      <div className="flex items-baseline justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">{dateLabel}</p>
-          <h1 className="mt-0.5 truncate font-display text-[23px] font-bold leading-tight tracking-tight sm:text-[26px]">
+          <h1 className="truncate text-[22px] font-bold leading-tight tracking-tight sm:text-[26px]">
             {greeting}, {staff?.full_name.split(" ")[0] ?? "Boss"}
           </h1>
+          <p className="mt-0.5 truncate text-[11.5px] text-muted-foreground">
+            {dateLabel} · {branch?.name}
+          </p>
         </div>
-        <span className="hidden shrink-0 items-center gap-1.5 rounded-full border bg-card px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground sm:inline-flex">
-          <span className="size-1.5 rounded-full bg-brand" />
-          {branch?.name}
-        </span>
       </div>
 
+      {/* Desk layout: on a wide screen the money sheet and the sales register
+          sit side by side like two halves of a ledger; the day's jobs run down
+          the right. On a phone everything stacks in the order it is used. */}
+      <div className="grid gap-3.5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:items-start">
       {/* 1. Cashflow ------------------------------------------------------ */}
       <CashflowCards
         total={data.today.total}
@@ -80,35 +82,44 @@ export function DashboardScreen() {
         creditIssued={data.creditIssuedToday}
         debtors={data.customerBalances.filter((c) => c.overdue > 0).length}
         series={data.series}
+        className="lg:col-start-1 lg:row-start-1"
       />
 
       {/* 2. Quick actions -------------------------------------------------- */}
-      <div>
-        <div className="mb-1.5 flex items-center justify-between px-0.5">
-          <h2 className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
-            {t("dash.quickActions")}
-          </h2>
-          <span className="flex items-center gap-1 text-[9.5px] font-semibold text-muted-foreground">
+      <div className="lg:col-start-2 lg:row-start-1">
+        <div className="mb-2 flex items-center justify-between px-0.5">
+          <h2 className="hax-section-title">{t("dash.quickActions")}</h2>
+          <span className="flex items-center gap-1 text-[10px] font-medium text-muted-foreground">
             <SyncDot status="pending" />
-            {t("sync.pending", { count: data.pendingSales })}
+            <span className="tabular">{t("sync.pending", { count: data.pendingSales })}</span>
           </span>
         </div>
         <QuickActions debtors={debtors} />
       </div>
 
       {/* 3. Shift / cash-up ------------------------------------------------ */}
-      <ShiftWidget
-        shift={data.openShift}
-        math={data.openShiftMath}
-        history={data.history}
-        flagged={data.flaggedShifts}
-      />
+      <div className="lg:col-start-2 lg:row-start-2">
+        <ShiftWidget
+          shift={data.openShift}
+          math={data.openShiftMath}
+          history={data.history}
+          flagged={data.flaggedShifts}
+        />
+      </div>
 
       {/* 4. Alerts --------------------------------------------------------- */}
-      <AlertsFeed alerts={data.alerts} />
+      <div className="lg:col-start-2 lg:row-start-3">
+        <AlertsFeed alerts={data.alerts} />
+      </div>
 
       {/* Latest sales ------------------------------------------------------ */}
-      <Section title={t("dash.recentSales")} action={t("common.seeAll")} actionHref="/ledgers" padded={false}>
+      <Section
+        title={t("dash.recentSales")}
+        action={t("common.seeAll")}
+        actionHref="/ledgers"
+        padded={false}
+        className="lg:col-start-1 lg:row-start-2 lg:row-span-2"
+      >
         <ul className="divide-y">
           {data.recent.map((sale) => (
             <li key={sale.id} className="flex items-center gap-3 px-3.5 py-2.5">
@@ -141,6 +152,7 @@ export function DashboardScreen() {
           ))}
         </ul>
       </Section>
+      </div>
     </div>
   );
 }
@@ -152,20 +164,19 @@ function DashboardSkeleton() {
         <Skeleton className="h-3 w-32" />
         <Skeleton className="h-7 w-56" />
       </div>
-      <Skeleton className="h-[118px] rounded-xl" />
-      <div className="grid grid-cols-2 gap-2.5 xl:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
-          <Skeleton key={i} className="h-[78px] rounded-xl" />
-        ))}
+      <Skeleton className="h-[232px] rounded-lg" />
+      <div className="grid gap-3.5 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+        <Skeleton className="h-[220px] rounded-lg lg:order-2" />
+        <div className="space-y-3.5 lg:order-1">
+          <div className="grid grid-cols-3 gap-2">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-[64px] rounded-lg" />
+            ))}
+          </div>
+          <Skeleton className="h-[300px] rounded-lg" />
+          <Skeleton className="h-[180px] rounded-lg" />
+        </div>
       </div>
-      <Skeleton className="h-[62px] rounded-xl" />
-      <div className="grid grid-cols-3 gap-2">
-        {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-[82px] rounded-xl" />
-        ))}
-      </div>
-      <Skeleton className="h-[300px] rounded-xl" />
-      <Skeleton className="h-[180px] rounded-xl" />
     </div>
   );
 }

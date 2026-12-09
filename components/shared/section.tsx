@@ -20,8 +20,10 @@ export function Section({
 }) {
   return (
     <section className={cn("hax-card overflow-hidden", className)}>
-      <header className="flex items-center justify-between gap-3 border-b px-3.5 py-2.5">
-        <h2 className="font-display text-[13px] font-bold tracking-tight">{title}</h2>
+      <header className="flex h-11 items-center justify-between gap-3 border-b bg-muted/40 px-3.5">
+        <h2 className="text-[10.5px] font-bold uppercase tracking-[0.11em] text-muted-foreground">
+          {title}
+        </h2>
         {action &&
           (actionHref ? (
             <Link
@@ -42,7 +44,7 @@ export function Section({
 
 export function PreviewBadge({ children }: { children: React.ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-brand/60 bg-brand/10 px-2 py-1 text-[10px] font-bold uppercase tracking-[0.1em] text-[#7a5300] dark:text-brand">
+    <span className="inline-flex items-center gap-1.5 rounded border border-brand/40 bg-brand-soft px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.1em] text-brand-ink">
       {children}
     </span>
   );

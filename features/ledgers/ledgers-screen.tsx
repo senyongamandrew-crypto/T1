@@ -38,13 +38,13 @@ export function LedgersScreen() {
 
       {!data ? (
         <div className="space-y-3">
-          <Skeleton className="h-11 w-full rounded-xl" />
+          <Skeleton className="h-11 w-full rounded-lg" />
           <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-3">
             {[0, 1, 2].map((i) => (
-              <Skeleton key={i} className="h-[86px] rounded-xl" />
+              <Skeleton key={i} className="h-[86px] rounded-lg" />
             ))}
           </div>
-          <Skeleton className="h-72 rounded-xl" />
+          <Skeleton className="h-72 rounded-lg" />
         </div>
       ) : (
         <Tabs value={tab} onValueChange={setTab} className="w-full">

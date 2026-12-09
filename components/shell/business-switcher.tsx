@@ -47,7 +47,7 @@ export function BusinessSwitcher({ compact = false }: { compact?: boolean }) {
         <button
           type="button"
           className={cn(
-            "group flex min-w-0 items-center gap-2.5 rounded-xl py-1 pr-1 text-left transition-colors",
+            "group flex min-w-0 items-center gap-2.5 rounded-lg py-1 pr-1 text-left transition-colors",
             "hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           )}
           aria-label={t("biz.switch")}

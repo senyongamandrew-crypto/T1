@@ -1,16 +1,15 @@
 import type { Metadata, Viewport } from "next";
 import "@fontsource-variable/inter";
-import "@fontsource-variable/space-grotesk";
 import "./globals.css";
 import { AppProviders } from "@/components/providers/app-providers";
 
 export const metadata: Metadata = {
   title: {
-    default: "Hax — Business OS for Ugandan shops",
+    default: "Hax — the shop ledger for Ugandan shops",
     template: "%s · Hax",
   },
   description:
-    "Hax is an offline-first business operating system for Ugandan MSMEs: sell, track stock, manage kukopa credit and reconcile mobile money — even with no network.",
+    "Hax keeps a Ugandan shop's books: sales, stock, kukopa credit and mobile money — offline first, so the counter never stops.",
   applicationName: "Hax",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
@@ -30,8 +29,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 5,
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#FBFAF7" },
-    { media: "(prefers-color-scheme: dark)", color: "#0A0D10" },
+    { media: "(prefers-color-scheme: light)", color: "#F8F9FA" },
+    { media: "(prefers-color-scheme: dark)", color: "#0E1319" },
   ],
 };
 

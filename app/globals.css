@@ -3,148 +3,164 @@
 @tailwind utilities;
 
 /* ============================================================================
-   HAX THEME SYSTEM
-   Two axes:
-     1. Appearance : light | dark            (class="dark" on <html>)
-     2. Contrast   : standard | outdoor      (class="outdoor" on <html>)
-   "outdoor" is the shopfront mode: near-pure white paper, pure-black text,
-   thicker borders — designed to be read in direct Kampala sunlight.
-   All color decisions live here so feature screens never hard-code hex values.
+   HAX · DESIGN TOKENS
+   A counter tool, not a dashboard template.
+
+   The palette is borrowed from things a shopkeeper already trusts: the
+   off-white of a paper ledger, the ink of a receipt, the green of a stamped
+   "paid". One brand colour, three money states, hairlines instead of shadows.
+   Nothing here glows, gradients or blurs.
+
+     surface   #F8F9FA  page                 #FFFFFF  card / slip
+     ink       #111827  text                 #6B7280  secondary text
+     hairline  #E5E7EB  1px dividers         #111827  strong rules
+     brand     #0F5132  deep forest green
+     money     #047857 paid/profit · #B45309 owed · #B91C1C overdue/short
+
+   Two axes on <html>:
+     1. appearance  light | dark      (class="dark")
+     2. contrast    standard | outdoor (class="outdoor") — direct sunlight
    ========================================================================= */
 
 @layer base {
   :root {
     /* ---- surfaces ---- */
-    --background: 40 33% 98%;
-    --foreground: 200 24% 8%;
+    --background: 210 17% 98%;        /* #F8F9FA */
+    --foreground: 221 39% 11%;        /* #111827 */
     --card: 0 0% 100%;
-    --card-foreground: 200 24% 8%;
+    --card-foreground: 221 39% 11%;
     --popover: 0 0% 100%;
-    --popover-foreground: 200 24% 8%;
+    --popover-foreground: 221 39% 11%;
 
-    /* ---- brand: Uganda gold ---- */
-    --brand: 41 91% 52%;
-    --brand-foreground: 200 30% 7%;
-    --brand-soft: 44 100% 94%;
+    /* ---- brand: deep forest green ---- */
+    --brand: 154 69% 19%;             /* #0F5132 */
+    --brand-foreground: 0 0% 100%;
+    --brand-soft: 152 38% 94%;        /* tinted paper */
+    --brand-ink: 154 60% 15%;         /* text on brand-soft */
 
-    /* ---- ink (always dark, used for the masthead + deep chrome) ---- */
-    --ink: 200 26% 7%;
-    --ink-soft: 200 12% 30%;
+    /* ---- ink (masthead, receipt chrome) ---- */
+    --ink: 221 39% 11%;
+    --ink-soft: 220 9% 40%;
 
-    /* ---- semantic ---- */
-    --primary: 200 26% 7%;
-    --primary-foreground: 40 33% 98%;
-    --secondary: 40 22% 93%;
-    --secondary-foreground: 200 20% 12%;
-    --muted: 40 20% 94%;
-    --muted-foreground: 200 10% 36%;
-    --accent: 44 100% 94%;
-    --accent-foreground: 32 78% 22%;
+    /* ---- neutral system ---- */
+    --primary: 154 69% 19%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 210 16% 96%;
+    --secondary-foreground: 221 39% 11%;
+    --muted: 210 16% 96%;
+    --muted-foreground: 220 9% 40%;   /* #5B6472 — 4.9:1 on #F8F9FA */
+    --accent: 152 38% 94%;
+    --accent-foreground: 154 60% 15%;
 
-    --destructive: 6 68% 44%;
+    /* ---- money states only ---- */
+    --destructive: 0 72% 41%;         /* #B91C1C overdue, shortage, void */
     --destructive-foreground: 0 0% 100%;
-    --success: 158 76% 26%;
+    --success: 160 84% 24%;           /* #047857 paid, profit, in stock */
     --success-foreground: 0 0% 100%;
-    --warning: 30 92% 34%;
+    --warning: 30 92% 30%;            /* #B45309 owed, pending, low stock */
     --warning-foreground: 0 0% 100%;
-    --info: 218 68% 44%;
+    --info: 217 33% 30%;              /* slate — guidance, never money */
     --info-foreground: 0 0% 100%;
 
-    --border: 40 14% 86%;
-    --input: 40 14% 84%;
-    --ring: 41 91% 52%;
+    /* ---- hairlines ---- */
+    --border: 220 13% 91%;            /* #E5E7EB */
+    --input: 220 13% 88%;
+    --ring: 154 69% 19%;
 
     /* ---- app chrome ---- */
     --sidebar: 0 0% 100%;
-    --sidebar-foreground: 200 24% 8%;
-    --sidebar-muted: 200 10% 40%;
-    --sidebar-border: 40 14% 90%;
+    --sidebar-foreground: 221 39% 11%;
+    --sidebar-muted: 220 9% 40%;
+    --sidebar-border: 220 13% 91%;
 
     /* ---- payment rails ---- */
-    --mtn: 48 100% 50%;
-    --airtel: 0 100% 50%;
-    --cash: 158 76% 26%;
+    --mtn: 44 96% 50%;
+    --airtel: 4 90% 46%;
+    --cash: 160 84% 24%;
 
-    --radius: 0.875rem;
+    --radius: 0.5rem;                 /* 8px — sharp enough to read as a tool */
 
     --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
-    --font-display: "Space Grotesk Variable", "Space Grotesk", var(--font-sans);
-    --font-mono: "Space Grotesk Variable", ui-monospace, monospace;
+    --font-display: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "Roboto Mono", monospace;
 
     color-scheme: light;
   }
 
   .dark {
-    --background: 200 24% 5%;
-    --foreground: 40 26% 96%;
-    --card: 200 20% 8%;
-    --card-foreground: 40 26% 96%;
-    --popover: 200 20% 9%;
-    --popover-foreground: 40 26% 96%;
+    --background: 222 30% 7%;
+    --foreground: 210 20% 96%;
+    --card: 222 26% 10%;
+    --card-foreground: 210 20% 96%;
+    --popover: 222 26% 11%;
+    --popover-foreground: 210 20% 96%;
 
-    --brand: 41 95% 56%;
-    --brand-foreground: 200 30% 6%;
-    --brand-soft: 40 40% 14%;
+    --brand: 152 44% 46%;
+    --brand-foreground: 154 60% 8%;
+    --brand-soft: 154 24% 16%;
+    --brand-ink: 152 55% 78%;
 
-    --ink: 40 26% 96%;
-    --ink-soft: 40 10% 66%;
+    --ink: 210 20% 96%;
+    --ink-soft: 215 12% 68%;
 
-    --primary: 41 95% 56%;
-    --primary-foreground: 200 30% 6%;
-    --secondary: 200 14% 16%;
-    --secondary-foreground: 40 26% 94%;
-    --muted: 200 14% 14%;
-    --muted-foreground: 40 8% 62%;
-    --accent: 40 40% 15%;
-    --accent-foreground: 41 95% 70%;
+    --primary: 152 44% 46%;
+    --primary-foreground: 154 60% 8%;
+    --secondary: 222 18% 16%;
+    --secondary-foreground: 210 20% 94%;
+    --muted: 222 18% 14%;
+    --muted-foreground: 215 12% 66%;
+    --accent: 154 24% 16%;
+    --accent-foreground: 152 55% 80%;
 
-    --destructive: 6 74% 55%;
+    --destructive: 0 66% 58%;
     --destructive-foreground: 0 0% 100%;
-    --success: 158 62% 43%;
+    --success: 158 48% 52%;
     --success-foreground: 160 40% 6%;
-    --warning: 36 92% 55%;
+    --warning: 34 88% 58%;
     --warning-foreground: 30 40% 8%;
-    --info: 214 82% 62%;
-    --info-foreground: 220 40% 8%;
+    --info: 215 22% 74%;
+    --info-foreground: 222 30% 8%;
 
-    --border: 200 12% 18%;
-    --input: 200 12% 22%;
-    --ring: 41 95% 56%;
+    --border: 222 16% 20%;
+    --input: 222 16% 24%;
+    --ring: 152 44% 46%;
 
-    --sidebar: 200 22% 7%;
-    --sidebar-foreground: 40 26% 94%;
-    --sidebar-muted: 40 8% 58%;
-    --sidebar-border: 200 12% 16%;
+    --sidebar: 222 28% 9%;
+    --sidebar-foreground: 210 20% 94%;
+    --sidebar-muted: 215 12% 62%;
+    --sidebar-border: 222 16% 18%;
 
-    --mtn: 48 100% 55%;
-    --airtel: 0 90% 58%;
-    --cash: 158 62% 45%;
+    --mtn: 44 96% 54%;
+    --airtel: 4 84% 60%;
+    --cash: 158 48% 52%;
 
     color-scheme: dark;
   }
 
-  /* Outdoor / sunlight mode — maximum legibility, thicker chrome */
+  /* Outdoor / sunlight mode — maximum legibility, heavier rules */
   .outdoor {
     --background: 0 0% 100%;
     --foreground: 0 0% 0%;
     --card: 0 0% 100%;
     --card-foreground: 0 0% 0%;
-    --muted: 40 12% 95%;
-    --muted-foreground: 0 0% 22%;
-    --secondary: 40 12% 94%;
+    --muted: 210 12% 95%;
+    --muted-foreground: 0 0% 20%;
+    --secondary: 210 12% 94%;
     --secondary-foreground: 0 0% 0%;
-    --border: 40 8% 72%;
-    --input: 40 8% 68%;
-    --primary: 0 0% 0%;
+    --border: 210 8% 70%;
+    --input: 210 8% 62%;
+    --primary: 154 69% 15%;
     --primary-foreground: 0 0% 100%;
     --ink: 0 0% 0%;
     --ink-soft: 0 0% 18%;
     --sidebar: 0 0% 100%;
     --sidebar-foreground: 0 0% 0%;
-    --sidebar-muted: 0 0% 25%;
-    --sidebar-border: 40 8% 76%;
-    --accent: 44 100% 90%;
-    --accent-foreground: 0 0% 0%;
+    --sidebar-muted: 0 0% 24%;
+    --sidebar-border: 210 8% 74%;
+    --accent: 152 40% 90%;
+    --accent-foreground: 154 70% 12%;
+    --brand: 154 72% 15%;
+    --brand-ink: 154 70% 10%;
   }
 
   .dark.outdoor {
@@ -156,16 +172,17 @@
     --muted-foreground: 0 0% 82%;
     --secondary: 0 0% 14%;
     --secondary-foreground: 0 0% 100%;
-    --border: 0 0% 34%;
-    --input: 0 0% 40%;
-    --primary: 44 100% 58%;
+    --border: 0 0% 36%;
+    --input: 0 0% 42%;
+    --primary: 152 52% 52%;
     --primary-foreground: 0 0% 0%;
     --ink: 0 0% 100%;
     --ink-soft: 0 0% 78%;
     --sidebar: 0 0% 3%;
     --sidebar-foreground: 0 0% 100%;
     --sidebar-muted: 0 0% 76%;
-    --sidebar-border: 0 0% 26%;
+    --sidebar-border: 0 0% 28%;
+    --brand-ink: 152 55% 80%;
   }
 
   * {
@@ -175,81 +192,75 @@
   html {
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
-    scroll-behavior: smooth;
   }
 
   body {
     @apply bg-background text-foreground antialiased;
     font-family: var(--font-sans);
-    font-feature-settings: "cv02", "cv03", "cv04", "ss01";
-    /* iOS safe areas for the fixed bottom nav */
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11", "ss01", "tnum";
     padding-bottom: env(safe-area-inset-bottom);
   }
 
-  /* Money never shifts width when digits change */
+  /* Receipts and ledgers: every figure sits in a column. */
+  body {
+    font-variant-numeric: tabular-nums;
+  }
+
   .tabular,
   .font-display {
     font-variant-numeric: tabular-nums;
   }
 
-  /*
-   * Touch targets: primary controls (buttons, nav rows, list rows) are built
-   * at >= 44px in their components. This opt-in helper is for bespoke rows.
-   */
-  .tap {
-    min-height: 44px;
+  h1, h2, h3 {
+    letter-spacing: -0.011em;
   }
 
   ::selection {
-    background: hsl(var(--brand) / 0.35);
+    background: hsl(var(--brand) / 0.22);
+  }
+
+  /* Focus is a rule, not a glow. */
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
   }
 }
 
 @layer components {
-  /* Card used across every feature module */
+  /* A surface is a sheet of paper: white, hairline, square-ish corners. */
   .hax-card {
-    @apply rounded-xl border bg-card text-card-foreground shadow-card;
+    @apply rounded-lg border bg-card text-card-foreground;
   }
 
-  /* Sticky section label */
+  /* Lists carry the structure; rows are separated by a 1px rule. */
+  .hax-list {
+    @apply divide-y divide-border;
+  }
+
+  .hax-row {
+    @apply flex items-center gap-3 px-3.5 py-3;
+  }
+
   .hax-eyebrow {
-    @apply text-2xs font-semibold uppercase tracking-[0.14em] text-muted-foreground;
+    @apply text-2xs font-semibold uppercase tracking-[0.12em] text-muted-foreground;
   }
 
-  /* Subtle dotted grid used on the Home hero */
-  .hax-grid {
-    background-image: radial-gradient(
-      hsl(var(--foreground) / 0.09) 1px,
-      transparent 1px
-    );
-    background-size: 18px 18px;
+  /* Section title used inside a flat list — no card around it. */
+  .hax-section-title {
+    @apply text-[10.5px] font-bold uppercase tracking-[0.12em] text-muted-foreground;
   }
 
   .hax-scroll-x {
-    @apply flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1;
+    @apply flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1;
     scrollbar-width: none;
   }
   .hax-scroll-x::-webkit-scrollbar {
     display: none;
   }
 
-  /* Skeleton shimmer for offline / loading states */
+  /* Loading placeholders are flat blocks, never a shimmer gradient. */
   .hax-skeleton {
-    @apply relative overflow-hidden rounded-md bg-muted;
-  }
-  .hax-skeleton::after {
-    content: "";
-    @apply absolute inset-0 -translate-x-full animate-shimmer;
-    background-image: linear-gradient(
-      90deg,
-      transparent,
-      hsl(var(--foreground) / 0.06),
-      transparent
-    );
-  }
-
-  .tabular {
-    font-variant-numeric: tabular-nums;
+    @apply rounded-md bg-muted;
   }
 }
 
@@ -274,7 +285,6 @@
   }
 }
 
-/* Respect users who ask for reduced motion (common on low-end Androids) */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

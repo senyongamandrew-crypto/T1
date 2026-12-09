@@ -55,7 +55,7 @@ export function UssdTab({ data }: { data: GrowthData }) {
           </Badge>
         </div>
 
-        <div className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+        <div className="mt-3 grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
           <ChannelButton
             active={channel === "ussd"}
             onClick={() => setChannel("ussd")}

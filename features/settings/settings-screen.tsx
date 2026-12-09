@@ -68,7 +68,7 @@ export function SettingsScreen() {
         </header>
         <div className="space-y-2.5 p-3.5">
           <div className="flex items-center gap-3">
-            <span className="flex size-11 items-center justify-center rounded-xl bg-brand/15 text-2xl">
+            <span className="flex size-11 items-center justify-center rounded-lg bg-brand-soft text-2xl">
               {business?.logo_emoji}
             </span>
             <div className="min-w-0">

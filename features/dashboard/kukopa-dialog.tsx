@@ -123,7 +123,7 @@ export function KukopaDialog({
                   const next = debtors.find((d) => d.customer.id === e.target.value);
                   setAmount(next ? String(next.balance) : "");
                 }}
-                className="mt-1.5 h-11 w-full rounded-lg border-2 border-input bg-card px-2 text-[13px] font-medium focus-visible:border-foreground/40 focus-visible:outline-none"
+                className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-2 text-[13px] font-medium focus-visible:border-foreground/40 focus-visible:outline-none"
               >
                 {debtors.map((d) => (
                   <option key={d.customer.id} value={d.customer.id}>

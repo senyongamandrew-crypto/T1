@@ -262,7 +262,7 @@ export function ReminderDialog({
                 void record("sms");
               }}
               className={cn(
-                "inline-flex h-11 items-center justify-center gap-1.5 rounded-lg border-2 border-input bg-card px-3 text-[12.5px] font-semibold",
+                "inline-flex h-11 items-center justify-center gap-1.5 rounded-lg border border-input bg-card px-3 text-[12.5px] font-semibold",
                 !phone && "pointer-events-none opacity-50",
               )}
             >

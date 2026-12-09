@@ -22,13 +22,13 @@ export function StatCard({
   locked?: boolean;
   className?: string;
 }) {
-  const toneRing = {
-    default: "bg-muted text-foreground",
-    brand: "bg-brand/18 text-[#7a5300] dark:text-brand",
-    success: "bg-success/12 text-success",
-    warning: "bg-warning/12 text-warning",
-    danger: "bg-destructive/12 text-destructive",
-    info: "bg-info/12 text-info",
+  const toneInk = {
+    default: "text-muted-foreground/70",
+    brand: "text-brand",
+    success: "text-success",
+    warning: "text-warning",
+    danger: "text-destructive",
+    info: "text-info",
   }[tone];
 
   return (
@@ -38,28 +38,22 @@ export function StatCard({
           {label}
         </span>
         {locked ? (
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-            <Lock className="size-3.5" />
-          </span>
+          <Lock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         ) : (
-          Icon && (
-            <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-lg", toneRing)}>
-              <Icon className="size-3.5" />
-            </span>
-          )
+          Icon && <Icon className={cn("size-3.5 shrink-0", toneInk)} aria-hidden />
         )}
       </div>
 
       <div>
-        <div className="font-display text-[17px] font-bold leading-none tracking-tight tabular whitespace-nowrap sm:text-[20px]">
+        <div className="text-[18px] font-bold leading-none tracking-tight tabular whitespace-nowrap sm:text-[21px]">
           {value}
         </div>
         <div className="mt-1.5 flex items-center gap-1.5">
           {typeof delta === "number" && Number.isFinite(delta) && (
             <span
               className={cn(
-                "inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-bold tabular",
-                delta >= 0 ? "bg-success/12 text-success" : "bg-destructive/12 text-destructive",
+                "inline-flex items-center gap-0.5 text-[10.5px] font-bold tabular",
+                delta >= 0 ? "text-success" : "text-destructive",
               )}
             >
               {delta >= 0 ? <ArrowUpRight className="size-3" /> : <ArrowDownRight className="size-3" />}

@@ -132,8 +132,8 @@ export function ShiftWidget({
         <div className="space-y-3">
           {/* who / when / float */}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-            <span className="inline-flex items-center gap-1 rounded-full border bg-muted/40 px-2 py-0.5 font-semibold text-foreground">
-              <span className="size-1.5 animate-pulse rounded-full bg-success" />
+            <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wide text-success">
+              <span className="size-1.5 rounded-full bg-success" aria-hidden />
               {t("dash.shiftOpen")}
             </span>
             <span>
@@ -147,24 +147,24 @@ export function ShiftWidget({
             </span>
           </div>
 
-          {/* expected vs counted */}
-          <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-lg border bg-muted/30 p-2">
+          {/* expected vs counted — a hairline ledger, not nested cards */}
+          <div className="-mx-3.5 grid grid-cols-2 divide-x divide-border border-y border-border">
+            <div className="px-3.5 py-2.5">
               <div className="text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
                 {t("dash.expectedCash")}
               </div>
-              <div className="mt-0.5 font-display text-[15px] font-bold leading-none tabular">
+              <div className="mt-1 text-[16px] font-bold leading-none tabular">
                 {ugx(math.expectedCash)}
               </div>
               <div className="mt-1 text-[9.5px] leading-tight text-muted-foreground">
                 {t("dash.openingFloat")} + {ugx(math.cashIn)} − {t("dash.cashOut")} {ugx(math.cashOut)}
               </div>
             </div>
-            <div className="rounded-lg border bg-muted/30 p-2">
+            <div className="px-3.5 py-2.5">
               <div className="text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
                 {t("dash.mtnCollected")} / {t("dash.airtelCollected")}
               </div>
-              <div className="mt-0.5 font-display text-[13px] font-bold leading-tight tabular">
+              <div className="mt-1 text-[13px] font-bold leading-none tabular">
                 {ugx(math.expectedMtn)}
                 <span className="mx-1 text-muted-foreground/50">·</span>
                 {ugx(math.expectedAirtel)}
@@ -202,12 +202,12 @@ export function ShiftWidget({
           {/* variance */}
           <div
             className={cn(
-              "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2",
+              "flex items-center justify-between gap-2 border-l-2 pl-2.5",
               verdict.severity === "alert"
-                ? "border-destructive/40 bg-destructive/10 text-destructive"
+                ? "border-l-destructive text-destructive"
                 : verdict.severity === "noise"
-                  ? "border-warning/40 bg-warning/10 text-warning"
-                  : "border-success/30 bg-success/10 text-success",
+                  ? "border-l-warning text-warning"
+                  : "border-l-success text-success",
             )}
           >
             <div className="flex min-w-0 items-center gap-1.5">

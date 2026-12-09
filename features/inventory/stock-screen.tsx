@@ -531,10 +531,10 @@ function StockSkeleton() {
       <Skeleton className="h-6 w-40" />
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         {[0, 1, 2, 3].map((i) => (
-          <Skeleton key={i} className="h-[86px] rounded-xl" />
+          <Skeleton key={i} className="h-[86px] rounded-lg" />
         ))}
       </div>
-      <Skeleton className="h-[520px] rounded-xl" />
+      <Skeleton className="h-[520px] rounded-lg" />
     </div>
   );
 }

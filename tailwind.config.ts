@@ -65,6 +65,7 @@ const config: Config = {
           DEFAULT: "hsl(var(--brand))",
           foreground: "hsl(var(--brand-foreground))",
           soft: "hsl(var(--brand-soft))",
+          ink: "hsl(var(--brand-ink))",
         },
         ink: {
           DEFAULT: "hsl(var(--ink))",
@@ -82,26 +83,32 @@ const config: Config = {
         cash: "hsl(var(--cash))",
       },
       borderRadius: {
+        sm: "calc(var(--radius) - 4px)",
+        md: "calc(var(--radius) - 2px)",
         lg: "var(--radius)",
-        md: "calc(var(--radius) - 4px)",
-        sm: "calc(var(--radius) - 8px)",
-        xl: "calc(var(--radius) + 6px)",
-        "2xl": "calc(var(--radius) + 12px)",
+        xl: "calc(var(--radius) + 2px)",
+        "2xl": "calc(var(--radius) + 4px)",
       },
       fontFamily: {
         sans: ["var(--font-sans)", "ui-sans-serif", "system-ui", "sans-serif"],
         display: ["var(--font-display)", "var(--font-sans)", "sans-serif"],
         mono: ["var(--font-mono)", "ui-monospace", "monospace"],
       },
+      // Every price, quantity and phone number lines up in a column.
+      fontVariantNumeric: {
+        tabular: "tabular-nums",
+        "tabular-slashed": "tabular-nums slashed-zero",
+      },
       fontSize: {
         "2xs": ["0.6875rem", { lineHeight: "1rem" }],
       },
       boxShadow: {
-        card: "0 1px 2px 0 rgb(16 20 24 / 0.04), 0 1px 3px 0 rgb(16 20 24 / 0.06)",
-        raised:
-          "0 2px 4px -1px rgb(16 20 24 / 0.06), 0 8px 24px -8px rgb(16 20 24 / 0.14)",
-        nav: "0 -1px 0 0 hsl(var(--border)), 0 -8px 24px -12px rgb(16 20 24 / 0.12)",
-        glow: "0 0 0 1px hsl(var(--brand) / 0.4), 0 8px 28px -8px hsl(var(--brand) / 0.45)",
+        // A tool casts one thin shadow, and only when it floats above the page
+        // (dialogs, menus, the fixed nav). Nothing else in the product shadows.
+        card: "none",
+        raised: "0 10px 30px -12px rgb(17 24 39 / 0.22), 0 1px 2px rgb(17 24 39 / 0.06)",
+        nav: "0 -1px 0 0 hsl(var(--border))",
+        glow: "none",
       },
       keyframes: {
         "accordion-down": {

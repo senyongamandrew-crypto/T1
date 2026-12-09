@@ -88,7 +88,7 @@ export function ExpenseDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-brand/15 text-[#7a5300] dark:text-brand">
+            <span className="flex size-7 items-center justify-center rounded-lg bg-brand-soft text-brand-ink">
               <ReceiptText className="size-4" />
             </span>
             {t("dash.expenseTitle")}
@@ -135,7 +135,7 @@ export function ExpenseDialog({
                 id="exp-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
-                className="mt-1.5 h-11 w-full rounded-lg border-2 border-input bg-card px-2 text-[13px] font-medium focus-visible:border-foreground/40 focus-visible:outline-none"
+                className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-2 text-[13px] font-medium focus-visible:border-foreground/40 focus-visible:outline-none"
               >
                 {EXPENSE_CATEGORIES.map((c) => (
                   <option key={c} value={c}>

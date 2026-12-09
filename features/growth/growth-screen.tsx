@@ -45,9 +45,9 @@ export function GrowthScreen() {
 
       {!data ? (
         <div className="space-y-3">
-          <Skeleton className="h-11 w-full rounded-xl" />
-          <Skeleton className="h-[188px] rounded-xl" />
-          <Skeleton className="h-56 rounded-xl" />
+          <Skeleton className="h-11 w-full rounded-lg" />
+          <Skeleton className="h-[188px] rounded-lg" />
+          <Skeleton className="h-56 rounded-lg" />
         </div>
       ) : (
         <Tabs value={tab} onValueChange={setTab} className="w-full">

@@ -47,7 +47,7 @@ const METHODS: PaymentMethod[] = ["cash", "mtn_momo", "airtel_money"];
 const TONE: Record<ExpenseCategory, string> = {
   rent: "bg-info/12 text-info",
   transport: "bg-warning/12 text-warning",
-  utilities: "bg-brand/18 text-[#7a5300] dark:text-brand",
+  utilities: "bg-brand-soft text-brand-ink",
   airtime_data: "bg-mtn/20 text-[#6b4e00] dark:text-mtn",
   salaries: "bg-success/12 text-success",
   stock_purchase: "bg-destructive/10 text-destructive",
@@ -112,7 +112,7 @@ export function ExpensesTab({ data }: { data: LedgersData }) {
               key={cat}
               type="button"
               onClick={() => openFor(cat)}
-              className="flex min-h-[76px] flex-col items-center justify-center gap-1 rounded-xl border bg-card px-1 py-2 transition-colors hover:border-foreground/25 hover:bg-muted/50"
+              className="flex min-h-[76px] flex-col items-center justify-center gap-1 rounded-lg border bg-card px-1 py-2 transition-colors hover:border-foreground/25 hover:bg-muted/50"
             >
               <span className={cn("flex size-8 items-center justify-center rounded-lg", TONE[cat])}>
                 <Icon className="size-4" />

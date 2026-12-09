@@ -60,8 +60,8 @@ export default function OfflinePage() {
       lang={locale}
       className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background p-6 text-center"
     >
-      <span className="flex size-16 items-center justify-center rounded-2xl bg-brand/15">
-        <WifiOff className="size-7 text-foreground" />
+      <span className="flex size-16 items-center justify-center rounded-lg bg-brand-soft">
+        <WifiOff className="size-7 text-brand-ink" />
       </span>
       <div>
         <h1 className="font-display text-xl font-bold tracking-tight">{t("offline.title")}</h1>
@@ -71,7 +71,7 @@ export default function OfflinePage() {
       </div>
       <a
         href="/home"
-        className="inline-flex h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground"
+        className="inline-flex h-12 items-center gap-2 rounded-md bg-brand px-5 text-sm font-semibold text-brand-foreground"
       >
         <CloudOff className="size-4" />
         {t("offline.back")}

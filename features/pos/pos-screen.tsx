@@ -143,8 +143,8 @@ export function PosScreen() {
             {t("dash.txCount", { count: data.today.count })} · {ugx(data.today.total)}
           </p>
         </div>
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border bg-card px-2 py-1.5 text-[10px] font-bold text-success">
-          <WifiOff className="size-3" />
+        <span className="inline-flex shrink-0 items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wide text-success">
+          <WifiOff className="size-3.5" aria-hidden />
           {t("pos.offlineReady")}
         </span>
       </div>
@@ -200,7 +200,7 @@ export function PosScreen() {
         <button
           type="button"
           onClick={() => setCartOpen(true)}
-          className="fixed inset-x-3 bottom-[76px] z-30 flex items-center gap-2.5 rounded-xl border border-brand bg-brand px-3 py-2.5 text-brand-foreground shadow-raised lg:hidden"
+          className="fixed inset-x-3 bottom-[76px] z-30 flex items-center gap-2.5 rounded-lg border border-brand bg-brand px-3 py-2.5 text-brand-foreground shadow-raised lg:hidden"
         >
           <span className="relative flex size-8 items-center justify-center rounded-lg bg-black/15">
             <ShoppingCart className="size-4" />
@@ -331,15 +331,15 @@ function PosSkeleton() {
   return (
     <div className="space-y-3">
       <Skeleton className="h-5 w-28" />
-      <Skeleton className="h-11 rounded-xl" />
+      <Skeleton className="h-11 rounded-lg" />
       <div className="flex gap-1.5">
         {[0, 1, 2, 3].map((i) => (
-          <Skeleton key={i} className="h-7 w-20 rounded-full" />
+          <Skeleton key={i} className="h-7 w-20 rounded-md" />
         ))}
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
         {Array.from({ length: 12 }).map((_, i) => (
-          <Skeleton key={i} className="h-[92px] rounded-xl" />
+          <Skeleton key={i} className="h-[92px] rounded-lg" />
         ))}
       </div>
     </div>

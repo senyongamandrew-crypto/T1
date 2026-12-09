@@ -160,7 +160,7 @@ export function OnboardingWizard({ firstRun }: { firstRun: boolean }) {
       {/* header ----------------------------------------------------------- */}
       <header className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-2 rounded-full bg-brand/15 px-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.14em] text-foreground">
+          <span className="inline-flex items-center gap-2 text-[10.5px] font-bold uppercase tracking-[0.14em] text-brand-ink">
             <span className="size-1.5 rounded-full bg-brand" />
             Hax
           </span>
@@ -191,7 +191,7 @@ export function OnboardingWizard({ firstRun }: { firstRun: boolean }) {
       </div>
 
       {/* footer ----------------------------------------------------------- */}
-      <footer className="sticky bottom-0 mt-4 -mx-4 border-t bg-background/95 px-4 py-3 backdrop-blur">
+      <footer className="sticky bottom-0 mt-4 -mx-4 border-t bg-card px-4 py-3">
         <div className="flex items-center gap-2">
           {step > 1 ? (
             <Button variant="outline" onClick={() => setStep((s) => s - 1)} disabled={busy}>
@@ -317,7 +317,7 @@ function StepProfile({
                 onClick={() => onCategory(c.code)}
                 aria-pressed={active}
                 className={cn(
-                  "flex min-h-[62px] flex-col items-start gap-1 rounded-xl border-2 p-2.5 text-left transition-colors",
+                  "flex min-h-[62px] flex-col items-start gap-1 rounded-lg border-2 p-2.5 text-left transition-colors",
                   active
                     ? "border-foreground bg-muted/60"
                     : "border-input bg-card hover:border-foreground/25",
@@ -334,8 +334,8 @@ function StepProfile({
 
       <div className="space-y-1.5">
         <Label>{t("ob.logo")}</Label>
-        <div className="flex items-center gap-2.5 rounded-xl border bg-card p-2.5">
-          <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-brand/15 text-2xl">
+        <div className="flex items-center gap-2.5 rounded-lg border bg-card p-2.5">
+          <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-brand-soft text-2xl">
             {draft.logoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={draft.logoUrl} alt="" className="size-full object-cover" />
@@ -411,8 +411,8 @@ function StepPresets({ draft, set }: { draft: Draft; set: SetFn }) {
     <section className="space-y-3">
       <StepHeader icon={Store} title={t("preset.title")} desc={t("preset.desc")} />
 
-      <div className="flex items-center gap-2.5 rounded-xl border bg-card p-2.5">
-        <span className="flex size-9 items-center justify-center rounded-lg bg-brand/15 text-lg">
+      <div className="flex items-center gap-2.5 rounded-lg border bg-card p-2.5">
+        <span className="flex size-9 items-center justify-center rounded-lg bg-brand-soft text-lg">
           {profile.emoji}
         </span>
         <div className="min-w-0">
@@ -426,7 +426,7 @@ function StepPresets({ draft, set }: { draft: Draft; set: SetFn }) {
         </Badge>
       </div>
 
-      <ul className="divide-y overflow-hidden rounded-xl border bg-card">
+      <ul className="divide-y overflow-hidden rounded-lg border bg-card">
         {PRESET_ROWS.map((row) => (
           <li key={row.key} className="flex items-start gap-3 p-3">
             <div className="min-w-0 flex-1">
@@ -468,7 +468,7 @@ function StepBranch({ draft, set }: { draft: Draft; set: SetFn }) {
         <p className="text-[10.5px] leading-snug text-muted-foreground">{t("lang.fallback")}</p>
       </div>
 
-      <div className="space-y-2 rounded-xl border bg-card p-3">
+      <div className="space-y-2 rounded-lg border bg-card p-3">
         <div className="text-[12.5px] font-bold">{t("ob.collection")}</div>
         <div className="flex gap-1.5">
           {(
@@ -580,7 +580,7 @@ function StepStock({
                 if (mode === "catalog") set("items", profile.starter.map((i) => ({ ...i })));
               }}
               className={cn(
-                "flex w-full items-start gap-2.5 rounded-xl border-2 p-3 text-left transition-colors",
+                "flex w-full items-start gap-2.5 rounded-lg border-2 p-3 text-left transition-colors",
                 active ? "border-foreground bg-muted/50" : "border-input bg-card hover:border-foreground/25",
               )}
             >
@@ -606,7 +606,7 @@ function StepStock({
       </div>
 
       {draft.stockMode === "catalog" ? (
-        <div className="overflow-hidden rounded-xl border bg-card">
+        <div className="overflow-hidden rounded-lg border bg-card">
           <div className="flex items-center justify-between border-b px-3 py-2">
             <span className="text-[11px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
               {t("ob.editPrices")}
@@ -669,7 +669,7 @@ function StepStock({
       ) : null}
 
       {/* staff ----------------------------------------------------------- */}
-      <div className="space-y-2 rounded-xl border bg-card p-3">
+      <div className="space-y-2 rounded-lg border bg-card p-3">
         <div className="flex items-center gap-1.5 text-[12.5px] font-bold">
           <UserPlus className="size-4 text-muted-foreground" />
           {t("ob.staffInvite")}
@@ -774,7 +774,7 @@ function StepHeader({
 }) {
   return (
     <div className="flex items-start gap-2.5">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-foreground text-background">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-foreground text-background">
         <Icon className="size-4" />
       </span>
       <div className="min-w-0">

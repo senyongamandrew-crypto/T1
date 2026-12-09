@@ -29,19 +29,15 @@ function ActionTile({
 }) {
   const inner = (
     <>
-      <span
-        className={cn(
-          "flex size-8 items-center justify-center rounded-lg",
-          primary
-            ? "bg-brand-foreground/15 text-brand-foreground"
-            : locked
-              ? "bg-muted text-muted-foreground"
-              : "bg-muted text-foreground/70",
-        )}
-      >
-        {locked ? <Lock className="size-4" /> : <Icon className="size-4" />}
-      </span>
-      <span className="mt-1.5 block text-left">
+      {locked ? (
+        <Lock className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      ) : (
+        <Icon
+          className={cn("size-4 shrink-0", primary ? "text-brand-foreground" : "text-foreground/70")}
+          aria-hidden
+        />
+      )}
+      <span className="block text-left">
         <span
           className={cn(
             "block text-[11.5px] font-bold leading-tight",
@@ -63,7 +59,7 @@ function ActionTile({
   );
 
   const base =
-    "tap group flex min-h-[82px] flex-col items-start justify-between rounded-xl border p-2.5 text-left transition-all active:scale-[0.98]";
+    "group flex min-h-[64px] flex-col items-start justify-between gap-2 rounded-md border p-3 text-left transition-colors active:translate-y-px";
 
   if (href) {
     return (
@@ -72,8 +68,8 @@ function ActionTile({
         className={cn(
           base,
           primary
-            ? "border-brand bg-brand shadow-sm hover:bg-brand/90"
-            : "bg-card hover:border-foreground/20 hover:bg-muted/40",
+            ? "border-brand bg-brand hover:bg-brand/90"
+            : "bg-card hover:border-foreground/25 hover:bg-muted/50",
         )}
       >
         {inner}
@@ -89,8 +85,8 @@ function ActionTile({
       className={cn(
         base,
         locked
-          ? "border-dashed bg-muted/40 opacity-80 hover:opacity-100"
-          : "bg-card hover:border-foreground/20 hover:bg-muted/40",
+          ? "border-dashed bg-card text-muted-foreground"
+          : "bg-card hover:border-foreground/25 hover:bg-muted/50",
       )}
     >
       {inner}

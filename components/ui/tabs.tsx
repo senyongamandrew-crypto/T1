@@ -13,7 +13,7 @@ const TabsList = React.forwardRef<
   <TabsPrimitive.List
     ref={ref}
     className={cn(
-      "inline-flex h-11 items-center gap-1 rounded-xl bg-muted p-1 text-muted-foreground",
+      "inline-flex h-11 items-center gap-1 rounded-lg bg-muted p-1 text-muted-foreground",
       className,
     )}
     {...props}
@@ -28,9 +28,9 @@ const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      "inline-flex min-h-[36px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1 text-[13px] font-semibold transition-all",
+      "inline-flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1 text-[13px] font-semibold transition-colors",
       "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-      "data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm",
+      "data-[state=active]:bg-card data-[state=active]:font-bold data-[state=active]:text-foreground data-[state=active]:shadow-[inset_0_-2px_0_0_hsl(var(--brand))]",
       "disabled:opacity-50",
       className,
     )}

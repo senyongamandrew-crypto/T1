@@ -99,7 +99,7 @@ export function EscrowShareDialog({
           <DialogDescription>{t("pos.escrowPinHint")}</DialogDescription>
         </DialogHeader>
 
-        <div className="rounded-xl border border-info/30 bg-info/[0.06] p-3 text-center">
+        <div className="rounded-lg border border-info/30 bg-info/[0.06] p-3 text-center">
           <div className="text-[9.5px] font-bold uppercase tracking-[0.18em] text-info">
             {t("pos.deliveryPin")}
           </div>
@@ -132,7 +132,7 @@ export function EscrowShareDialog({
             href={whatsapp}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex h-11 items-center justify-center gap-1.5 rounded-lg border-2 border-success/40 bg-success/10 text-[12.5px] font-semibold text-success hover:bg-success/15"
+            className="inline-flex h-11 items-center justify-center gap-1.5 rounded-lg border border-success/40 bg-success/10 text-[12.5px] font-semibold text-success hover:bg-success/15"
           >
             <MessageCircle className="size-4" />
             {t("pos.shareBuyer")}

@@ -56,7 +56,7 @@ export function ProductBrowser({
             onChange={(e) => onQuery(e.target.value)}
             placeholder={t("pos.search")}
             aria-label={t("pos.search")}
-            className="h-11 w-full rounded-xl border-2 border-input bg-card pl-8 pr-8 text-[13px] font-medium placeholder:text-muted-foreground/70 focus-visible:border-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="h-12 w-full rounded-md border border-input bg-card pl-8 pr-9 text-[14px] font-medium tabular placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:border-foreground/50 focus-visible:outline-none"
           />
           {query && (
             <button
@@ -72,7 +72,7 @@ export function ProductBrowser({
         <button
           type="button"
           onClick={onVoice}
-          className="tap flex h-11 shrink-0 items-center gap-1.5 rounded-xl border-2 border-brand/60 bg-brand/10 px-2.5 text-[11.5px] font-bold text-[#7a5300] transition-colors hover:bg-brand/20 dark:text-brand"
+          className="tap flex h-12 shrink-0 items-center gap-1.5 rounded-md border border-brand/30 bg-brand-soft px-3 text-[12px] font-bold text-brand-ink transition-colors hover:border-brand/70"
         >
           <Mic className="size-4" />
           <span className="hidden sm:inline">{t("pos.voice")}</span>
@@ -81,7 +81,7 @@ export function ProductBrowser({
           type="button"
           onClick={onScan}
           aria-label={t("sell.scan")}
-          className="tap flex size-11 shrink-0 items-center justify-center rounded-xl border-2 border-input bg-card text-muted-foreground transition-colors hover:bg-muted"
+          className="tap flex size-12 shrink-0 items-center justify-center rounded-md border border-input bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
           <ScanLine className="size-4" />
         </button>
@@ -112,10 +112,10 @@ export function ProductBrowser({
               onClick={() => onPick(p)}
               disabled={out}
               className={cn(
-                "group relative flex min-h-[92px] flex-col justify-between rounded-xl border bg-card p-2 text-left transition-all",
+                "group relative flex min-h-[92px] flex-col justify-between rounded-md border bg-card p-2.5 text-left transition-colors",
                 out
-                  ? "cursor-not-allowed opacity-55"
-                  : "hover:border-brand/60 hover:bg-brand/[0.04] active:scale-[0.98]",
+                  ? "cursor-not-allowed opacity-50"
+                  : "hover:border-brand/50 hover:bg-brand-soft/40 active:translate-y-px",
               )}
             >
               <div className="flex items-start justify-between gap-1">
@@ -147,7 +147,7 @@ export function ProductBrowser({
           );
         })}
         {filtered.length === 0 && (
-          <div className="col-span-full rounded-xl border border-dashed p-6 text-center text-[12px] text-muted-foreground">
+          <div className="col-span-full border-y border-border py-8 text-center text-[12px] text-muted-foreground">
             {t("common.noResults")}
           </div>
         )}
@@ -170,10 +170,10 @@ function Chip({
       type="button"
       onClick={onClick}
       className={cn(
-        "inline-flex h-8 shrink-0 items-center rounded-full border px-3 text-[11px] font-semibold transition-colors",
+        "inline-flex h-9 shrink-0 items-center rounded-md border px-3 text-[11.5px] font-semibold transition-colors",
         active
-          ? "border-foreground/20 bg-foreground text-background"
-          : "bg-card text-muted-foreground hover:bg-muted",
+          ? "border-brand bg-brand text-brand-foreground"
+          : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
       )}
     >
       {children}

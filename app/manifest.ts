@@ -2,10 +2,10 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Hax — Business OS for Ugandan shops",
+    name: "Hax — shop ledger",
     short_name: "Hax",
     description:
-      "Sell, track stock, manage kukopa credit and reconcile MTN MoMo / Airtel Money — offline-first for Ugandan MSMEs.",
+      "Sales, stock, kukopa credit and MTN MoMo / Airtel Money — works with no network.",
     id: "/home",
     start_url: "/home",
     scope: "/",

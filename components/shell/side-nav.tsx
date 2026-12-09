@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronRight, RefreshCw, Settings } from "lucide-react";
+import { RefreshCw, Settings } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
 import { useSync } from "@/components/providers/sync-provider";
 import { useI18n } from "@/lib/i18n/provider";
@@ -50,7 +50,7 @@ export function SideNav() {
               {t("common.tagline")}
             </span>
           </div>
-          <span className="flex items-center gap-1 rounded bg-brand/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-[#7a5300] dark:text-brand">
+          <span className="flex items-center gap-1 rounded bg-brand-soft px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-brand-ink">
             v1
           </span>
         </div>
@@ -58,7 +58,7 @@ export function SideNav() {
       </div>
 
       {/* Navigation */}
-      <nav aria-label={t("nav.primary")} className="flex-1 overflow-y-auto px-3 py-4">
+      <nav aria-label={t("nav.primary")} className="flex-1 overflow-y-auto px-2 py-3">
         <div className="hax-eyebrow mb-2 px-2.5">{t("nav.primary")}</div>
         <ul className="space-y-1">
           {NAV_ITEMS.filter((item) => can(item.permission)).map((item) => {
@@ -83,36 +83,33 @@ export function SideNav() {
                   }}
                   title={!allowed ? t("common.notAllowed") : undefined}
                   className={cn(
-                    "group relative flex items-center gap-3 rounded-xl px-2.5 py-2.5 text-sm transition-colors",
+                    "group relative flex items-center gap-3 rounded-md py-2 pl-3 pr-2 text-sm transition-colors",
                     active
-                      ? "bg-brand/15 font-bold text-sidebar-foreground"
-                      : "font-semibold text-sidebar-foreground/75 hover:bg-muted/70 hover:text-sidebar-foreground",
+                      ? "bg-brand-soft font-semibold text-sidebar-foreground"
+                      : "font-medium text-sidebar-foreground/80 hover:bg-muted hover:text-sidebar-foreground",
                     !allowed && "cursor-not-allowed opacity-40",
                   )}
                 >
                   {active && (
-                    <span className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-brand" />
+                    <span className="absolute inset-y-1.5 left-0 w-[2px] rounded-r-sm bg-brand" />
                   )}
-                  <span
+                  <Icon
                     className={cn(
-                      "flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors",
-                      active ? "bg-brand text-brand-foreground" : "bg-muted text-foreground/70 group-hover:text-foreground",
+                      "size-[18px] shrink-0",
+                      active ? "text-brand" : "text-sidebar-muted group-hover:text-sidebar-foreground",
                     )}
-                  >
-                    <Icon className="size-[18px]" />
-                  </span>
+                  />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate leading-tight">{t(item.labelKey)}</span>
-                    <span className="mt-0.5 block truncate text-[11px] font-medium leading-tight text-sidebar-muted">
+                    <span className="mt-0.5 block truncate text-[11px] leading-tight text-sidebar-muted">
                       {t(item.descKey)}
                     </span>
                   </span>
                   {badge > 0 && (
-                    <span className="flex min-w-[20px] items-center justify-center rounded-full bg-destructive/12 px-1.5 py-0.5 text-[10px] font-bold text-destructive">
+                    <span className="tabular flex min-w-[18px] items-center justify-center rounded bg-destructive/10 px-1 py-0.5 text-[10px] font-bold text-destructive">
                       {badge}
                     </span>
                   )}
-                  {active && <ChevronRight className="size-3.5 text-sidebar-muted" />}
                 </Link>
               </li>
             );
@@ -121,24 +118,16 @@ export function SideNav() {
       </nav>
 
       {/* Sync card */}
-      <div className="mx-3 mb-2 rounded-xl border border-sidebar-border bg-background/60 p-3">
+      <div className="border-t border-sidebar-border px-4 py-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="relative flex size-2">
-              <span
-                className={cn(
-                  "absolute inline-flex size-2 rounded-full",
-                  online ? (conflicts ? "bg-destructive" : pending ? "bg-warning" : "bg-success") : "bg-muted-foreground",
-                  (syncing || pending > 0) && online && "animate-ping opacity-60",
-                )}
-              />
-              <span
-                className={cn(
-                  "relative inline-flex size-2 rounded-full",
-                  online ? (conflicts ? "bg-destructive" : pending ? "bg-warning" : "bg-success") : "bg-muted-foreground",
-                )}
-              />
-            </span>
+            <span
+              className={cn(
+                "size-2 shrink-0 rounded-full",
+                online ? (conflicts ? "bg-destructive" : pending ? "bg-warning" : "bg-success") : "bg-muted-foreground",
+              )}
+              aria-hidden
+            />
             <span className={cn("text-[12px] font-bold", statusTone)}>{statusLabel}</span>
           </div>
           <button

@@ -1,78 +1,59 @@
 "use client";
 
+/**
+ * The four numbers the owner actually looks at before serving a customer.
+ *
+ * One sheet of paper, not four floating cards: total sales on top, the cash
+ * breakdown in a 2×2 hairline grid, and the credit line — because a shilling
+ * lent is not a shilling received, and mixing the two is how a shop talks
+ * itself into trouble.
+ */
+
 import * as React from "react";
-import {
-  ArrowDownRight,
-  ArrowUpRight,
-  Banknote,
-  HandCoins,
-  Lock,
-  Smartphone,
-  TrendingUp,
-  Wallet,
-} from "lucide-react";
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, ChevronRight, HandCoins, Lock } from "lucide-react";
 import { useI18n } from "@/lib/i18n/provider";
 import { ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { SparkBars } from "@/components/shared/sparkbars";
 import type { DayPoint } from "@/lib/analytics";
 
-type Tone = "default" | "brand" | "success" | "warning" | "info";
-
-function FlowCard({
+function Figure({
   label,
   value,
   hint,
-  icon: Icon,
-  tone = "default",
+  tone = "ink",
   locked = false,
+  className,
 }: {
   label: string;
   value: string;
   hint?: string;
-  icon: React.ElementType;
-  tone?: Tone;
+  tone?: "ink" | "paid" | "owed";
   locked?: boolean;
+  className?: string;
 }) {
-  const toneRing = {
-    default: "bg-muted text-foreground",
-    brand: "bg-brand/18 text-[#7a5300] dark:text-brand",
-    success: "bg-success/12 text-success",
-    warning: "bg-warning/12 text-warning",
-    info: "bg-info/12 text-info",
-  }[tone];
-
   return (
-    <div className="hax-card flex flex-col justify-between gap-2 p-3">
-      <div className="flex items-start justify-between gap-1.5">
-        <span className="text-[10px] font-bold uppercase leading-tight tracking-[0.1em] text-muted-foreground">
-          {label}
-        </span>
-        {locked ? (
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-            <Lock className="size-3" />
-          </span>
-        ) : (
-          <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-md", toneRing)}>
-            <Icon className="size-3" />
-          </span>
+    <div className={cn("px-3.5 py-3", className)}>
+      <div className="text-[10px] font-bold uppercase leading-none tracking-[0.1em] text-muted-foreground">
+        {label}
+      </div>
+      <div
+        className={cn(
+          "mt-1.5 truncate text-[15px] font-bold leading-none tabular",
+          locked && "tracking-[0.2em] text-muted-foreground",
+          !locked && tone === "paid" && "text-success",
+          !locked && tone === "owed" && "text-warning",
         )}
+      >
+        {value}
       </div>
-      <div className="min-w-0">
-        <div
-          className={cn(
-            "truncate font-display text-[15px] font-bold leading-none tracking-tight tabular sm:text-[17px]",
-            locked && "tracking-[0.15em] text-muted-foreground",
-          )}
-        >
-          {value}
+      {hint && (
+        <div className="mt-1 flex items-center gap-1 truncate text-[10.5px] leading-tight text-muted-foreground">
+          {locked && <Lock className="size-2.5 shrink-0" aria-hidden />}
+          <span className="truncate">{hint}</span>
         </div>
-        <div className="mt-1.5 truncate text-[10.5px] leading-tight text-muted-foreground">
-          {hint}
-        </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -89,6 +70,7 @@ export function CashflowCards({
   creditIssued,
   debtors,
   series,
+  className,
 }: {
   total: number;
   count: number;
@@ -101,99 +83,99 @@ export function CashflowCards({
   creditIssued: number;
   debtors: number;
   series: DayPoint[];
+  className?: string;
 }) {
   const { t } = useI18n();
   const up = delta >= 0;
 
   return (
-    <div className="space-y-2.5">
-      {/* Total sales — the one number the shopkeeper reads first --------- */}
-      <div className="hax-card relative overflow-hidden p-3.5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
-              <span className="size-1.5 animate-pulse rounded-full bg-brand" aria-hidden />
-              {t("dash.totalSales")}
-            </div>
-            <div className="mt-1.5 font-display text-[30px] font-bold leading-none tracking-tight tabular sm:text-[36px]">
-              {ugx(total)}
-            </div>
-            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span
-                className={cn(
-                  "inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10.5px] font-bold tabular",
-                  up ? "bg-success/12 text-success" : "bg-destructive/12 text-destructive",
-                )}
-              >
-                {up ? <ArrowUpRight className="size-3" /> : <ArrowDownRight className="size-3" />}
-                {Math.abs(delta).toFixed(0)}%
-              </span>
-              <span className="text-[10.5px] font-medium text-muted-foreground">{t("home.vsYesterday")}</span>
-              <span className="text-[10.5px] font-medium text-muted-foreground">
-                · {t("dash.txCount", { count })}
-              </span>
-            </div>
+    <section className={cn("hax-card overflow-hidden", className)}>
+      {/* Today's takings ------------------------------------------------ */}
+      <div className="flex items-start justify-between gap-3 px-3.5 pb-3 pt-3.5">
+        <div className="min-w-0">
+          <div className="text-[10px] font-bold uppercase leading-none tracking-[0.12em] text-muted-foreground">
+            {t("dash.totalSales")}
           </div>
-          <div className="hidden w-[104px] shrink-0 self-end sm:block">
-            <SparkBars data={series} height={44} showLabels={false} />
+          <div className="mt-1.5 text-[30px] font-bold leading-none tracking-tight tabular sm:text-[34px]">
+            {ugx(total)}
           </div>
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+            <span
+              className={cn(
+                "inline-flex items-center gap-0.5 font-bold tabular",
+                up ? "text-success" : "text-destructive",
+              )}
+            >
+              {up ? (
+                <ArrowUpRight className="size-3.5" aria-hidden />
+              ) : (
+                <ArrowDownRight className="size-3.5" aria-hidden />
+              )}
+              {Math.abs(delta).toFixed(0)}%
+            </span>
+            <span className="text-muted-foreground">{t("home.vsYesterday")}</span>
+            <span className="text-muted-foreground/60" aria-hidden>
+              |
+            </span>
+            <span className="tabular text-muted-foreground">
+              {t("dash.txCount", { count })}
+            </span>
+          </div>
+        </div>
+        <div className="hidden w-[96px] shrink-0 self-end sm:block" aria-hidden>
+          <SparkBars data={series} height={40} showLabels={false} />
         </div>
       </div>
 
-      {/* The four cash figures --------------------------------------------- */}
-      <div className="grid grid-cols-2 gap-2.5 xl:grid-cols-4">
-        <FlowCard
+      {/* Cash by rail ---------------------------------------------------- */}
+      <div className="grid grid-cols-2 border-t border-border">
+        <Figure
           label={t("dash.cashInDrawer")}
           value={ugx(cashInDrawer)}
           hint={`${t("dash.openingFloat")} + ${t("common.cash")}`}
-          icon={Wallet}
-          tone="success"
+          tone="paid"
+          className="border-b border-r border-border"
         />
-        <FlowCard
+        <Figure
           label={t("dash.mtnCollected")}
           value={ugx(mtn)}
-          hint="MTN Mobile Money"
-          icon={Smartphone}
-          tone="warning"
+          hint="MTN MoMo"
+          className="border-b border-border"
         />
-        <FlowCard
+        <Figure
           label={t("dash.airtelCollected")}
           value={ugx(airtel)}
           hint="Airtel Money"
-          icon={Banknote}
-          tone="default"
+          className="border-r border-border"
         />
-        <FlowCard
+        <Figure
           label={t("dash.grossProfit")}
           value={profitLocked ? "•••" : ugx(profit)}
           hint={profitLocked ? t("dash.ownerOnly") : t("common.today")}
-          icon={TrendingUp}
-          tone="brand"
+          tone="paid"
           locked={profitLocked}
         />
       </div>
 
-      {/* Kukopa is a receivable, not cash — it gets its own line ------------- */}
+      {/* Credit is a receivable, so it gets its own rule ----------------- */}
       <Link
         href="/ledgers"
-        className="tap flex items-center gap-2.5 rounded-xl border border-info/30 bg-info/[0.06] px-3 py-2.5 transition-colors hover:bg-info/10"
+        className="flex items-center gap-3 border-t border-border bg-warning/[0.05] px-3.5 py-3 transition-colors hover:bg-warning/[0.09]"
       >
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-info/15 text-info">
-          <HandCoins className="size-4" />
-        </span>
+        <HandCoins className="size-4 shrink-0 text-warning" aria-hidden />
         <span className="min-w-0 flex-1">
-          <span className="block text-[9.5px] font-bold uppercase tracking-[0.12em] text-info">
+          <span className="block text-[10px] font-bold uppercase tracking-[0.1em] text-warning">
             {t("dash.kukopaIssued")}
           </span>
           <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
-            {debtors > 0 ? `${debtors} ${t("ledgers.overdue").toLowerCase()}` : t("ledgers.kukopa")}
+            {debtors > 0
+              ? `${debtors} ${t("ledgers.overdue").toLowerCase()}`
+              : t("ledgers.kukopa")}
           </span>
         </span>
-        <span className="shrink-0 font-display text-[15px] font-bold tabular text-foreground">
-          {ugx(creditIssued)}
-        </span>
-        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/60" />
+        <span className="shrink-0 text-[15px] font-bold tabular">{ugx(creditIssued)}</span>
+        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       </Link>
-    </div>
+    </section>
   );
 }

@@ -78,12 +78,17 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-6 text-center", className)}>
-      <span className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
-        <Icon className="size-5" />
-      </span>
-      <div className="text-[13px] font-bold">{title}</div>
-      {description && <p className="max-w-[26ch] text-xs leading-snug text-muted-foreground">{description}</p>}
+    <div
+      className={cn(
+        "flex flex-col items-center justify-center gap-1.5 px-4 py-8 text-center",
+        className,
+      )}
+    >
+      <Icon className="size-5 text-muted-foreground/70" aria-hidden />
+      <div className="text-[13px] font-semibold">{title}</div>
+      {description && (
+        <p className="max-w-[30ch] text-[11.5px] leading-snug text-muted-foreground">{description}</p>
+      )}
       {action}
     </div>
   );

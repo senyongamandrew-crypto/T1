@@ -17,10 +17,10 @@ const KIND_META = {
   momo: { icon: Smartphone, tone: "info" as const },
 };
 
-const SEVERITY_CLASS = {
-  danger: "border-l-destructive bg-destructive/[0.06]",
-  warning: "border-l-warning bg-warning/[0.06]",
-  info: "border-l-info bg-info/[0.05]",
+const SEVERITY_RULE = {
+  danger: "border-l-destructive",
+  warning: "border-l-warning",
+  info: "border-l-info",
 };
 
 export function AlertsFeed({ alerts }: { alerts: DashboardAlert[] }) {
@@ -45,14 +45,14 @@ export function AlertsFeed({ alerts }: { alerts: DashboardAlert[] }) {
     <Section
       title={t("dash.alerts")}
       action={alerts.length ? String(alerts.length) : undefined}
-      padded={alerts.length > 0}
+      padded={false}
     >
       {alerts.length === 0 ? (
         <div className="p-3.5">
           <EmptyState title={t("dash.alertsClear")} icon={ShieldCheck} />
         </div>
       ) : (
-        <ul className="space-y-1.5">
+        <ul className="divide-y divide-border">
           {alerts.map((alert) => {
             const meta = KIND_META[alert.kind];
             const Icon = alert.kind === "stock" && alert.severity === "danger" ? AlertTriangle : meta.icon;
@@ -61,13 +61,11 @@ export function AlertsFeed({ alerts }: { alerts: DashboardAlert[] }) {
                 <Link
                   href={alert.href}
                   className={cn(
-                    "tap flex items-center gap-2.5 rounded-lg border border-l-[3px] px-2.5 py-2 transition-colors hover:bg-muted/50",
-                    SEVERITY_CLASS[alert.severity],
+                    "flex min-h-[48px] items-center gap-2.5 border-l-2 px-3 py-2 transition-colors hover:bg-muted/60",
+                    SEVERITY_RULE[alert.severity],
                   )}
                 >
-                  <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-card text-foreground/70 shadow-sm">
-                    <Icon className="size-3.5" />
-                  </span>
+                  <Icon className="size-4 shrink-0 text-foreground/60" aria-hidden />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[12px] font-bold leading-tight">{titleOf(alert)}</span>
                     <span className="mt-0.5 block truncate text-[10.5px] leading-tight text-muted-foreground">

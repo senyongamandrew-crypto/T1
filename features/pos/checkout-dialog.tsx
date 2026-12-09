@@ -175,7 +175,7 @@ export function CheckoutDialog({
         </DialogHeader>
 
         <form onSubmit={submit} className="space-y-3">
-          <div className="rounded-xl border bg-muted/30 p-3">
+          <div className="rounded-lg border bg-muted/30 p-3">
             <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
               {t("common.total")}
             </div>
@@ -268,7 +268,7 @@ export function CheckoutDialog({
               )}
 
               {creditV > 0 && (
-                <div className="space-y-2 rounded-xl border border-warning/30 bg-warning/[0.06] p-2.5">
+                <div className="space-y-2 rounded-lg border border-warning/30 bg-warning/[0.06] p-2.5">
                   <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-warning">
                     <HandCoins className="size-3.5" />
                     {t("pos.creditDetails")}
@@ -309,7 +309,7 @@ export function CheckoutDialog({
             </>
           ) : (
             <div className="space-y-2.5">
-              <div className="rounded-xl border border-info/30 bg-info/[0.06] p-2.5">
+              <div className="rounded-lg border border-info/30 bg-info/[0.06] p-2.5">
                 <p className="text-[11px] leading-snug text-foreground/80">{t("pos.escrowModeHint")}</p>
               </div>
               <div className="grid grid-cols-2 gap-1.5">
@@ -377,7 +377,7 @@ export function CheckoutDialog({
             type="button"
             onClick={() => setEscrowMode((v) => !v)}
             className={cn(
-              "flex w-full items-center justify-between rounded-xl border px-2.5 py-2 text-left transition-colors",
+              "flex w-full items-center justify-between rounded-lg border px-2.5 py-2 text-left transition-colors",
               escrowMode ? "border-info bg-info/10" : "bg-card hover:bg-muted/50",
             )}
           >

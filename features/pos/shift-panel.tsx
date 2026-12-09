@@ -139,9 +139,9 @@ export function ShiftPanel({ compact = false }: { compact?: boolean }) {
   }
 
   return (
-    <section className={cn("rounded-xl border bg-card p-3", compact ? "" : "hax-card")}>
+    <section className={cn("rounded-lg border bg-card p-3", compact ? "" : "hax-card")}>
       <div className="flex items-center gap-2">
-        <span className="flex size-8 items-center justify-center rounded-lg bg-brand/15">
+        <span className="flex size-8 items-center justify-center rounded-lg bg-brand-soft">
           <Clock className="size-4" />
         </span>
         <div className="min-w-0 flex-1">

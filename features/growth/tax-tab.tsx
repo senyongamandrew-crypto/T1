@@ -138,7 +138,7 @@ export function TaxTab({ data }: { data: GrowthData }) {
           </Badge>
         </div>
 
-        <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border bg-muted/40 p-2.5">
+        <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border bg-muted/40 p-2.5">
           <div className="min-w-0">
             <p className="text-[12px] font-bold">{t("growth.vatToggle")}</p>
             <p className="text-[10.5px] leading-snug text-muted-foreground">
@@ -224,11 +224,11 @@ export function TaxTab({ data }: { data: GrowthData }) {
             <p className="mt-1 text-[10px] text-muted-foreground">{t("growth.inputVatNote")}</p>
           )}
 
-          <div className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-brand/10 px-3 py-2">
-            <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#7a5300] dark:text-brand">
+          <div className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-brand-soft px-3 py-2">
+            <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-brand-ink">
               {t("growth.payableNow")}
             </span>
-            <span className="text-[16px] font-extrabold tabular text-[#7a5300] dark:text-brand">
+            <span className="text-[16px] font-extrabold tabular text-brand-ink">
               {ugx(tax.payableNow)}
             </span>
           </div>

@@ -1,6 +1,6 @@
-# Hax — Business OS for Ugandan MSMEs
+# Hax — the shop ledger for Ugandan MSMEs
 
-An offline-first operating system for the Ugandan shop counter: retail shops,
+An offline-first ledger and till for the Ugandan shop counter: retail shops,
 wholesalers, pharmacies, hardware stores and social-commerce sellers.
 
 Built for the phone that is actually in the shopkeeper's hand — a 1–2 GB RAM
@@ -199,29 +199,43 @@ hard-coded in the components.
 
 ## Design system
 
-Brand is Ugandan gold (`#F5B41E`) on an ink base (`#0E1317`) — the flag, without
-the cliché. In light mode primary actions are ink (maximum contrast on paper);
-in dark mode they flip to gold. Money is always `Space Grotesk` with tabular
-numerals so digits never jitter as amounts change.
+The interface is a counter tool, not a website: deep forest green (`#0F5132`)
+on white paper, charcoal ink, hairlines instead of floating cards. It is
+modelled on the ledgers Ugandan shopkeepers already keep — every figure sits in
+a column, every row is a line in the book.
 
 | Token | Light | Dark |
 | --- | --- | --- |
-| `--brand` | `#F5B41E` | `#F8C43A` |
-| `--background` | `#FBFAF7` | `#0A0D10` |
-| `--card` | `#FFFFFF` | `#11161B` |
-| `--ink` | `#0E1317` | `#F2EDE4` |
-| `--success` (money in) | `#0F7C58` | `#2FA97C` |
-| `--warning` (kukopa due) | `#A15C00` | `#F0A93B` |
-| `--destructive` (void, loss) | `#BC3D2E` | `#E4645A` |
+| `--brand` | `#0F5132` | `#37B47E` |
+| `--brand-soft` | `#E9F4EE` | tinted ink |
+| `--background` | `#F8F9FA` | `#0E1319` |
+| `--card` | `#FFFFFF` | `#151B22` |
+| `--ink` | `#111827` | `#F1F5F9` |
+| `--border` (hairline) | `#E5E7EB` | `#26303B` |
+| `--success` (paid, profit) | `#047857` | `#34D399` |
+| `--warning` (kukopa due) | `#B45309` | `#FBBF24` |
+| `--destructive` (overdue, shortage) | `#B91C1C` | `#F87171` |
+
+Rules the code follows, so the look does not drift:
+
+- **Flat surfaces.** One primary colour, semantic colour only for money states,
+  no gradients, glows, blur or decorative illustration.
+- **Rows, not cards.** Structure comes from 1 px `#E5E7EB` hairlines and
+  `.hax-list` / `.hax-row`. Nothing nests a card inside a card.
+- **Real numbers only.** No sparkline, gauge or ring is drawn unless it is fed
+  by store transactions. Empty states are one sentence, in shop language.
+- **Inter with tabular numerals** on every price, quantity and phone number, so
+  columns line up like a ledger.
+- **48 px primary targets** (`h-12`), never hover-only actions; every tap target
+  is at least 44 px on the smallest phone.
 
 **Outdoor mode** (`.outdoor` on `<html>`) is a third axis for shopfront
-sunlight: pure white paper, pure black text, thicker borders. It composes with
-light and dark.
+sunlight: pure white paper, pure black text, heavier hairlines. It composes
+with light and dark.
 
-Accessibility: 44 px primary controls, 16 px minimum body text on mobile,
-AA contrast in every mode, `prefers-reduced-motion` respected, and colour is
-never the only signal (sync state, debt status and payment rails all carry text
-or iconography).
+Accessibility: AA contrast in every mode, `prefers-reduced-motion` respected,
+and colour is never the only signal (sync state, debt status and payment rails
+all carry text or iconography).
 
 ---
 

@@ -7,9 +7,9 @@ const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLI
       type={type}
       ref={ref}
       className={cn(
-        "flex h-11 w-full rounded-lg border-2 border-input bg-card px-3 py-2 text-sm text-foreground",
-        "placeholder:text-muted-foreground/80",
-        "focus-visible:border-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+        "flex h-12 w-full rounded-md border border-input bg-card px-3 py-2 text-[15px] text-foreground tabular",
+        "placeholder:text-muted-foreground/70 placeholder:font-normal",
+        "focus-visible:border-foreground/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/25",
         "disabled:cursor-not-allowed disabled:opacity-50",
         className,
       )}

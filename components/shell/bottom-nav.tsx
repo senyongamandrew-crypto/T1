@@ -53,24 +53,19 @@ export function BottomNav() {
                 }}
                 className={cn(
                   "group relative flex flex-1 flex-col items-center justify-center gap-1 pt-1.5 transition-colors",
-                  active ? "text-foreground" : "text-muted-foreground",
+                  active ? "text-brand" : "text-muted-foreground",
                   !allowed && "opacity-40",
                 )}
               >
-                <span
-                  className={cn(
-                    "relative flex h-7 w-12 items-center justify-center rounded-lg transition-all duration-200",
-                    active && "bg-brand/20",
-                  )}
-                >
+                <span className="relative flex h-7 w-12 items-center justify-center">
                   <Icon
                     className={cn(
-                      "size-[21px] transition-transform",
-                      active ? "stroke-[2.4px] text-foreground" : "stroke-[1.8px]",
+                      "size-[21px]",
+                      active ? "stroke-[2.2px] text-brand" : "stroke-[1.7px]",
                     )}
                   />
                   {badge > 0 && (
-                    <span className="absolute -right-0.5 -top-1 flex min-w-[15px] items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold leading-[15px] text-destructive-foreground">
+                    <span className="tabular absolute -right-0.5 -top-1 flex min-w-[15px] items-center justify-center rounded bg-destructive px-1 text-[9px] font-bold leading-[15px] text-destructive-foreground">
                       {badge > 9 ? "9+" : badge}
                     </span>
                   )}
@@ -84,7 +79,7 @@ export function BottomNav() {
                   {t(item.labelKey)}
                 </span>
                 {active && (
-                  <span className="absolute inset-x-5 top-0 h-[3px] rounded-b-full bg-brand" />
+                  <span className="absolute inset-x-4 top-0 h-[2px] bg-brand" />
                 )}
               </Link>
             </li>

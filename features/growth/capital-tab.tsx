@@ -21,32 +21,27 @@ import { Section } from "@/components/shared/section";
 import type { ScoreKey } from "@/lib/growth/score";
 import type { GrowthData } from "./use-growth-data";
 
-const TONE: Record<GrowthData["score"]["band"], { ring: string; text: string; badge: "danger" | "warning" | "info" | "success" }> = {
-  building: { ring: "text-destructive", text: "text-destructive", badge: "danger" },
-  fair: { ring: "text-warning", text: "text-warning", badge: "warning" },
-  good: { ring: "text-info", text: "text-info", badge: "info" },
-  strong: { ring: "text-success", text: "text-success", badge: "success" },
+const TONE: Record<GrowthData["score"]["band"], { text: string; badge: "danger" | "warning" | "info" | "success" }> = {
+  building: { text: "text-destructive", badge: "danger" },
+  fair: { text: "text-warning", badge: "warning" },
+  good: { text: "text-info", badge: "info" },
+  strong: { text: "text-success", badge: "success" },
 };
 
-/** A 96px ring that fills clockwise. Cheap enough for a 2G phone. */
-function ScoreRing({ value, className }: { value: number; className?: string }) {
-  const r = 40;
-  const c = 2 * Math.PI * r;
-  const filled = (Math.min(100, Math.max(0, value)) / 100) * c;
+/**
+ * The score is a number a loan officer will ask for. It reads as a figure in a
+ * ledger column — not as a gauge to decorate the top of a page.
+ */
+function ScoreFigure({ value, tone, caption }: { value: number; tone: string; caption: string }) {
   return (
-    <svg viewBox="0 0 96 96" className="size-24 shrink-0 -rotate-90" aria-hidden>
-      <circle cx="48" cy="48" r={r} fill="none" strokeWidth="9" className="stroke-muted" />
-      <circle
-        cx="48"
-        cy="48"
-        r={r}
-        fill="none"
-        strokeWidth="9"
-        strokeLinecap="round"
-        strokeDasharray={`${filled} ${c}`}
-        className={cn("stroke-current transition-[stroke-dasharray] duration-700", className)}
-      />
-    </svg>
+    <div className="w-[92px] shrink-0 border-r border-border pr-3">
+      <div className={cn("text-[36px] font-bold leading-none tracking-tight tabular", tone)}>
+        {value}
+      </div>
+      <div className="mt-1 text-[9px] font-bold uppercase leading-tight tracking-[0.08em] text-muted-foreground">
+        {caption}
+      </div>
+    </div>
   );
 }
 
@@ -89,18 +84,8 @@ export function CapitalTab({ data }: { data: GrowthData }) {
     <div className="space-y-3">
       {/* ------------------------------------------------------------ score */}
       <section className="hax-card overflow-hidden">
-        <div className="flex items-center gap-4 p-4">
-          <div className="relative shrink-0">
-            <ScoreRing value={score.total} className={tone.ring} />
-            <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className={cn("font-display text-[30px] font-extrabold leading-none tabular", tone.text)}>
-                {score.total}
-              </span>
-              <span className="mt-0.5 text-[9px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
-                {t("growth.scorePoints")}
-              </span>
-            </div>
-          </div>
+        <div className="flex items-start gap-3.5 p-3.5">
+          <ScoreFigure value={score.total} tone={tone.text} caption={t("growth.scorePoints")} />
           <div className="min-w-0 flex-1">
             <h2 className="text-[11px] font-bold uppercase tracking-[0.09em] text-muted-foreground">
               {t("growth.scoreTitle")}
@@ -133,10 +118,14 @@ export function CapitalTab({ data }: { data: GrowthData }) {
       </section>
 
       {/* -------------------------------------------------------- breakdown */}
-      <Section title={t("growth.breakdown")} action={t("growth.daysTraded", { days: score.metrics.daysTraded })}>
-        <ul className="space-y-2.5">
+      <Section
+        title={t("growth.breakdown")}
+        action={t("growth.daysTraded", { days: score.metrics.daysTraded })}
+        padded={false}
+      >
+        <ul className="divide-y divide-border">
           {score.components.map((c) => (
-            <li key={c.key}>
+            <li key={c.key} className="px-3.5 py-2.5">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-[12.5px] font-semibold">{labels[c.key]}</span>
                 <span className="shrink-0 text-[11px] font-bold tabular text-muted-foreground">
@@ -146,7 +135,7 @@ export function CapitalTab({ data }: { data: GrowthData }) {
               </div>
               <Progress
                 value={c.score}
-                className="mt-1 h-1.5"
+                className="mt-1.5"
                 tone={c.score >= 70 ? "success" : c.score >= 45 ? "warning" : "danger"}
               />
               <div className="mt-1 flex items-start justify-between gap-2">
@@ -164,11 +153,11 @@ export function CapitalTab({ data }: { data: GrowthData }) {
       <section
         className={cn(
           "overflow-hidden rounded-[var(--radius)] border",
-          offer.eligible ? "border-brand/40 bg-brand/[0.07]" : "border-dashed bg-muted/40",
+          offer.eligible ? "border-brand/30 bg-brand-soft" : "border-dashed bg-muted/40",
         )}
       >
         <header className="flex items-center gap-2 border-b border-brand/20 px-3.5 py-2.5">
-          <Banknote className="size-4 text-[#7a5300] dark:text-brand" />
+          <Banknote className="size-4 text-brand-ink" />
           <h2 className="font-display text-[13px] font-bold tracking-tight">{t("growth.offerTitle")}</h2>
           {offer.eligible && <Badge variant="brand" size="sm" className="ml-auto">{offer.provider}</Badge>}
         </header>
@@ -178,7 +167,7 @@ export function CapitalTab({ data }: { data: GrowthData }) {
             <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
               {t("growth.offerEligibleLabel")}
             </p>
-            <p className="font-display text-[26px] font-extrabold leading-none tabular text-[#7a5300] dark:text-brand">
+            <p className="font-display text-[26px] font-extrabold leading-none tabular text-brand-ink">
               {ugx(offer.amount)}
             </p>
             <p className="mt-1 text-[12px] font-semibold">{offer.purpose}</p>
@@ -227,7 +216,7 @@ export function CapitalTab({ data }: { data: GrowthData }) {
         <ol className="space-y-2">
           {data.steps.map((key, i) => (
             <li key={key} className="flex items-start gap-2">
-              <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-brand/15 text-[10px] font-extrabold text-[#7a5300] dark:text-brand">
+              <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[10px] font-extrabold text-brand-ink">
                 {i + 1}
               </span>
               <div className="min-w-0">

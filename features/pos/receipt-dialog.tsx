@@ -171,7 +171,7 @@ export function ReceiptDialog({
             href={whatsappLink(text, result.customer?.phone ?? null)}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex h-11 items-center justify-center gap-1.5 rounded-lg border-2 border-success/40 bg-success/10 text-[13px] font-semibold text-success transition-colors hover:bg-success/15"
+            className="inline-flex h-11 items-center justify-center gap-1.5 rounded-lg border border-success/40 bg-success/10 text-[13px] font-semibold text-success transition-colors hover:bg-success/15"
           >
             <MessageCircle className="size-4" />
             {t("pos.whatsapp")}

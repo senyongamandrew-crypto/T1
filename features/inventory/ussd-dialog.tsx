@@ -102,7 +102,7 @@ export function UssdDialog({
               <button
                 type="button"
                 onClick={() => press("call")}
-                className="col-span-3 flex h-12 items-center justify-center gap-2 rounded-xl bg-[#2f8f4e] text-[13px] font-bold text-white active:scale-[0.98]"
+                className="col-span-3 flex h-12 items-center justify-center gap-2 rounded-lg bg-[#2f8f4e] text-[13px] font-bold text-white active:translate-y-px"
               >
                 <PhoneCall className="size-4" />
                 {t("inv.ussdDial", { code: USSD_CODE })}

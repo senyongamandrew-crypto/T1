@@ -233,7 +233,7 @@ export function LanguagePicker({
         </div>
 
         {pending && (
-          <div className="m-2 rounded-xl border-2 border-foreground/15 bg-muted/40 p-3">
+          <div className="m-2 rounded-lg border border-border bg-muted/40 p-3">
             <div className="flex items-center gap-2">
               <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-foreground text-[10.5px] font-extrabold uppercase text-background">
                 {pending.short}

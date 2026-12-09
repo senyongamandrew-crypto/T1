@@ -50,7 +50,7 @@ export function CartPanel({
     return (
       <div
         className={cn(
-          "flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-6 text-center",
+          "flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed p-6 text-center",
           className,
         )}
       >

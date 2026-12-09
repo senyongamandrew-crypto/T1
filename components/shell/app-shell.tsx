@@ -41,7 +41,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <MobileHeader />
         <DesktopHeader />
         {error && (
-          <div className="mx-3 mt-3 flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/8 p-3 text-sm text-destructive">
+          <div className="mx-3 mt-3 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/8 p-3 text-sm text-destructive">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" />
             <div>
               <div className="font-semibold">{t("shell.noStorage")}</div>

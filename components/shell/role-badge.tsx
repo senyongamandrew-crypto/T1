@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 const ROLE_STYLE: Record<UserRole, { className: string; Icon: typeof ShieldCheck }> = {
   owner: {
-    className: "bg-brand/18 text-[#7a5300] dark:text-brand border-brand/40",
+    className: "bg-brand-soft text-brand-ink border-brand/40",
     Icon: ShieldCheck,
   },
   manager: {

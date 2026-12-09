@@ -39,7 +39,7 @@ function AppToaster() {
       toastOptions={{
         classNames: {
           toast:
-            "!rounded-xl !border !border-border !bg-card !text-card-foreground !shadow-raised !font-sans",
+            "!rounded-lg !border !border-border !bg-card !text-card-foreground !shadow-raised !font-sans",
           title: "!text-[13px] !font-bold",
           description: "!text-[12px] !text-muted-foreground",
           actionButton: "!bg-brand !text-brand-foreground",

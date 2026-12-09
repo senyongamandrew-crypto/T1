@@ -71,10 +71,7 @@ export function SyncIndicator({ compact = false }: { compact?: boolean }) {
             ) : state === "conflict" ? (
               <AlertTriangle className="size-3" />
             ) : (
-              <>
-                <span className={cn("absolute inline-flex size-2.5 rounded-full opacity-60", style.dot, state === "pending" && "animate-ping")} />
-                <span className={cn("relative inline-flex size-2 rounded-full", style.dot)} />
-              </>
+              <span className={cn("inline-flex size-2 rounded-full", style.dot)} />
             )}
           </span>
           {!compact && <span className="whitespace-nowrap">{label}</span>}
@@ -122,7 +119,7 @@ function SyncSheet() {
         <Stat label={t("sync.lastSynced")} value={lastSyncedAt ? fmt.ago(lastSyncedAt) : t("sync.never")} tone="default" small />
       </div>
 
-      <div className="mt-4 rounded-xl border bg-muted/40 p-3">
+      <div className="mt-4 rounded-lg border bg-muted/40 p-3">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-start gap-2.5">
             <Smartphone className="mt-0.5 size-4 text-muted-foreground" />
@@ -200,7 +197,7 @@ function Stat({
   const toneClass =
     tone === "warning" ? "text-warning" : tone === "danger" ? "text-destructive" : "text-foreground";
   return (
-    <div className="rounded-xl border bg-card p-2.5">
+    <div className="rounded-lg border bg-card p-2.5">
       <div className={cn("font-display font-bold leading-none tabular", small ? "text-[13px]" : "text-xl", toneClass)}>
         {value}
       </div>

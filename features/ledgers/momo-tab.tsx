@@ -214,7 +214,7 @@ export function MomoTab({ data }: { data: LedgersData }) {
             }}
             rows={4}
             placeholder="Y'ello. You have received UGX 85,000 from NAMUKASA SARAH 256772345678. Ref: MP882134905…"
-            className="w-full rounded-lg border-2 border-input bg-card px-3 py-2 font-mono text-[11.5px] leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+            className="w-full rounded-lg border border-input bg-card px-3 py-2 font-mono text-[11.5px] leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
           />
           <div className="flex flex-wrap items-center gap-1.5">
             <Button size="sm" onClick={() => analyse(text)} disabled={!text.trim()} className="h-9 gap-1.5">

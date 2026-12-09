@@ -39,8 +39,8 @@ export function RequirePermission({
 
   if (!can(permission)) {
     return (
-      <div className="mx-auto mt-8 max-w-sm rounded-2xl border bg-card p-5 text-center">
-        <span className="mx-auto flex size-11 items-center justify-center rounded-xl bg-muted">
+      <div className="mx-auto mt-8 max-w-sm rounded-lg border bg-card p-5 text-center">
+        <span className="mx-auto flex size-11 items-center justify-center rounded-lg bg-muted">
           <Lock className="size-5 text-muted-foreground" />
         </span>
         <h1 className="mt-3 font-display text-base font-bold">{t("deny.title")}</h1>

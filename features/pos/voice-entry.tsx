@@ -137,7 +137,7 @@ export function VoiceEntryDialog({
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-brand/15 text-[#7a5300] dark:text-brand">
+            <span className="flex size-7 items-center justify-center rounded-lg bg-brand-soft text-brand-ink">
               <Mic className="size-4" />
             </span>
             {t("pos.voiceTitle")}
@@ -146,7 +146,7 @@ export function VoiceEntryDialog({
         </DialogHeader>
 
         {/* microphone ------------------------------------------------------ */}
-        <div className="flex items-center gap-3 rounded-xl border bg-muted/30 p-3">
+        <div className="flex items-center gap-3 rounded-lg border bg-muted/30 p-3">
           <button
             type="button"
             onClick={toggleMic}
@@ -155,13 +155,13 @@ export function VoiceEntryDialog({
             className={cn(
               "relative flex size-14 shrink-0 items-center justify-center rounded-full transition-all",
               listening
-                ? "bg-destructive text-white shadow-lg"
+                ? "bg-destructive text-white ring-4 ring-destructive/20"
                 : "bg-brand text-brand-foreground hover:brightness-105",
               supported === false && "opacity-40",
             )}
           >
             {listening && (
-              <span className="absolute inset-0 animate-ping rounded-full bg-destructive/40" aria-hidden />
+              <span className="absolute inset-0 rounded-full ring-2 ring-destructive/30" aria-hidden />
             )}
             {listening ? <MicOff className="size-6" /> : <Mic className="size-6" />}
           </button>
@@ -252,7 +252,7 @@ export function VoiceEntryDialog({
                             prev.map((l, i) => (i === idx ? { ...l, product: picked, confidence: 1 } : l)),
                           );
                         }}
-                        className="h-8 w-full rounded border-2 border-input bg-card px-1.5 text-[11.5px]"
+                        className="h-8 w-full rounded border border-input bg-card px-1.5 text-[11.5px]"
                       >
                         <option value="">{t("pos.voiceChoose")} — “{line.phrase}”</option>
                         {products.map((p) => (
