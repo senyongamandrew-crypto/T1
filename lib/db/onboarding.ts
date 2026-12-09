@@ -17,6 +17,7 @@ import { getDb, getMeta, setMeta } from "./index";
 import { SESSION_META_KEY, type DemoSession } from "./seed";
 import { SEED_META_KEY } from "./seed";
 import { newId } from "@/lib/utils";
+import { basePerPackage, baseUnitOf } from "@/lib/inventory/units";
 import { profileOf, type Presets, type StarterItem } from "@/lib/onboarding/categories";
 import type { BusinessCategory, PlanCode } from "@/lib/domain";
 import type { LocaleCode } from "@/locales/languages";
@@ -27,6 +28,8 @@ import type {
   Category,
   OutboxOp,
   Product,
+  ProductSellingUnit,
+  StockBatch,
   StockLevel,
   StockMovement,
   UserRoleRecord,
@@ -34,6 +37,15 @@ import type {
 import type { UserRole } from "@/lib/domain";
 
 const nowIso = () => new Date().toISOString();
+
+/** "kg" → "1 Kg": the label a shopkeeper reads on the starter catalogue. */
+function baseUnitLabel(unit: string): string {
+  if (unit === "kg") return "1 Kg";
+  if (unit === "g") return "1 g";
+  if (unit === "litre") return "1 Litre";
+  if (unit === "ml") return "1 ml";
+  return "Single Piece";
+}
 
 export type OnboardingProfile = {
   name: string;
@@ -235,10 +247,16 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
   const products: Product[] = [];
   const levels: StockLevel[] = [];
   const movements: StockMovement[] = [];
+  const units: ProductSellingUnit[] = [];
+  const batches: StockBatch[] = [];
 
   items.forEach((item, index) => {
     const id = newId("prd");
-    const qty = item.qty ?? 0;
+    const packs = item.qty ?? 0;
+    // A starter item is counted in its own pack, and the shelf is kept in base
+    // units from the very first row: 20 kg of sugar is 20 000 g, not "20".
+    const packMultiplier = basePerPackage(item.unit);
+    const qty = packs * packMultiplier;
     products.push({
       id,
       business_id: businessId,
@@ -249,13 +267,14 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
       category_id: categoryIds.get(item.category) ?? null,
       supplier_id: null,
       unit: item.unit,
+      base_unit: baseUnitOf(item.unit),
       cost_price: item.cost,
       sell_price: item.sell,
       wholesale_price: null,
       tax_rate: item.vat === "exempt" ? 0 : 18,
       vat_class: item.vat ?? "standard",
       track_stock: true,
-      reorder_level: Math.max(2, Math.round(qty / 5)),
+      reorder_level: Math.max(2, Math.round(packs / 5)) * packMultiplier,
       expiry_tracked: input.presets.expiry && item.unit !== "pcs" ? input.presets.expiry : input.presets.expiry,
       emoji: item.emoji,
       is_active: true,
@@ -273,8 +292,9 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
         branch_id: branchId,
         product_id: id,
         quantity: qty,
-        reorder_level: Math.max(2, Math.round(qty / 5)),
-        avg_cost: item.cost,
+        reorder_level: Math.max(2, Math.round(packs / 5)) * packMultiplier,
+        avg_cost: Math.round(item.cost / packMultiplier),
+        avg_cost_per_base_unit: Math.round((item.cost / packMultiplier) * 10_000) / 10_000,
         updated_at: at,
         sync_status: "pending",
       });
@@ -285,7 +305,8 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
         product_id: id,
         movement_type: "opening_balance",
         quantity: qty,
-        unit_cost: item.cost,
+        unit_cost: Math.round((item.cost / packMultiplier) * 10_000) / 10_000,
+        batch_id: batches[batches.length - 1]?.id ?? null,
         quantity_after: qty,
         reference_type: "manual",
         reference_id: null,
@@ -349,7 +370,10 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
       db.users_roles,
       db.categories,
       db.products,
+      db.product_units,
+      db.category_templates,
       db.stock_levels,
+      db.stock_batches,
       db.stock_movements,
       db.audit_logs,
       db.outbox,
@@ -363,7 +387,9 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
       if (staffRows.length) await db.users_roles.bulkAdd(staffRows);
       if (categories.length) await db.categories.bulkAdd(categories);
       if (products.length) await db.products.bulkAdd(products);
+      if (units.length) await db.product_units.bulkAdd(units);
       if (levels.length) await db.stock_levels.bulkAdd(levels);
+      if (batches.length) await db.stock_batches.bulkAdd(batches);
       if (movements.length) await db.stock_movements.bulkAdd(movements);
       await db.audit_logs.add(audit);
 
@@ -374,7 +400,9 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
         ...staffRows.map((s) => outboxRow(businessId, "users_roles", s.id, s)),
         ...categories.map((c) => outboxRow(businessId, "categories", c.id, c)),
         ...products.map((p) => outboxRow(businessId, "products", p.id, p)),
+        ...units.map((u) => outboxRow(businessId, "product_units", u.id, u)),
         ...levels.map((l) => outboxRow(businessId, "stock_levels", l.id, l)),
+        ...batches.map((b) => outboxRow(businessId, "stock_batches", b.id, b)),
         ...movements.map((m) => outboxRow(businessId, "stock_movements", m.id, m)),
         outboxRow(businessId, "audit_logs", audit.id, audit),
       ];

@@ -67,6 +67,13 @@ async function main() {
   // The tenant root, the client-only queue and the reference tables that are
   // deliberately business-wide (staff can work any branch, a customer is shared
   // by every branch). Everything else must carry BOTH keys.
+  /**
+   * Global reference data: readable by every shop, written only by migration.
+   * It is deliberately NOT tenant-scoped — the category templates are the same
+   * five rows for every business on the server.
+   */
+  const GLOBAL_REFERENCE = new Set(["category_templates"]);
+
   const BUSINESS_WIDE = new Set([
     "businesses",
     "branches",
@@ -86,6 +93,7 @@ async function main() {
   const missingBranch: string[] = [];
   for (const [name, spec] of Object.entries(STORES)) {
     if (name === "meta" || name === "businesses") continue;
+    if (GLOBAL_REFERENCE.has(name)) continue;
     if (!spec.split(",").map((s) => s.trim()).includes("business_id")) missingBusiness.push(name);
     if (!BUSINESS_WIDE.has(name) && !spec.includes("branch_id") && !spec.includes("sale_id")) {
       missingBranch.push(name);

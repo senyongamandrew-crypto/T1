@@ -66,6 +66,7 @@ psql "$DATABASE_URL" -f supabase/seed.sql
 | PostgreSQL schema + RLS + triggers | **Written and parse-verified** |
 | **Module 1 · Sell** — cart, voice entry, split tender, escrow, receipts | **Working** |
 | **Module 2 · Stock** — master list, stock-in, wastage, supplier orders | **Working** |
+| **Multi-unit shelf** — sacks, half-kilos and cartons on one product; tiered wholesale prices; supplier batches with expiry | **Schema + data layer** (UI next) |
 | **Module 3 · Ledgers** — kukopa reminders/repayments, MoMo reconciler, expenses | **Working** |
 | **Module 4 · Growth** — capital score + offer, URA/EFRIS centre, `*284#` & WhatsApp bot | **Working** |
 | **Settings** — business profile, branches, staff PINs, receipt footer, plan | **Working** |
@@ -144,6 +145,7 @@ hard-coded in the components.
 ├── features/                         # feature-first modules
 │   ├── pos/                          # Module 1 — till, voice, escrow, receipts
 │   ├── inventory/                    # Module 2 — master list, stock-in, wastage, POs
+│   └── …                             # lib/inventory/ holds units, batches, costing
 │   ├── ledgers/                      # Module 3 — kukopa, MoMo reconciler, expenses
 │   ├── growth/                       # Module 4 — capital score, URA centre, *284# bot
 │   ├── dashboard/                    # Home tab — cashflow, cash-up, alerts

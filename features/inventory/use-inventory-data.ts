@@ -4,11 +4,13 @@ import * as React from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { getDb } from "@/lib/db";
 import { marginPct, expiryState, stockStatus, daysToExpiry, type ExpiryState } from "@/lib/inventory/costing";
+import { basePerPackage } from "@/lib/inventory/units";
 import type {
   Category,
   Product,
-  ProductBatch,
+  ProductSellingUnit,
   PurchaseOrder,
+  StockBatch,
   StockLevel,
   StockMovement,
   Supplier,
@@ -16,7 +18,14 @@ import type {
 
 export type InventoryRow = {
   product: Product;
+  /** Base units on the shelf — what every calculation uses. */
   quantity: number;
+  /**
+   * The same number said the way the shop says it ("96 kg", "38 bags"), using
+   * the product's own pack. Rounded down; the exact base count is `quantity`.
+   */
+  display_qty: string;
+  display_unit: string;
   reorder_level: number;
   avg_cost: number;
   expiry_date: string | null;
@@ -34,7 +43,8 @@ export type InventoryRow = {
 
 export type InventoryData = {
   rows: InventoryRow[];
-  batches: ProductBatch[];
+  batches: StockBatch[];
+  unitsByProduct: Map<string, ProductSellingUnit[]>;
   categories: Category[];
   suppliers: Supplier[];
   orders: PurchaseOrder[];
@@ -74,15 +84,26 @@ export function useInventoryData(
     const now = new Date();
     const cutoff30 = now.getTime() - 30 * 86_400_000;
 
-    const [products, levels, batches, categories, suppliers, orders, movements] = await Promise.all([
+    const [products, levels, batches, units, categories, suppliers, orders, movements] = await Promise.all([
       db.products.where("business_id").equals(businessId).toArray(),
       db.stock_levels.where("branch_id").equals(branchId).toArray(),
-      db.product_batches.where("branch_id").equals(branchId).toArray(),
+      db.stock_batches.where("branch_id").equals(branchId).toArray(),
+      db.product_units.where("business_id").equals(businessId).toArray(),
       db.categories.where("business_id").equals(businessId).toArray(),
       db.suppliers.where("business_id").equals(businessId).toArray(),
       db.purchase_orders.where("business_id").equals(businessId).toArray(),
       db.stock_movements.where("branch_id").equals(branchId).toArray(),
     ]);
+
+    const unitsByProduct = new Map<string, ProductSellingUnit[]>();
+    for (const unit of units) {
+      const list = unitsByProduct.get(unit.product_id) ?? [];
+      list.push(unit);
+      unitsByProduct.set(unit.product_id, list);
+    }
+    for (const list of unitsByProduct.values()) {
+      list.sort((a, b) => a.sort_order - b.sort_order);
+    }
 
     const sales = await db.sales.where("branch_id").equals(branchId).toArray();
     const recentSaleIds = sales
@@ -93,16 +114,17 @@ export function useInventoryData(
       : [];
     const soldByProduct = new Map<string, number>();
     for (const item of recentItems) {
-      soldByProduct.set(item.product_id, (soldByProduct.get(item.product_id) ?? 0) + item.quantity);
+      // Base units, so 3 packs of 2 kg count as 6 000 g of demand.
+      soldByProduct.set(item.product_id, (soldByProduct.get(item.product_id) ?? 0) + item.base_qty);
     }
 
     const levelByProduct = new Map<string, StockLevel>(levels.map((l) => [l.product_id, l]));
 
     // The shelf shows the batch that will die first — that is the one the shop
     // must sell or write off.
-    const earliestBatch = new Map<string, ProductBatch>();
+    const earliestBatch = new Map<string, StockBatch>();
     for (const batch of batches) {
-      if (batch.quantity <= 0 || !batch.expiry_date) continue;
+      if (batch.remaining_base_qty <= 0 || !batch.expiry_date) continue;
       const current = earliestBatch.get(batch.product_id);
       if (!current || (current.expiry_date ?? "9999") > batch.expiry_date) {
         earliestBatch.set(batch.product_id, batch);
@@ -115,24 +137,35 @@ export function useInventoryData(
         const level = levelByProduct.get(product.id);
         const quantity = level?.quantity ?? 0;
         const reorder_level = level?.reorder_level ?? product.reorder_level;
-        const avg_cost = level?.avg_cost ?? product.cost_price;
+        const avg_cost = level?.avg_cost_per_base_unit ?? product.cost_price;
         const sold30 = soldByProduct.get(product.id) ?? 0;
         const perDay = sold30 / 30;
         const batch = earliestBatch.get(product.id);
+        // Say the shelf in the shop's own words, never in grams when the
+        // trader counts kilos: 122 000 g reads as "61 × 2 Kg".
+        const pack = basePerPackage(product.unit);
+        const defaultUnit = (unitsByProduct.get(product.id) ?? []).find((u) => u.is_default_sale_unit);
+        const packSize = defaultUnit?.base_unit_multiplier ?? pack;
+        const packs = Math.floor(quantity / packSize);
+        const leftover = quantity - packs * packSize;
+        const display_qty = leftover > 0 ? `${packs.toLocaleString("en-UG")} + ${leftover} g` : packs.toLocaleString("en-UG");
+        const display_unit = defaultUnit?.unit_name ?? product.unit;
         return {
           product,
           quantity,
+          display_qty,
+          display_unit,
           reorder_level,
           avg_cost,
           expiry_date: batch?.expiry_date ?? null,
           expiry: expiryState(batch?.expiry_date ?? null, now),
           days_left: daysToExpiry(batch?.expiry_date ?? null, now),
           status: stockStatus(quantity, reorder_level),
-          margin: marginPct(avg_cost, product.sell_price),
+          margin: marginPct(avg_cost * packSize, product.sell_price),
           sold30,
           cover_days: perDay > 0 ? Math.round(quantity / perDay) : null,
-          value_cost: quantity * avg_cost,
-          value_retail: quantity * product.sell_price,
+          value_cost: Math.round(quantity * avg_cost),
+          value_retail: Math.round((quantity / packSize) * (defaultUnit?.retail_price ?? product.sell_price)),
         };
       })
       .sort((a, b) => {
@@ -156,6 +189,7 @@ export function useInventoryData(
     return {
       rows,
       batches,
+      unitsByProduct,
       categories,
       suppliers: [...suppliers].sort((a, b) => a.name.localeCompare(b.name)),
       // The whole purchase book: numbering must never collide across branches.

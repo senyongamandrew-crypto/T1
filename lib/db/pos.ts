@@ -15,6 +15,8 @@
 import { getDb } from "./index";
 import { newId } from "@/lib/utils";
 import { hashPin, maskPin } from "@/lib/pos/pin";
+import { toBaseUnits, unitPriceForQuantity } from "@/lib/inventory/units";
+import { planShelfTake } from "@/lib/inventory/stock";
 import type { PaymentMethod, UserRole } from "@/lib/domain";
 import type {
   CreditEntry,
@@ -24,8 +26,11 @@ import type {
   EscrowTransaction,
   Payment,
   Product,
+  ProductSellingUnit,
   Sale,
   SaleItem,
+  StockBatch,
+  StockLevel,
   StockMovement,
 } from "@/types/domain";
 
@@ -34,7 +39,10 @@ export type PosCtx = { business_id: string; branch_id: string; staff: Staff; rol
 
 export type SaleLineInput = {
   product: Product;
+  /** Packages the customer asked for (1 sack, 3 half-kilos). */
   quantity: number;
+  /** The package being sold. Defaults to the product's default sell unit. */
+  unit?: ProductSellingUnit | null;
   unitPrice?: number;
   discount?: number;
 };
@@ -121,15 +129,46 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
   if (!branch) throw new PosError("invalid", "Unknown branch.");
 
   // ---------------------------------------------------------------- totals
+  // Every line is resolved to a package and to base units ONCE, here. Nothing
+  // downstream is allowed to multiply a quantity by a price and hope the units
+  // match — that is how a shop sells a sack for the price of a sachet.
+  const unitsByProduct = new Map<string, ProductSellingUnit[]>();
+  for (const line of lines) {
+    if (!unitsByProduct.has(line.product.id)) {
+      unitsByProduct.set(
+        line.product.id,
+        await db.product_units.where("product_id").equals(line.product.id).toArray(),
+      );
+    }
+  }
+
   const priced = lines.map((line) => {
-    const unitPrice = Math.round(line.unitPrice ?? line.product.sell_price);
+    const units = unitsByProduct.get(line.product.id) ?? [];
+    const unit =
+      line.unit ?? units.find((u) => u.is_default_sale_unit) ?? units[0] ?? null;
+    const multiplier = unit?.base_unit_multiplier ?? 1;
+    const baseQty = toBaseUnits(Math.round(line.quantity), multiplier);
+    const fallbackPrice = unit ? unitPriceForQuantity(unit, line.quantity) : line.product.sell_price;
+    const unitPrice = Math.round(line.unitPrice ?? fallbackPrice);
     const discount = Math.max(0, Math.round(line.discount ?? 0));
-    const lineTotal = unitPrice * line.quantity - discount;
+    const lineTotal = unitPrice * Math.round(line.quantity) - discount;
     const tax =
       line.product.tax_rate > 0
         ? Math.round((lineTotal * line.product.tax_rate) / (100 + line.product.tax_rate))
         : 0;
-    return { line, unitPrice, discount, lineTotal, tax, cost: line.product.cost_price * line.quantity };
+    const unitCost = unit ? line.product.cost_price / multiplier : line.product.cost_price;
+    return {
+      line,
+      unit,
+      multiplier,
+      baseQty,
+      unitPrice,
+      unitCost,
+      discount,
+      lineTotal,
+      tax,
+      cost: Math.round(baseQty * unitCost),
+    };
   });
 
   const subtotal = priced.reduce((s, p) => s + p.lineTotal, 0);
@@ -226,9 +265,13 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     business_id: ctx.business_id,
     product_id: p.line.product.id,
     product_name: p.line.product.name,
-    quantity: p.line.quantity,
+    quantity: Math.round(p.line.quantity),
+    unit_id: p.unit?.id ?? null,
+    unit_name: p.unit?.unit_name ?? null,
+    base_unit_multiplier: p.multiplier,
+    base_qty: p.baseQty,
     unit_price: p.unitPrice,
-    unit_cost: p.line.product.cost_price,
+    unit_cost: p.unitCost,
     discount: p.discount,
     line_total: p.lineTotal,
     is_voided: false,
@@ -273,37 +316,93 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
 
   const movements: StockMovement[] = [];
   const levelsUpdated: { id: string; quantity: number; avg_cost: number; updated_at: string }[] = [];
+  const batchWrites: StockBatch[] = [];
 
   if (!input.parked) {
+    // Group the cart by product BEFORE touching the shelf. Two lines of the
+    // same product (a sack, then three half-kilos) must deduct 51 750 g in
+    // total — not "the last line wins", which is how a shop loses a sack.
+    const perProduct = new Map<string, number>();
     for (const p of priced) {
+      perProduct.set(p.line.product.id, (perProduct.get(p.line.product.id) ?? 0) + p.baseQty);
+    }
+
+    const levelsByProduct = new Map<string, StockLevel | undefined>();
+    for (const [productId, baseQty] of perProduct) {
       const level = await db.stock_levels
         .where("[branch_id+product_id]")
-        .equals([ctx.branch_id, p.line.product.id])
+        .equals([ctx.branch_id, productId])
         .first();
+      levelsByProduct.set(productId, level);
       const current = level?.quantity ?? 0;
-      if (p.line.product.track_stock && current < p.line.quantity) {
+      // The shelf is counted in base units, so a half-kilo is checked against
+      // the same number a sack is: no pack size gets its own private stock.
+      const product = priced.find((p) => p.line.product.id === productId)!.line.product;
+      if (product.track_stock && current < baseQty) {
         throw new PosError(
           "stock",
-          `${p.line.product.name}: only ${Math.max(0, current)} left at ${branch.name}.`,
+          `${product.name}: only ${Math.max(0, current)} left at ${branch.name}.`,
         );
       }
-      const after = current - p.line.quantity;
-      if (level) {
-        levelsUpdated.push({ id: level.id, quantity: after, avg_cost: level.avg_cost, updated_at: at });
+
+      // FEFO, in base units, once per product so the batch ledger agrees with
+      // the shelf after the whole basket has been taken off it.
+      if (baseQty > 0) {
+        const batches = await db.stock_batches
+          .where("[branch_id+product_id]")
+          .equals([ctx.branch_id, productId])
+          .toArray();
+        const plan = planShelfTake({
+          quantityOnHand: current,
+          batches: batches.map((b) => ({
+            id: b.id,
+            remaining_base_qty: b.remaining_base_qty,
+            expiry_date: b.expiry_date,
+            received_at: b.received_at,
+          })),
+          baseQty,
+        });
+        const nextById = new Map(plan.batches.map((b) => [b.id, b.remaining_base_qty]));
+        for (const batch of batches) {
+          const next = nextById.get(batch.id);
+          if (next !== undefined && next !== batch.remaining_base_qty) {
+            batchWrites.push({ ...batch, remaining_base_qty: next });
+          }
+        }
       }
+
+      if (level) {
+        levelsUpdated.push({
+          id: level.id,
+          quantity: current - baseQty,
+          avg_cost: level.avg_cost,
+          updated_at: at,
+        });
+      }
+    }
+
+    // One movement per cart line, with a running balance that walks down the
+    // shelf — the audit trail keeps the pack each customer actually asked for.
+    const running = new Map<string, number>();
+    for (const p of priced) {
+      const productId = p.line.product.id;
+      const before = running.get(productId) ?? levelsByProduct.get(productId)?.quantity ?? 0;
+      const after = before - p.baseQty;
+      running.set(productId, after);
       movements.push({
         id: newId("mv"),
         business_id: ctx.business_id,
         branch_id: ctx.branch_id,
-        product_id: p.line.product.id,
+        product_id: productId,
         movement_type: "sale_out",
-        quantity: -p.line.quantity,
-        unit_cost: p.line.product.cost_price,
+        quantity: -p.baseQty,
+        unit_cost: p.unitCost,
+        batch_id: null,
         quantity_after: after,
         reference_type: "sale",
         reference_id: saleId,
         reason: null,
-        note: `Sale ${receiptNo}`,
+        note: `Sale ${receiptNo}${p.unit ? ` · ${p.line.quantity} × ${p.unit.unit_name}` : ""}`,
         created_by: ctx.staff.id,
         created_by_name: ctx.staff.full_name,
         occurred_at: at,
@@ -464,7 +563,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
   await db.transaction(
     "rw",
     [
-      db.sales, db.sale_items, db.payments, db.stock_levels, db.stock_movements,
+      db.sales, db.sale_items, db.payments, db.stock_levels, db.stock_batches, db.stock_movements,
       db.customers, db.customers_credit_ledger, db.escrow_transactions,
       db.efris_tax_records, db.audit_logs, db.outbox, db.meta,
     ],
@@ -477,6 +576,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       await db.sale_items.bulkPut(items);
       if (payments.length) await db.payments.bulkPut(payments);
       if (movements.length) await db.stock_movements.bulkPut(movements);
+      if (batchWrites.length) await db.stock_batches.bulkPut(batchWrites);
       for (const lvl of levelsUpdated) {
         await db.stock_levels.update(lvl.id, {
           quantity: lvl.quantity,

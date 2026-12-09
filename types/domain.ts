@@ -174,7 +174,15 @@ export type Product = SyncColumns & {
   name_lg: string | null;
   category_id: string | null;
   supplier_id: string | null;
+  /** The package the product is bought in ("kg", "bag", "pcs"…). */
   unit: ProductUnit;
+  /**
+   * The unit every stock number for this product is counted in: the smallest
+   * one the shop can sell (g for sugar sold by the quarter, pcs for a crate of
+   * soda). Stored explicitly so a 50 kg sack product can be kept in grams
+   * without anyone having to re-derive it from `unit` at the till.
+   */
+  base_unit: ProductUnit;
   /** All money is a whole-shilling integer (UGX has no minor unit). */
   cost_price: number;
   sell_price: number;
@@ -198,11 +206,21 @@ export type StockLevel = {
   business_id: string;
   branch_id: string;
   product_id: string;
+  /**
+   * Base units on the shelf. Always an integer, always the smallest unit the
+   * product is sold in (grams for a sack of posho, pieces for a crate of soda).
+   * `product_units` turns this number into whatever package a customer asks for.
+   */
   quantity: number;
-  /** Reorder point for THIS branch (a small branch orders less stock). */
+  /** Reorder point for THIS branch, in base units. */
   reorder_level: number;
-  /** Weighted average of what the remaining units cost (whole shillings). */
+  /** Weighted average cost of one BASE UNIT, rounded to whole shillings. */
   avg_cost: number;
+  /**
+   * The same cost held to four decimals (UGX per base unit), because a gram of
+   * posho costs 3.6 shillings and rounding that to 4 invents profit.
+   */
+  avg_cost_per_base_unit: number;
   updated_at: string;
   sync_status: SyncStatus;
 };
@@ -213,10 +231,13 @@ export type StockMovement = SyncColumns & {
   branch_id: string;
   product_id: string;
   movement_type: StockMovementType;
-  /** Signed: +3 received, −2 sold. */
+  /** Signed base units: +50 000 g received, −250 g sold. */
   quantity: number;
+  /** Cost of ONE base unit (UGX, up to 4 dp) at the moment of the movement. */
   unit_cost: number;
   quantity_after: number;
+  /** Batch this movement created or drew down, when batch tracking is on. */
+  batch_id: string | null;
   reference_type: "sale" | "purchase" | "transfer" | "manual" | "return" | null;
   reference_id: string | null;
   reason: string | null;
@@ -266,7 +287,16 @@ export type SaleItem = SyncColumns & {
   business_id: string;
   product_id: string;
   product_name: string;
+  /** Packages sold (1 sack, 3 half-kilos) — what the customer asked for. */
   quantity: number;
+  /** The package that was sold; null on legacy rows written before tiers. */
+  unit_id: string | null;
+  /** Its name as printed on the receipt ("Sack 50kg", "Quarter Kg"). */
+  unit_name: string | null;
+  /** Base units in one package — 50 000 for the sack above. */
+  base_unit_multiplier: number;
+  /** quantity × multiplier: the shelf movement, in base units. */
+  base_qty: number;
   unit_price: number;
   unit_cost: number;
   discount: number;
@@ -517,21 +547,115 @@ export type Supplier = SyncColumns & {
 
 /**
  * One delivery of one product into one branch, at a known cost and (for food
- * and medicine) a known expiry date. Stock is the sum of its batches; the
- * batch table is what makes "expiring soon" and FEFO write-offs possible.
+ * and medicine) a known expiry date.
+ *
+ * Stock is the sum of its batches; the batch table is what makes "expiring
+ * soon", FEFO pick order and a truthful write-off possible. Quantities are in
+ * BASE UNITS, and the per-base-unit cost is kept to four decimals so a sack
+ * bought in bulk does not round itself into profit.
  */
-export type ProductBatch = {
+export type StockBatch = SyncColumns & {
   id: string;
   business_id: string;
   branch_id: string;
   product_id: string;
-  batch_no: string | null;
-  quantity: number;
-  cost_price: number;
+  /** Who delivered it — null for opening balances and stock found in a audit. */
+  supplier_id: string | null;
+  /** The supplier's batch/lot number, as printed on the delivery note. */
+  batch_number: string | null;
   /** ISO date (YYYY-MM-DD) or null for products that do not expire. */
   expiry_date: string | null;
+  /** UGX per base unit, 4 dp: 180 000 for a 50 kg sack = 3.6000 per gram. */
+  buying_cost_per_base_unit: number;
+  /** What arrived, in base units. Never changes — it is the batch's history. */
+  initial_base_qty: number;
+  /** What is left, in base units. Never goes below zero. */
+  remaining_base_qty: number;
   received_at: string;
-  created_at: string;
+  note: string | null;
+};
+
+/** Historical name — the table was renamed to `stock_batches` in migration 0009. */
+export type ProductBatch = StockBatch;
+
+/* -------------------------------------------------------------------------- */
+/* Selling units (multi-tier pricing)                                          */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One sellable package of a product. A 50 kg sack, a half-kilo, a single
+ * sachet and a carton of twelve are four rows here and one product row.
+ *
+ * `base_unit_multiplier` is the whole point: it is the exact integer number of
+ * base units in the package, so quantity × multiplier is the shelf movement and
+ * no conversion is ever a decimal.
+ */
+export type ProductSellingUnit = SyncColumns & {
+  id: string;
+  business_id: string;
+  /**
+   * Null = this price applies at every branch. A branch row overrides it, which
+   * is how a shop in a richer area prices the same sack differently without
+   * forking the product.
+   */
+  branch_id: string | null;
+  product_id: string;
+  /** What the shop calls it: "Single Piece", "Quarter Kg (250g)", "Sack 50kg". */
+  unit_name: string;
+  unit_name_lg: string | null;
+  /** Exact integer conversion to the product's base unit. */
+  base_unit_multiplier: number;
+  /** UGX for one of this package. */
+  retail_price: number;
+  /** UGX per package when the customer crosses `wholesale_min_qty`. */
+  wholesale_price: number | null;
+  /** Packages needed before the wholesale price applies. */
+  wholesale_min_qty: number | null;
+  /** Optional barcode unique to this pack size. */
+  barcode: string | null;
+  /** The unit the till starts on when this product is picked. */
+  is_default_sale_unit: boolean;
+  sort_order: number;
+  is_active: boolean;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Category templates                                                          */
+/* -------------------------------------------------------------------------- */
+
+export const CATEGORY_TEMPLATE_CODES = [
+  "general_retail",
+  "pharmacy_agrovet",
+  "hardware_building",
+  "boutique_apparel",
+  "wholesale_beverages",
+] as const;
+export type CategoryTemplateCode = (typeof CATEGORY_TEMPLATE_CODES)[number];
+
+/**
+ * Which product fields a shop of a given type actually sees. A pharmacy must be
+ * asked for a batch number and an expiry date on every intake; a boutique needs
+ * size and colour; a hardware shop needs neither, and asking makes the intake
+ * form long enough that a busy shop stops recording stock at all.
+ */
+export type CategoryTemplateFields = {
+  expiry_date: boolean;
+  batch_number: boolean;
+  size_color: boolean;
+  fractional_weights: boolean;
+  multi_tier_pricing: boolean;
+};
+
+export type CategoryTemplate = {
+  code: CategoryTemplateCode;
+  name: string;
+  name_lg: string | null;
+  /** Business categories that use this template by default. */
+  applies_to: BusinessCategory[];
+  fields: CategoryTemplateFields;
+  /** Starter units offered when a product is created under this template. */
+  default_units: { unit_name: string; base_unit_multiplier: number }[];
+  sort_order: number;
 };
 
 export type PurchaseOrderChannel = "whatsapp" | "ussd" | "sms" | "manual";

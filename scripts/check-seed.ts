@@ -10,7 +10,8 @@ console.log(counts);
 
 // unique ids
 for (const [key, rows] of Object.entries(b)) {
-  const ids = (rows as { id: string }[]).map((r) => r.id);
+  // Reference rows (category templates) are keyed by `code`, not `id`.
+  const ids = (rows as { id?: string; code?: string }[]).map((r) => r.id ?? r.code ?? "");
   check(new Set(ids).size === ids.length, `duplicate ids in ${key}`);
 }
 

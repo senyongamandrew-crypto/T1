@@ -20,16 +20,23 @@ import { getDb } from "./index";
 import { newId } from "@/lib/utils";
 import { can } from "@/lib/rbac";
 import { nextPoNo } from "@/lib/inventory/purchase-order";
-import { weightedAverageCost } from "@/lib/inventory/costing";
+import {
+  COST_SCALE,
+  calculateWeightedCost,
+  toBaseUnits,
+  UnitError,
+} from "@/lib/inventory/units";
+import { planShelfTake } from "@/lib/inventory/stock";
 import type { PaymentMethod, UserRole } from "@/lib/domain";
 import type {
   Expense,
   Payment,
   Product,
-  ProductBatch,
+  ProductSellingUnit,
   PurchaseOrder,
   PurchaseOrderChannel,
   PurchaseOrderItem,
+  StockBatch,
   StockLevel,
   StockMovement,
   Supplier,
@@ -50,6 +57,8 @@ export class InventoryError extends Error {
 }
 
 const nowIso = () => new Date().toISOString();
+/** Money to four decimals — costs per base unit, never float fuzz. */
+const round4 = (n: number) => Math.round(n * COST_SCALE) / COST_SCALE;
 
 type MovementDraft = Omit<StockMovement, "sync_status" | "version" | "created_at" | "updated_at" | "deleted_at" | "last_device_id">;
 
@@ -119,8 +128,11 @@ function outbox(business_id: string, entity: string, entity_id: string, payload:
 
 export type RestockLine = {
   product: Product;
+  /** How many packages arrived: 3 sacks, 12 cartons, 40 pieces. */
   quantity: number;
-  /** What the supplier charged for this delivery, per unit. */
+  /** The package that was delivered. Defaults to the product's own pack. */
+  unit?: ProductSellingUnit | null;
+  /** What the supplier charged for this delivery, per PACKAGE. */
   unitCost: number;
   /** New batch date, ISO YYYY-MM-DD. Replaces the shelf's current batch date. */
   expiryDate?: string | null;
@@ -130,6 +142,8 @@ export type ReceiveStockInput = {
   ctx: InventoryCtx;
   supplierId?: string | null;
   lines: RestockLine[];
+  /** Supplier batch/lot printed on the delivery note (pharmacy, beverages). */
+  batchNumber?: string | null;
   invoiceRef?: string | null;
   note?: string | null;
   /** Pay the supplier now (cash / MoMo) instead of running a tab. */
@@ -165,6 +179,23 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
   const db = getDb();
   const at = nowIso();
   const supplier = input.supplierId ? await db.suppliers.get(input.supplierId) : undefined;
+  const unitsByProduct = new Map<string, ProductSellingUnit[]>();
+  const unitsFor = async (product: Product) => {
+    if (!unitsByProduct.has(product.id)) {
+      unitsByProduct.set(
+        product.id,
+        await db.product_units.where("product_id").equals(product.id).toArray(),
+      );
+    }
+    return unitsByProduct.get(product.id) ?? [];
+  };
+  /** The pack the delivery arrived in: the one asked for, else the product's own. */
+  const packFor = async (line: RestockLine): Promise<{ unit: ProductSellingUnit | null; multiplier: number }> => {
+    if (line.unit) return { unit: line.unit, multiplier: line.unit.base_unit_multiplier };
+    const units = await unitsFor(line.product);
+    const fallback = units.find((u) => u.is_default_sale_unit) ?? units[0] ?? null;
+    return { unit: fallback, multiplier: fallback?.base_unit_multiplier ?? 1 };
+  };
   // Batches are numbered from the delivery note when there is one; otherwise
   // they fall back to the GRN, which is only known once the rows are built.
   const receiptPlaceholder = `B-${at.slice(2, 10).replace(/-/g, "")}`;
@@ -173,7 +204,7 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
   // user input and no early exits.
   const movements: StockMovement[] = [];
   const levels: StockLevel[] = [];
-  const batches: ProductBatch[] = [];
+  const batches: StockBatch[] = [];
   let totalCost = 0;
   let itemsReceived = 0;
 
@@ -183,17 +214,31 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
       .equals([ctx.branch_id, line.product.id])
       .first();
     const current = level?.quantity ?? 0;
-    const currentAvg = level?.avg_cost ?? line.product.cost_price;
-    const qty = Math.round(line.quantity);
+    const currentCostMicros =
+      level?.avg_cost_per_base_unit != null
+        ? Math.round(level.avg_cost_per_base_unit * COST_SCALE)
+        : Math.round((line.product.cost_price ?? 0) * COST_SCALE);
+    const { multiplier, unit } = await packFor(line);
+    // Packages in, base units out — the only conversion in the intake path.
+    let qty: number;
+    try {
+      qty = toBaseUnits(Math.round(line.quantity), multiplier);
+    } catch (err) {
+      if (err instanceof UnitError) throw new InventoryError("invalid", `${line.product.name}: ${err.message}`);
+      throw err;
+    }
     const unitCost = Math.round(line.unitCost);
-    const { avgCost } = weightedAverageCost({
-      quantity: current,
-      avgCost: currentAvg,
-      inQuantity: qty,
-      inUnitCost: unitCost,
+    const receivedCostMicros =
+      multiplier > 1 ? Math.round((unitCost * COST_SCALE) / multiplier) : unitCost * COST_SCALE;
+    const weighted = calculateWeightedCost({
+      onHandBase: current,
+      averageCostMicros: currentCostMicros,
+      receivedBase: qty,
+      receivedCostMicros,
     });
+    const avgCost = Math.round(weighted.avgCostMicros / COST_SCALE);
 
-    totalCost += qty * unitCost;
+    totalCost += Math.round(line.quantity) * unitCost;
     itemsReceived += qty;
 
     const after = current + qty;
@@ -205,7 +250,8 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
         product_id: line.product.id,
         movement_type: "purchase_in",
         quantity: qty,
-        unit_cost: unitCost,
+        unit_cost: round4(weighted.avgCostMicros / COST_SCALE),
+        batch_id: null,
         quantity_after: after,
         reference_type: "purchase",
         reference_id: input.invoiceRef?.trim() || null,
@@ -228,6 +274,7 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
       quantity: after,
       reorder_level: level?.reorder_level ?? line.product.reorder_level,
       avg_cost: avgCost,
+      avg_cost_per_base_unit: round4(weighted.avgCostMicros / COST_SCALE),
       updated_at: at,
       sync_status: "pending",
     });
@@ -240,12 +287,23 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
       business_id: ctx.business_id,
       branch_id: ctx.branch_id,
       product_id: line.product.id,
-      batch_no: input.invoiceRef?.trim() || receiptPlaceholder,
-      quantity: qty,
-      cost_price: unitCost,
+      supplier_id: input.supplierId ?? line.product.supplier_id ?? null,
+      batch_number:
+        input.batchNumber?.trim() || input.invoiceRef?.trim() || receiptPlaceholder,
       expiry_date: line.expiryDate ?? null,
+      // What one base unit cost on this delivery: a 50 kg sack at 180 000 is
+      // 3.6000 per gram, and that is the number profit is computed from.
+      buying_cost_per_base_unit: round4(receivedCostMicros / COST_SCALE),
+      initial_base_qty: qty,
+      remaining_base_qty: qty,
       received_at: at.slice(0, 10),
+      note: unit ? `Received as ${Math.round(line.quantity)} × ${unit.unit_name}` : null,
+      sync_status: "pending",
+      version: 1,
       created_at: at,
+      updated_at: at,
+      deleted_at: null,
+      last_device_id: null,
     });
   }
 
@@ -258,7 +316,7 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
     mv.note = `${mv.note} · ${receiptNo}`;
   }
   for (const batch of batches) {
-    if (batch.batch_no === receiptPlaceholder) batch.batch_no = receiptNo;
+    if (batch.batch_number === receiptPlaceholder) batch.batch_number = receiptNo;
   }
 
   const totalQtyBefore = levels.reduce((sum, lvl) => {
@@ -342,16 +400,16 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
 
   await db.transaction(
     "rw",
-    [db.stock_levels, db.product_batches, db.stock_movements, db.audit_logs, db.outbox, db.expenses, db.payments],
+    [db.stock_levels, db.stock_batches, db.stock_movements, db.audit_logs, db.outbox, db.expenses, db.payments],
     async () => {
       await db.stock_levels.bulkPut(levels);
-      await db.product_batches.bulkPut(batches);
+      await db.stock_batches.bulkPut(batches);
       await db.stock_movements.bulkPut(movements);
       await db.audit_logs.put(audit);
       await db.outbox.bulkAdd([
         ...movements.map((m) => outbox(ctx.business_id, "stock_movements", m.id, m)),
         ...levels.map((l) => outbox(ctx.business_id, "stock_levels", l.id, l)),
-        ...batches.map((b) => outbox(ctx.business_id, "product_batches", b.id, b)),
+        ...batches.map((b) => outbox(ctx.business_id, "stock_batches", b.id, b)),
       ]);
       if (expense) {
         await db.expenses.put(expense);
@@ -378,7 +436,12 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
 /* Wastage                                                                     */
 /* -------------------------------------------------------------------------- */
 
-export type WastageLine = { product: Product; quantity: number };
+export type WastageLine = {
+  product: Product;
+  /** Packages written off (2 sacks, 3 pieces). Converted to base units here. */
+  quantity: number;
+  unit?: ProductSellingUnit | null;
+};
 export type WastageKind = "damaged" | "expired" | "lost";
 
 export type WastageInput = {
@@ -419,15 +482,25 @@ export async function recordWastage(input: WastageInput): Promise<WastageResult>
   const at = nowIso();
   const movements: StockMovement[] = [];
   const levels: StockLevel[] = [];
-  const batchWrites: ProductBatch[] = [];
+  const batchWrites: StockBatch[] = [];
   let value = 0;
   let units = 0;
 
   for (const line of input.lines) {
-    const qty = Math.round(line.quantity);
-    if (!Number.isFinite(qty) || qty <= 0) {
+    const packs = Math.round(line.quantity);
+    if (!Number.isFinite(packs) || packs <= 0) {
       throw new InventoryError("invalid", `${line.product.name}: quantity must be more than zero.`);
     }
+    const unitsForProduct = await db.product_units
+      .where("product_id")
+      .equals(line.product.id)
+      .toArray();
+    const pack =
+      line.unit ??
+      unitsForProduct.find((u) => u.is_default_sale_unit) ??
+      unitsForProduct[0] ??
+      null;
+    const qty = toBaseUnits(packs, pack?.base_unit_multiplier ?? 1);
     const level = await db.stock_levels
       .where("[branch_id+product_id]")
       .equals([ctx.branch_id, line.product.id])
@@ -439,27 +512,35 @@ export async function recordWastage(input: WastageInput): Promise<WastageResult>
         `${line.product.name}: only ${current} on the shelf, cannot write off ${qty}.`,
       );
     }
-    const avgCost = level?.avg_cost ?? line.product.cost_price;
-    value += qty * avgCost;
+    const avgCostPerBase = level?.avg_cost_per_base_unit ?? line.product.cost_price;
+    value += Math.round(qty * avgCostPerBase);
     units += qty;
 
-    // FEFO: the stock that dies first is the stock that leaves first. Batches
-    // are consumed oldest-expiry-first so the shelf label matches what is left.
-    const batches = (await db.product_batches.where("[branch_id+product_id]").equals([ctx.branch_id, line.product.id]).toArray())
-      .filter((b) => b.quantity > 0)
-      .sort((a, b) => {
-        const ax = a.expiry_date ?? "9999-12-31";
-        const bx = b.expiry_date ?? "9999-12-31";
-        return ax.localeCompare(bx) || a.received_at.localeCompare(b.received_at);
-      });
-    let remaining = qty;
+    // FEFO: the stock that dies first is the stock that leaves first. The
+    // planner is the same function the till uses, so a write-off and a sale
+    // can never disagree about which sack they emptied.
+    const batches = await db.stock_batches
+      .where("[branch_id+product_id]")
+      .equals([ctx.branch_id, line.product.id])
+      .toArray();
+    const plan = planShelfTake({
+      quantityOnHand: current,
+      batches: batches.map((b) => ({
+        id: b.id,
+        remaining_base_qty: b.remaining_base_qty,
+        expiry_date: b.expiry_date,
+        received_at: b.received_at,
+      })),
+      baseQty: qty,
+    });
+    const nextById = new Map(plan.batches.map((b) => [b.id, b.remaining_base_qty]));
     for (const batch of batches) {
-      if (remaining <= 0) break;
-      const take = Math.min(batch.quantity, remaining);
-      remaining -= take;
-      // Empty batches stay behind with quantity 0: the row is the record of
-      // what was written off and when, and the server trigger does the same.
-      batchWrites.push({ ...batch, quantity: batch.quantity - take });
+      const next = nextById.get(batch.id);
+      // Empty batches stay behind with zero remaining: the row is the record
+      // of what was written off and when, and the server trigger does the same.
+      if (next !== undefined && next !== batch.remaining_base_qty) {
+        batchWrites.push({ ...batch, remaining_base_qty: next });
+      }
     }
 
     movements.push(
@@ -470,7 +551,8 @@ export async function recordWastage(input: WastageInput): Promise<WastageResult>
         product_id: line.product.id,
         movement_type: WASTAGE_MOVEMENT[input.kind],
         quantity: -qty,
-        unit_cost: avgCost,
+        unit_cost: avgCostPerBase,
+        batch_id: plan.takes[0]?.batch_id ?? null,
         quantity_after: current - qty,
         reference_type: "manual",
         reference_id: null,
@@ -495,7 +577,8 @@ export async function recordWastage(input: WastageInput): Promise<WastageResult>
       product_id: line.product.id,
       quantity: current - qty,
       reorder_level: level?.reorder_level ?? line.product.reorder_level,
-      avg_cost: avgCost,
+      avg_cost: Math.round(avgCostPerBase),
+      avg_cost_per_base_unit: round4(avgCostPerBase),
       updated_at: at,
       sync_status: "pending",
     });
@@ -519,10 +602,10 @@ export async function recordWastage(input: WastageInput): Promise<WastageResult>
 
   await db.transaction(
     "rw",
-    [db.stock_levels, db.product_batches, db.stock_movements, db.audit_logs, db.outbox],
+    [db.stock_levels, db.stock_batches, db.stock_movements, db.audit_logs, db.outbox],
     async () => {
     await db.stock_levels.bulkPut(levels);
-    if (batchWrites.length) await db.product_batches.bulkPut(batchWrites);
+    if (batchWrites.length) await db.stock_batches.bulkPut(batchWrites);
     await db.stock_movements.bulkPut(movements);
     await db.audit_logs.put(audit);
     await db.outbox.bulkAdd([

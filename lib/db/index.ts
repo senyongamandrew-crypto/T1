@@ -16,19 +16,21 @@ import type {
   MomoMessage,
   OutboxOp,
   Payment,
+  CategoryTemplate,
   Product,
-  ProductBatch,
+  ProductSellingUnit,
   PurchaseOrder,
   Sale,
   SaleItem,
   Shift,
+  StockBatch,
   StockLevel,
   StockMovement,
   Supplier,
   TaxObligation,
   UserRoleRecord,
 } from "@/types/domain";
-import { DB_NAME, SCHEMA_VERSION, STORES } from "./schema";
+import { DB_NAME, SCHEMA_VERSION, STORES, STORES_V5, STORES_V6, STORES_V7 } from "./schema";
 
 export class HaxDatabase extends Dexie {
   businesses!: Table<Business, string>;
@@ -36,8 +38,10 @@ export class HaxDatabase extends Dexie {
   users_roles!: Table<UserRoleRecord, string>;
   categories!: Table<Category, string>;
   products!: Table<Product, string>;
+  product_units!: Table<ProductSellingUnit, string>;
+  category_templates!: Table<CategoryTemplate, string>;
   stock_levels!: Table<StockLevel, string>;
-  product_batches!: Table<ProductBatch, string>;
+  stock_batches!: Table<StockBatch, string>;
   stock_movements!: Table<StockMovement, string>;
   sales!: Table<Sale, string>;
   sale_items!: Table<SaleItem, string>;
@@ -59,7 +63,40 @@ export class HaxDatabase extends Dexie {
 
   constructor() {
     super(DB_NAME);
-    this.version(SCHEMA_VERSION).stores(STORES);
+    this.version(5).stores(STORES_V5);
+    this.version(6)
+      .stores(STORES_V6)
+      .upgrade(async (tx) => {
+        // v5 → v6: `product_batches` becomes `stock_batches` with base-unit
+        // quantities and a four-decimal per-base-unit cost. Existing rows keep
+        // their numbers (a v5 quantity was already counted in the product's
+        // own package) and gain the new bookkeeping fields.
+        const legacy = tx.table("product_batches");
+        const rows = (await legacy.toArray()) as Record<string, unknown>[];
+        if (rows.length && tx.db.tables.some((t) => t.name === "stock_batches")) {
+          await tx
+            .table("stock_batches")
+            .bulkPut(
+              rows.map((row) => ({
+                ...row,
+                supplier_id: (row.supplier_id as string | null) ?? null,
+                batch_number: (row.batch_number as string | null) ?? (row.batch_no as string | null) ?? null,
+                buying_cost_per_base_unit: Number(row.buying_cost_per_base_unit ?? row.cost_price ?? 0),
+                initial_base_qty: Number(row.initial_base_qty ?? row.quantity ?? 0),
+                remaining_base_qty: Number(row.remaining_base_qty ?? row.quantity ?? 0),
+                note: (row.note as string | null) ?? null,
+                sync_status: (row.sync_status as string | null) ?? "synced",
+                version: Number(row.version ?? 1),
+                updated_at: (row.updated_at as string | null) ?? (row.created_at as string | null) ?? new Date().toISOString(),
+                deleted_at: (row.deleted_at as string | null) ?? null,
+                last_device_id: (row.last_device_id as string | null) ?? null,
+              })),
+            );
+        }
+      });
+    // v7 drops the copied-out store. Deleting it here (rather than in v6)
+    // keeps the rows readable while the copy above is still running.
+    this.version(7).stores(STORES_V7);
   }
 }
 

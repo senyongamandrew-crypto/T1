@@ -3,9 +3,19 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { getDb } from "@/lib/db";
 import { isToday } from "@/lib/analytics";
-import type { Category, EscrowTransaction, Product } from "@/types/domain";
+import type { Category, EscrowTransaction, Product, ProductSellingUnit } from "@/types/domain";
 
-export type PosProduct = Product & { stock: number; reorder: number };
+export type PosProduct = Product & {
+  /** Base units on the shelf — what every stock check is made against. */
+  base_stock: number;
+  /** Whole packs of the default sell unit, which is what the card shows. */
+  stock: number;
+  reorder: number;
+  /** The package the till opens on. */
+  sell_unit: ProductSellingUnit | null;
+  /** Every package this product can be sold in (tiered prices). */
+  units: ProductSellingUnit[];
+};
 
 export type PosData = {
   products: PosProduct[];
@@ -22,9 +32,10 @@ export function usePosData(businessId: string | undefined, branchId: string | un
     const db = getDb();
     // Every read is scoped: another shop's catalogue must never appear on this
     // till, even though both tenants live in the same IndexedDB.
-    const [products, levels, categories, escrows, customers, sales] = await Promise.all([
+    const [products, levels, units, categories, escrows, customers, sales] = await Promise.all([
       db.products.where("business_id").equals(businessId).toArray(),
       db.stock_levels.where("branch_id").equals(branchId).toArray(),
+      db.product_units.where("business_id").equals(businessId).toArray(),
       db.categories.where("business_id").equals(businessId).toArray(),
       db.escrow_transactions.where("branch_id").equals(branchId).toArray(),
       db.customers.where("business_id").equals(businessId).toArray(),
@@ -32,13 +43,31 @@ export function usePosData(businessId: string | undefined, branchId: string | un
     ]);
 
     const byProduct = new Map(levels.map((l) => [l.product_id, l]));
+    const unitsByProduct = new Map<string, ProductSellingUnit[]>();
+    for (const unit of units.filter((u) => u.is_active && !u.deleted_at)) {
+      unitsByProduct.set(unit.product_id, [...(unitsByProduct.get(unit.product_id) ?? []), unit]);
+    }
     const all: PosProduct[] = products
       .filter((p) => p.is_active && !p.deleted_at)
-      .map((p) => ({
-        ...p,
-        stock: byProduct.get(p.id)?.quantity ?? 0,
-        reorder: byProduct.get(p.id)?.reorder_level ?? p.reorder_level,
-      }))
+      .map((p) => {
+        const productUnits = (unitsByProduct.get(p.id) ?? []).sort(
+          (a, b) => a.sort_order - b.sort_order,
+        );
+        const sellUnit =
+          productUnits.find((u) => u.is_default_sale_unit) ?? productUnits[0] ?? null;
+        const baseStock = byProduct.get(p.id)?.quantity ?? 0;
+        const packSize = sellUnit?.base_unit_multiplier ?? 1;
+        return {
+          ...p,
+          base_stock: baseStock,
+          // The tile says "61", the till checks "122 000 g". One number, two
+          // ways of saying it — never two stock counts.
+          stock: Math.floor(baseStock / packSize),
+          reorder: byProduct.get(p.id)?.reorder_level ?? p.reorder_level,
+          sell_unit: sellUnit,
+          units: productUnits,
+        };
+      })
       .sort((a, b) => a.name.localeCompare(b.name));
 
     const slim = customers

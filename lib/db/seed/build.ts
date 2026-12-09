@@ -12,11 +12,14 @@
 import type {
   AuditLog, Branch, Business, Category, CreditEntry, Customer, Device,
   EfrisRecord, EscrowTransaction, Expense, MomoMessage, OutboxOp, Payment,
-  Product, ProductBatch, PurchaseOrder, Sale, SaleItem, Shift, StockLevel,
-  StockMovement, Supplier, TaxObligation, UserRoleRecord,
+  Product, ProductSellingUnit, PurchaseOrder, Sale, SaleItem, Shift,
+  StockBatch, StockLevel, StockMovement, Supplier, TaxObligation,
+  CategoryTemplate, UserRoleRecord,
 } from "@/types/domain";
 import type { PaymentMethod, UserRole } from "@/lib/domain";
 import { BUSINESS, BRANCHES, BUSINESS_ID, CATEGORIES, CUSTOMERS, EXEMPT_SKUS, EXPENSES, EXPIRY_PLAN, PRODUCTS, STAFF, SUPPLIERS } from "./catalog";
+import { baseUnitForSeed, defaultSeedUnit, toProductUnitRows } from "./units";
+import { CATEGORY_TEMPLATES } from "./templates";
 import { cashPaidFromDrawer } from "@/lib/shifts";
 
 /* -------------------------------------------------------------------------- */
@@ -38,6 +41,8 @@ const rint = (min: number, max: number) => Math.floor(rand() * (max - min + 1)) 
 const pick = <T>(arr: readonly T[]): T => arr[Math.floor(rand() * arr.length)];
 const chance = (p: number) => rand() < p;
 const roundTo = (n: number, step: number) => Math.round(n / step) * step;
+/** Cost per base unit is money to four decimals — 4.3000, never 4.3 float fuzz. */
+const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
 
 function weightedPick<T extends { weight: number }>(items: T[]): T {
   const total = items.reduce((s, i) => s + i.weight, 0);
@@ -89,8 +94,10 @@ export type SeedBundle = {
   users_roles: UserRoleRecord[];
   categories: Category[];
   products: Product[];
+  product_units: ProductSellingUnit[];
+  category_templates: CategoryTemplate[];
   stock_levels: StockLevel[];
-  product_batches: ProductBatch[];
+  stock_batches: StockBatch[];
   stock_movements: StockMovement[];
   sales: Sale[];
   sale_items: SaleItem[];
@@ -177,6 +184,7 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     category_id: p.category_id,
     supplier_id: p.supplier_id,
     unit: p.unit,
+    base_unit: baseUnitForSeed(p),
     cost_price: p.cost_price,
     sell_price: p.sell_price,
     wholesale_price: p.wholesale_price,
@@ -284,8 +292,12 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
             product_id: p.id,
             product_name: p.name,
             quantity: qty,
+            unit_id: `pu_${p.id}_${defaultSeedUnit(p).multiplier}`,
+            unit_name: defaultSeedUnit(p).name,
+            base_unit_multiplier: defaultSeedUnit(p).multiplier,
+            base_qty: qty * defaultSeedUnit(p).multiplier,
             unit_price: p.sell_price,
-            unit_cost: p.cost_price,
+            unit_cost: p.cost_price / defaultSeedUnit(p).multiplier,
             discount,
             line_total: lineTotal,
             is_voided: false,
@@ -540,21 +552,37 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
 
   /* ------------------------------------------------------- stock movements */
   const stockLevels: StockLevel[] = [];
-  const productBatches: ProductBatch[] = [];
+  const stockBatches: StockBatch[] = [];
   const stockMovements: StockMovement[] = [];
+  const productUnits: ProductSellingUnit[] = [];
+
+  for (const p of PRODUCTS) {
+    productUnits.push(
+      ...toProductUnitRows(p, BUSINESS_ID, {
+        created_at: iso(at(now, 380, 9)),
+        updated_at: iso(at(now, 380, 9)),
+      }),
+    );
+  }
 
   for (const branch of branches) {
     // Nakawa and Wandegeya hold roughly a third of main-shop stock
     const scale = branch.id === "br_kikuubo" ? 1 : branch.id === "br_nakawa" ? 0.58 : 0.4;
     const reorderScale = branch.id === "br_kikuubo" ? 1 : branch.id === "br_nakawa" ? 0.6 : 0.4;
     for (const p of PRODUCTS) {
-      const qty = branch.id === "br_kikuubo" ? p.stock : Math.round(p.stock * scale);
+      const packs = branch.id === "br_kikuubo" ? p.stock : Math.round(p.stock * scale);
+      const unit = defaultSeedUnit(p);
+      // Shelf counts live in base units: 61 packs of 2 kg posho is 122 000 g,
+      // which is the only number the till and the batch ledger ever touch.
+      const qty = packs * unit.multiplier;
+      const costPerBase = p.cost_price / unit.multiplier;
       stockLevels.push({
         id: `sl_${branch.id}_${p.id}`,
         business_id: BUSINESS_ID, branch_id: branch.id, product_id: p.id,
         quantity: qty,
-        reorder_level: Math.max(1, Math.round(p.reorder_level * reorderScale)),
-        avg_cost: p.cost_price,
+        reorder_level: Math.max(1, Math.round(p.reorder_level * reorderScale * unit.multiplier)),
+        avg_cost: Math.round(costPerBase),
+        avg_cost_per_base_unit: round4(costPerBase),
         updated_at: iso(at(now, 0, Math.min(19, nowHour))),
         sync_status: "synced",
       });
@@ -563,17 +591,21 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
       // a real expiry date; hardware carries none.
       if (qty > 0) {
         const expiryDays = p.expiry_tracked ? EXPIRY_PLAN[p.id] : undefined;
-        productBatches.push({
+        const receivedAt = at(now, rint(8, 24), 8);
+        stockBatches.push({
           id: `bat_${branch.id}_${p.id}`,
           business_id: BUSINESS_ID,
           branch_id: branch.id,
           product_id: p.id,
-          batch_no: `B-${String(1000 + (branch.id.length + p.sku.length) * 7).slice(0, 4)}`,
-          quantity: qty,
-          cost_price: p.cost_price,
+          supplier_id: p.supplier_id,
+          batch_number: `B-${String(1000 + (branch.id.length + p.sku.length) * 7).slice(0, 4)}`,
           expiry_date: expiryDays !== undefined ? dayOnly(at(now, -expiryDays, 9)) : null,
-          received_at: dayOnly(at(now, rint(8, 24), 8)),
-          created_at: iso(at(now, rint(8, 24), 8)),
+          buying_cost_per_base_unit: round4(costPerBase),
+          initial_base_qty: qty,
+          remaining_base_qty: qty,
+          received_at: dayOnly(receivedAt),
+          note: "Opening shelf count",
+          ...syncCols(iso(receivedAt)),
         });
       }
     }
@@ -590,15 +622,21 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
   const unitsByProduct = new Map<string, number>();
   for (const sale of recentSales) {
     for (const item of saleItems.filter((i) => i.sale_id === sale.id)) {
-      unitsByProduct.set(item.product_id, (unitsByProduct.get(item.product_id) ?? 0) + item.quantity);
+      // Movements are always in base units — a 2 kg pack is 2 000 of them.
+      unitsByProduct.set(
+        item.product_id,
+        (unitsByProduct.get(item.product_id) ?? 0) + item.base_qty,
+      );
     }
   }
 
   let mvIdx = 0;
   for (const p of PRODUCTS) {
+    const mult = defaultSeedUnit(p).multiplier;
     const sold = unitsByProduct.get(p.id) ?? 0;
-    const restock = chance(0.5) ? rint(10, 40) : 0;
-    let running = p.stock - restock + sold;
+    const restockPacks = chance(0.5) ? rint(10, 40) : 0;
+    const restock = restockPacks * mult;
+    let running = p.stock * mult - restock + sold;
 
     const events: { at: Date; qty: number; type: StockMovement["movement_type"]; note: string; ref?: string; refType?: StockMovement["reference_type"] }[] = [];
     if (restock > 0) {
@@ -607,14 +645,14 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     for (const sale of recentSales) {
       const items = saleItems.filter((i) => i.sale_id === sale.id && i.product_id === p.id);
       for (const item of items) {
-        events.push({ at: new Date(sale.sale_at), qty: -item.quantity, type: "sale_out", note: `Sale ${sale.receipt_no}`, ref: sale.id, refType: "sale" });
+        events.push({ at: new Date(sale.sale_at), qty: -item.base_qty, type: "sale_out", note: `Sale ${sale.receipt_no}`, ref: sale.id, refType: "sale" });
       }
     }
     if (p.id === "prd_pvc_pipe_half") {
       events.push({ at: at(now, 3, 16), qty: 0, type: "adjustment", note: "Stock count: 6 pipes missing after lorry offload", refType: "manual" });
     }
     if (p.id === "prd_cough_syrup") {
-      events.push({ at: at(now, 4, 18), qty: -1, type: "expiry_writeoff", note: "Batch 4471 expired — written off", refType: "manual" });
+      events.push({ at: at(now, 4, 18), qty: -1 * mult, type: "expiry_writeoff", note: "Batch 4471 expired — written off", refType: "manual" });
     }
     events.sort((a, b) => a.at.getTime() - b.at.getTime());
 
@@ -628,7 +666,8 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
         product_id: p.id,
         movement_type: e.type,
         quantity: e.qty,
-        unit_cost: p.cost_price,
+        unit_cost: round4(p.cost_price / mult),
+        batch_id: null,
         quantity_after: running,
         reference_type: e.refType ?? null,
         reference_id: e.ref ?? null,
@@ -1188,7 +1227,8 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
 
   return {
     businesses: [business], branches, users_roles, categories, products,
-    stock_levels: stockLevels, product_batches: productBatches, stock_movements: stockMovements,
+    product_units: productUnits, category_templates: CATEGORY_TEMPLATES,
+    stock_levels: stockLevels, stock_batches: stockBatches, stock_movements: stockMovements,
     sales, sale_items: saleItems, payments, customers,
     customers_credit_ledger: creditEntries, expenses,
     momo_parsed_messages: momoMessages, efris_tax_records: efris,

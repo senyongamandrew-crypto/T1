@@ -78,9 +78,16 @@ export type ShiftMath = {
   accounted: number;
   /** salesTotal − accounted. Clean trading leaves this at zero. */
   gap: number;
+  /**
+   * Sale lines sold in the window. Counted in LINES, not quantities, because a
+   * line can be "3 × half-kilo": the shelf number is in grams while the
+   * receipt is in packages, and comparing those two directly would always
+   * show a variance after multi-unit pricing.
+   */
   unitsSold: number;
+  /** `sale_out` movements in the window — one per sale line. */
   unitsDeducted: number;
-  /** Units that left stock without a matching sale line. */
+  /** Sale lines that have no stock movement, or a movement with no line. */
   stockGap: number;
   unmatchedMomo: number;
 };
@@ -140,17 +147,13 @@ export function computeShift(args: {
     else if (s.amount_paid === 0 && s.payment_status === "paid") escrowHeld += s.total;
   }
 
-  const unitsSold = saleItems
-    .filter((i) => saleIds.has(i.sale_id) && !i.is_voided)
-    .reduce((sum, i) => sum + i.quantity, 0);
-  const unitsDeducted = movements
-    .filter(
-      (m) =>
-        m.branch_id === branch &&
-        m.movement_type === "sale_out" &&
-        inWindow(m.occurred_at, from, to),
-    )
-    .reduce((sum, m) => sum + Math.abs(m.quantity), 0);
+  const unitsSold = saleItems.filter((i) => saleIds.has(i.sale_id) && !i.is_voided).length;
+  const unitsDeducted = movements.filter(
+    (m) =>
+      m.branch_id === branch &&
+      m.movement_type === "sale_out" &&
+      inWindow(m.occurred_at, from, to),
+  ).length;
 
   const expectedCash = shift.opening_float + cashIn - cashOut;
   const accounted = cashIn + mtn + airtel + creditIssued + escrowHeld;

@@ -11,7 +11,12 @@
 import type Dexie from "dexie";
 
 export const DB_NAME = "hax_v1";
-export const SCHEMA_VERSION = 5;
+/**
+ * v6 renamed `product_batches` to `stock_batches` and added selling units and
+ * category templates. v7 drops the legacy store once its rows have been copied
+ * (Dexie cannot rename a store in place, so the copy needs both alive).
+ */
+export const SCHEMA_VERSION = 7;
 
 /** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
 export const STORES = {
@@ -20,10 +25,15 @@ export const STORES = {
   users_roles: "id, business_id, user_id, role, branch_id",
   categories: "id, business_id, sort_order",
   products:
-    "id, business_id, sku, barcode, name, category_id, [business_id+is_active]",
+    "id, business_id, sku, barcode, name, category_id, base_unit, [business_id+is_active]",
+  /** Sellable packages per product: single piece, quarter kg, sack, carton. */
+  product_units:
+    "id, business_id, branch_id, product_id, barcode, is_default_sale_unit, [product_id+sort_order], [business_id+barcode], [branch_id+product_id]",
+  /** Which fields a shop type sees (expiry, batches, sizes, fractions). */
+  category_templates: "code, sort_order",
   stock_levels: "id, business_id, branch_id, product_id, [branch_id+product_id]",
-  product_batches:
-    "id, business_id, branch_id, product_id, expiry_date, received_at, [branch_id+product_id], [branch_id+expiry_date]",
+  stock_batches:
+    "id, business_id, branch_id, product_id, supplier_id, batch_number, expiry_date, received_at, [branch_id+product_id], [branch_id+expiry_date], [business_id+supplier_id]",
   stock_movements:
     "id, business_id, branch_id, product_id, movement_type, reference_id, occurred_at, sync_status, [branch_id+occurred_at]",
   sales:
@@ -54,6 +64,29 @@ export const STORES = {
   meta: "key",
 } satisfies Record<string, string>;
 
+/** The v5 shape, kept so an existing phone can be upgraded in place. */
+export const STORES_V5 = {
+  ...STORES,
+  products: "id, business_id, sku, barcode, name, category_id, [business_id+is_active]",
+  product_batches:
+    "id, business_id, branch_id, product_id, expiry_date, received_at, [branch_id+product_id], [branch_id+expiry_date]",
+} as Record<string, string>;
+
+/** v6: the new stores exist alongside the legacy one being copied out of. */
+export const STORES_V6 = {
+  ...STORES,
+  product_batches: "id, business_id, branch_id, product_id, expiry_date, received_at",
+} as Record<string, string>;
+
+/**
+ * v7: the legacy store is dropped. Dexie deletes a store by mapping it to
+ * `null` — omitting it from the map would leave the data behind.
+ */
+export const STORES_V7 = {
+  ...STORES,
+  product_batches: null,
+} as Record<string, string | null>;
+
 export type TableName = keyof typeof STORES;
 
 /**
@@ -67,8 +100,9 @@ export const SYNCABLE_TABLES: TableName[] = [
   "users_roles",
   "categories",
   "products",
+  "product_units",
   "stock_levels",
-  "product_batches",
+  "stock_batches",
   "stock_movements",
   "suppliers",
   "purchase_orders",

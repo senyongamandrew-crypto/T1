@@ -90,8 +90,10 @@ export async function seedDatabase(force = false): Promise<{ seeded: boolean }> 
       await db.users_roles.bulkPut(bundle.users_roles);
       await db.categories.bulkPut(bundle.categories);
       await db.products.bulkPut(bundle.products);
+      await db.product_units.bulkPut(bundle.product_units);
+      await db.category_templates.bulkPut(bundle.category_templates);
       await db.stock_levels.bulkPut(bundle.stock_levels);
-      await db.product_batches.bulkPut(bundle.product_batches);
+      await db.stock_batches.bulkPut(bundle.stock_batches);
       await db.stock_movements.bulkPut(bundle.stock_movements);
       await db.sales.bulkPut(bundle.sales);
       await db.sale_items.bulkPut(bundle.sale_items);

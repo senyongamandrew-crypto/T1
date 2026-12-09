@@ -461,8 +461,10 @@ function StockRow({
 
         <div className="w-16 shrink-0 text-right lg:w-20">
           <div className="flex items-baseline justify-end gap-1">
-            <span className="text-[13px] font-bold tabular">{row.quantity}</span>
-            <span className="text-[9px] uppercase text-muted-foreground">{row.product.unit}</span>
+            <span className="text-[13px] font-bold tabular">{row.display_qty}</span>
+            <span className="ml-1 text-[9px] uppercase text-muted-foreground">
+              {row.display_unit}
+            </span>
           </div>
           <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted">
             <div

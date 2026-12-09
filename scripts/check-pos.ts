@@ -64,15 +64,22 @@ async function main() {
   ok("sale is queued for sync", cashSale.sale.sync_status === "pending");
   ok("sale completed inside the 2s budget", cashSale.elapsedMs < 2000, `${Math.round(cashSale.elapsedMs)}ms`);
 
+  // Stock is counted in base units: 2 × 1 Kg packs of sugar is 2 000 g.
+  const sugarItem = cashSale.items.find((i) => i.product_id === sugar.id)!;
   const sugarAfter = (await levelOf(sugar.id)).quantity;
-  ok("stock deducted exactly once", sugarAfter === sugarBefore - 2, `${sugarBefore} → ${sugarAfter}`);
+  ok(
+    "stock deducted exactly once",
+    sugarAfter === sugarBefore - sugarItem.base_qty,
+    `${sugarBefore} → ${sugarAfter} (${sugarItem.base_qty} base units)`,
+  );
+  ok("the sale line remembers its package", sugarItem.unit_name === "1 Kg" && sugarItem.base_unit_multiplier === 1000, String(sugarItem.unit_name));
 
   const movements = await db.stock_movements.where("reference_id").equals(cashSale.sale.id).toArray();
   ok("one stock movement per line", movements.length === 2, String(movements.length));
   const sugarMove = movements.find((m) => m.product_id === sugar.id)!;
   ok(
     "movement is negative with a running balance",
-    sugarMove.quantity === -2 && sugarMove.quantity_after === sugarAfter,
+    sugarMove.quantity === -sugarItem.base_qty && sugarMove.quantity_after === sugarAfter,
     `${sugarMove.quantity} / ${sugarMove.quantity_after}`,
   );
 
@@ -81,16 +88,19 @@ async function main() {
   ok("VAT was extracted from the inclusive price", cashSale.sale.tax_total > 0, String(cashSale.sale.tax_total));
 
   /* ------------------------------------------------------- 2 · split tender */
+  // Five packs cross the wholesale threshold on the 1 Kg sugar unit, so the
+  // till must switch price per package without anyone retyping it.
   const split = await completeSale({
     ctx,
     lines: [{ product: sugar, quantity: 5 }],
     tenders: [
       { method: "cash", amount: 10_000 },
-      { method: "mtn_momo", amount: 15_000 },
+      { method: "mtn_momo", amount: 13_500 },
     ],
   });
   ok("split payment records two tender rows", split.payments.length === 2, `${split.payments.length}`);
-  ok("split payment has no change", split.change === 0);
+  ok("wholesale tier prices 5 packs at the wholesale rate", split.total === 23_500, String(split.total));
+  ok("split payment has no change", split.change === 0, String(split.change));
   ok("short payment is rejected", Boolean(await rejects(() =>
     completeSale({
       ctx,

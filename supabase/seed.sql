@@ -164,12 +164,13 @@ on conflict (branch_id, product_id) do nothing;
 -- Every unit on the shelf belongs to a batch. Food and medicine carry a real
 -- expiry date; hardware carries none. Later movements eat the oldest batch
 -- first, so these two numbers stay in step (see v_batch_drift).
-insert into product_batches (
-  business_id, branch_id, product_id, batch_no, quantity, cost_price, expiry_date, received_at
+insert into stock_batches (
+  business_id, branch_id, product_id, supplier_id, batch_number,
+  buying_cost_per_base_unit, initial_base_qty, remaining_base_qty, expiry_date, received_at
 )
 select
-  sl.business_id, sl.branch_id, sl.product_id,
-  'B-' || p.sku, sl.quantity, sl.avg_cost,
+  sl.business_id, sl.branch_id, sl.product_id, p.supplier_id,
+  'B-' || p.sku, sl.avg_cost_per_base_unit, sl.quantity, sl.quantity,
   case p.sku
     when 'BEV-001' then current_date - 1   -- milk already off
     when 'PHR-004' then current_date + 6   -- cough syrup, use it this week

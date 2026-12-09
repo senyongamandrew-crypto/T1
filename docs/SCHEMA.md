@@ -81,21 +81,46 @@ server returns the existing sale instead of charging twice.
 | --- | --- | --- |
 | `categories` | `name`, `name_lg`, `emoji`, `sort_order` | |
 | `suppliers` | `name`, `phone`, `district` | |
-| `products` | `sku`, `barcode`, `cost_price`, `sell_price`, `wholesale_price`, `tax_rate`, `reorder_level`, `track_stock`, `expiry_tracked` | money is `bigint`; unique `(business_id, sku)`, partial unique on barcode; trigram index on `name` for search |
-| `product_batches` | `product_id`, `batch_no`, `expiry_date`, `quantity` | pharmacy/hardware expiry tracking |
+| `products` | `sku`, `barcode`, `cost_price`, `sell_price`, `wholesale_price`, `tax_rate`, `reorder_level`, `track_stock`, `expiry_tracked`, `base_unit` | money is `bigint`; unique `(business_id, sku)`, partial unique on barcode; trigram index on `name` for search |
+| `product_units` | `product_id`, `unit_name`, `base_unit_multiplier` (bigint > 0), `retail_price`, `wholesale_price`, `wholesale_min_qty`, `barcode`, `is_default_sale_unit` | one row per sellable package (0009). Exactly **one** default per product (partial unique), barcode unique per business, `branch_id NULL` = price applies everywhere. `wholesale_price` cannot exist without a threshold |
+| `category_templates` | `code`, `applies_to`, `fields` jsonb, `default_units` jsonb | global reference data (five rows, one per shop shape). Decides whether an intake asks for expiry, a batch number, size/colour or fractional weights |
 
 ### Stock — movements are the truth
 
 | Table | Notes |
 | --- | --- |
-| `stock_levels` | one row per `(branch_id, product_id)`; carries its **own** `reorder_level` because a satellite shop reorders less than the main store |
-| `stock_movements` | signed `quantity`; a `CHECK` enforces direction per movement type (`sale_out` must be negative, `purchase_in` positive); the running `quantity_after` is stamped by `fn_stock_before_insert()`; `fn_apply_stock_movement()` keeps `stock_levels` in step, **blends the weighted average cost** on `purchase_in`, and writes/consumes `product_batches` (FEFO) |
-| `product_batches` | one row per delivery: `batch_no`, `quantity`, `cost_price`, `expiry_date`. `sum(quantity)` must equal `stock_levels.quantity`; `v_batch_drift` lists any disagreement |
+| `stock_levels` | one row per `(branch_id, product_id)`; `quantity` is **base units** (grams, millilitres, pieces); carries its **own** `reorder_level` (also base units) because a satellite shop reorders less than the main store; `avg_cost_per_base_unit` is money to 4 dp |
+| `stock_movements` | signed `quantity` in **base units**; a `CHECK` enforces direction per movement type (`sale_out` must be negative, `purchase_in` positive); the running `quantity_after` is stamped by `fn_stock_before_insert()`; `fn_apply_stock_movement()` keeps `stock_levels` in step, **blends the weighted average cost** to 4 dp on `purchase_in`, and writes/consumes `stock_batches` (FEFO). `batch_id` names the batch that paid |
+| `stock_batches` | one row per delivery (renamed from `product_batches` in 0009): `supplier_id`, `batch_number`, `buying_cost_per_base_unit` (4 dp), `initial_base_qty`, `remaining_base_qty`, `expiry_date`. `sum(remaining_base_qty)` must equal `stock_levels.quantity`; `v_batch_drift` lists any disagreement, `v_shelf_units` says the shelf in packages |
 | `suppliers` | `terms`, `lead_days`, `is_active` (0005); the order sheet prints these on the PO |
 | `purchase_orders` | `po_no` unique per business, `status` draft/sent/received/cancelled, `channel` whatsapp/ussd/sms/manual, `items` jsonb, and the **exact `message` that was sent** |
 
 Movements are append-only. A wrong count is corrected with an `adjustment`,
 never an edit — which is exactly what makes the audit trail reconcilable.
+
+### Units and batches
+
+One product has **one** physical quantity, counted in its smallest base unit
+(`products.base_unit`). A 50 kg sack, a 2 kg pack, a half-kilo and a quarter-kilo
+are four rows in `product_units` against the same product, each an exact whole
+number of base units. Nothing is stored as a fraction and no product is
+duplicated per pack size, so two counters scanning two pack sizes can never
+disagree about the shelf.
+
+| Concern | Where it lives |
+| --- | --- |
+| Pack → base conversion | `product_units.base_unit_multiplier`; `toBaseUnits()` in `lib/inventory/units.ts` |
+| Street price vs wholesale | `retail_price`, `wholesale_price`, `wholesale_min_qty` on the same row |
+| What a receipt line was | `sale_items.unit_name`, `base_unit_multiplier`, `base_qty` |
+| What a delivery cost per base unit | `stock_batches.buying_cost_per_base_unit` (4 dp), `initial_base_qty` |
+| What is left of that delivery | `stock_batches.remaining_base_qty`, consumed FEFO |
+| Which fields a shop type is asked for | `category_templates.fields` (expiry, batch, size/colour, fractional weights) |
+
+Money never rides on a float: costs per base unit are stored to four decimals,
+weighted averages are blended in micro-shillings, and every quantity stays an
+integer. `tests/units.test.ts` pins the arithmetic, including the case that
+motivates all of it — one sack + three half-kilos + one quarter-kilo is exactly
+51 750 g off the shelf.
 
 ### Sales & money
 
@@ -188,7 +213,7 @@ Helpers: `current_user_role(business)`, `is_member()`, `is_owner()`,
 | `fn_guard_sale_void` | Void without a ≥5-character reason → `check_violation` |
 | `fn_immutable` | Any UPDATE/DELETE on audit, sales, sale_items, payments, movements, credit ledger |
 | `fn_audit` | Auto-writes an audit row for products, stock, expenses, escrow, staff |
-| `fn_stock_before_insert` / `fn_apply_stock_movement` | Stamps the running balance, then upserts `stock_levels` (weighted average) and maintains `product_batches` |
+| `fn_stock_before_insert` / `fn_apply_stock_movement` | Stamps the running balance, then upserts `stock_levels` (weighted average in base units) and maintains `stock_batches` |
 | `fn_next_po_no(business)` | Allocates PO-0007 server-side so two phones cannot print the same reference |
 | `fn_apply_kukopa_payment(customer, amount, method, ref, when, note)` | Locks the customer's ledger, books the repayment and returns the new balance |
 | `fn_reconcile_momo(message, kind, target, note)` | Turns a parsed SMS into a payment against a sale or a debt, or marks it personal (audited, no ledger row) |

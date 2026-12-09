@@ -140,6 +140,21 @@ export const CATEGORIES = [
  */
 export const EXEMPT_SKUS = new Set(["GRO-003", "GRO-004", "PHR-001", "PHR-002", "PHR-003", "PHR-004"]);
 
+/**
+ * One sellable package on the demo shelf. `multiplier` is the exact number of
+ * base units in it — 500 g for a half-kilo, 50 000 g for a 50 kg sack.
+ */
+export type UnitSeed = {
+  name: string;
+  nameLg?: string | null;
+  multiplier: number;
+  retail: number;
+  wholesale?: number | null;
+  wholesaleMin?: number | null;
+  barcode?: string | null;
+  isDefault?: boolean;
+};
+
 export type ProductSeed = {
   id: string;
   sku: string;
@@ -162,6 +177,12 @@ export type ProductSeed = {
   expiry_tracked: boolean;
   emoji: string;
   supplier_id: string;
+  /**
+   * Extra sellable packages beyond the product's own pack. The demo uses these
+   * where a Ugandan counter really does sell by the spoonful: posho by the sack
+   * or the quarter-kilo, nails by the kilo, soda by the crate.
+   */
+  extra_units?: UnitSeed[];
 };
 
 export const PRODUCTS: ProductSeed[] = [
@@ -171,6 +192,11 @@ export const PRODUCTS: ProductSeed[] = [
     unit: "kg", cost_price: 4300, sell_price: 5000, wholesale_price: 4700,
     tax_rate: 18, reorder_level: 24, stock: 96, weight: 12, expiry_tracked: false,
     emoji: "🧂", supplier_id: "sup_kakira",
+    extra_units: [
+      { name: "Half Kg (500g)", nameLg: "Nusu kilo", multiplier: 500, retail: 2700, barcode: "6001234500018" },
+      { name: "Quarter Kg (250g)", nameLg: "Kizinga", multiplier: 250, retail: 1400, barcode: "6001234500019" },
+      { name: "Carton (12 × 1kg)", multiplier: 12000, retail: 57000, wholesale: 55200, wholesaleMin: 2, barcode: "6001234500107" },
+    ],
   },
   {
     id: "prd_sugar_kakira_2kg", sku: "GRO-002", barcode: "6001234500028",
@@ -185,6 +211,11 @@ export const PRODUCTS: ProductSeed[] = [
     unit: "kg", cost_price: 5600, sell_price: 6500, wholesale_price: 6100,
     tax_rate: 0, reorder_level: 20, stock: 61, weight: 11, expiry_tracked: false,
     emoji: "🌽", supplier_id: "sup_maganjo",
+    extra_units: [
+      { name: "Half Kg (500g)", nameLg: "Nusu kilo", multiplier: 500, retail: 1800 },
+      { name: "Quarter Kg (250g)", nameLg: "Kizinga", multiplier: 250, retail: 1000 },
+      { name: "Sack 50kg", nameLg: "Saga", multiplier: 50000, retail: 160000, wholesale: 152000, wholesaleMin: 2, barcode: "6001234500036" },
+    ],
   },
   {
     id: "prd_rice_konson_5kg", sku: "GRO-004", barcode: "6001234500042",
@@ -192,6 +223,10 @@ export const PRODUCTS: ProductSeed[] = [
     unit: "kg", cost_price: 24000, sell_price: 28000, wholesale_price: 26000,
     tax_rate: 0, reorder_level: 8, stock: 6, weight: 4, expiry_tracked: false,
     emoji: "🍚", supplier_id: "sup_maganjo",
+    extra_units: [
+      { name: "1 Kg", nameLg: "Kilo", multiplier: 1000, retail: 6000 },
+      { name: "Sack 25kg", nameLg: "Saga", multiplier: 25000, retail: 138000, wholesale: 132000, wholesaleMin: 1, barcode: "6001234500043" },
+    ],
   },
   {
     id: "prd_oil_mukwano_1l", sku: "GRO-005", barcode: "6001234500059",
@@ -199,6 +234,10 @@ export const PRODUCTS: ProductSeed[] = [
     unit: "litre", cost_price: 8900, sell_price: 10500, wholesale_price: 9700,
     tax_rate: 18, reorder_level: 10, stock: 34, weight: 8, expiry_tracked: false,
     emoji: "🫗", supplier_id: "sup_mukwano",
+    extra_units: [
+      { name: "Half Litre (500ml)", nameLg: "Nusu lita", multiplier: 500, retail: 5600 },
+      { name: "Jerrycan (5L)", multiplier: 5000, retail: 49000, wholesale: 47500, wholesaleMin: 2, barcode: "6001234500058" },
+    ],
   },
   {
     id: "prd_blueband_250g", sku: "GRO-006", barcode: "6001234500066",
@@ -234,6 +273,9 @@ export const PRODUCTS: ProductSeed[] = [
     unit: "pcs", cost_price: 2300, sell_price: 3000, wholesale_price: 2600,
     tax_rate: 18, reorder_level: 12, stock: 19, weight: 8, expiry_tracked: true,
     emoji: "🥛", supplier_id: "sup_freshdairy",
+    extra_units: [
+      { name: "Crate (12 × 500ml)", multiplier: 12, retail: 33000, wholesale: 31800, wholesaleMin: 1, barcode: "6001234500104" },
+    ],
   },
   {
     id: "prd_cement_hima_50kg", sku: "HRD-001", barcode: "6001234500110",
@@ -241,6 +283,9 @@ export const PRODUCTS: ProductSeed[] = [
     unit: "bag", cost_price: 31000, sell_price: 35000, wholesale_price: 33000,
     tax_rate: 18, reorder_level: 10, stock: 38, weight: 9, expiry_tracked: false,
     emoji: "🧱", supplier_id: "sup_hima",
+    extra_units: [
+      { name: "Pallet (20 bags)", multiplier: 20, retail: 660000, wholesale: 640000, wholesaleMin: 1, barcode: "6001234500111" },
+    ],
   },
   {
     id: "prd_ironsheet_g28", sku: "HRD-002", barcode: "6001234500127",
@@ -255,6 +300,11 @@ export const PRODUCTS: ProductSeed[] = [
     unit: "kg", cost_price: 7200, sell_price: 9000, wholesale_price: 8200,
     tax_rate: 18, reorder_level: 8, stock: 24, weight: 6, expiry_tracked: false,
     emoji: "🔨", supplier_id: "sup_situku",
+    extra_units: [
+      { name: "Half Kg (500g)", multiplier: 500, retail: 4800 },
+      { name: "Quarter Kg (250g)", multiplier: 250, retail: 2500 },
+      { name: "Sack 20kg", multiplier: 20000, retail: 168000, wholesale: 160000, wholesaleMin: 1 },
+    ],
   },
   {
     id: "prd_padlock_50mm", sku: "HRD-004", barcode: "6001234500141",

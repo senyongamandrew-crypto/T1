@@ -27,6 +27,7 @@ async function main() {
   const {
     receiveStock, recordWastage, createPurchaseOrder, markOrderReceived, InventoryError,
   } = await import("../lib/db/inventory");
+  const { completeSale } = await import("../lib/db/pos");
   const { weightedAverageCost, marginPct, suggestedOrderQuantity, expiryState, daysToExpiry, stockStatus } =
     await import("../lib/inventory/costing");
   const { buildPurchaseOrderMessage, nextPoNo, whatsappHref } = await import("../lib/inventory/purchase-order");
@@ -57,7 +58,7 @@ async function main() {
 
   const cementBefore = await levelOf(cement.id);
   const milkBefore = await levelOf(milk.id);
-  const milkBatchesBefore = await db.product_batches
+  const milkBatchesBefore = await db.stock_batches
     .where("[branch_id+product_id]")
     .equals([ctx.branch_id, milk.id])
     .toArray();
@@ -124,24 +125,24 @@ async function main() {
   ok("wastage removes units", milkAfter.quantity === milkBefore.quantity - 2, `${milkBefore.quantity} → ${milkAfter.quantity}`);
   ok("wastage is valued at average cost", waste.writtenOffValue === 2 * milkBefore.avg_cost, String(waste.writtenOffValue));
 
-  const milkBatchesAfter = await db.product_batches
+  const milkBatchesAfter = await db.stock_batches
     .where("[branch_id+product_id]")
     .equals([ctx.branch_id, milk.id])
     .toArray();
   ok(
     "write-off comes off the oldest batch first (FEFO)",
-    milkBatchesAfter.reduce((s, b) => s + b.quantity, 0) === milkAfter.quantity &&
-      milkBatchesAfter.reduce((s, b) => s + b.quantity, 0) ===
-        milkBatchesBefore.reduce((s, b) => s + b.quantity, 0) - 2,
-    milkBatchesAfter.map((b) => `${b.expiry_date}:${b.quantity}`).join(" | "),
+    milkBatchesAfter.reduce((s, b) => s + b.remaining_base_qty, 0) === milkAfter.quantity &&
+      milkBatchesAfter.reduce((s, b) => s + b.remaining_base_qty, 0) ===
+        milkBatchesBefore.reduce((s, b) => s + b.remaining_base_qty, 0) - 2,
+    milkBatchesAfter.map((b) => `${b.expiry_date}:${b.remaining_base_qty}`).join(" | "),
   );
 
-  const cementBatch = (await db.product_batches
+  const cementBatch = (await db.stock_batches
     .where("[branch_id+product_id]")
     .equals([ctx.branch_id, cement.id])
     .toArray())
-    .find((b) => b.batch_no === "GRN-2041");
-  ok("a delivery lands as its own batch at the invoice price", !!cementBatch && cementBatch.quantity === 40, `${cementBatch?.quantity ?? 0}`);
+    .find((b) => b.batch_number === "GRN-2041");
+  ok("a delivery lands as its own batch at the invoice price", !!cementBatch && cementBatch.remaining_base_qty === 40, `${cementBatch?.remaining_base_qty ?? 0}`);
 
   const wasteMovement = (await db.stock_movements.where("product_id").equals(milk.id).toArray())
     .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))[0];
@@ -178,11 +179,11 @@ async function main() {
     milkBatches.length > 0 && expiryState(milkBatches[0].expiry_date) === "expired",
     milkBatches[0]?.expiry_date ?? "none",
   );
-  const allBatches = await db.product_batches.toArray();
+  const allBatches = await db.stock_batches.toArray();
   const sumsToLevels = (await db.stock_levels.toArray()).every((level) => {
     const sum = allBatches
       .filter((b) => b.branch_id === level.branch_id && b.product_id === level.product_id)
-      .reduce((s, b) => s + b.quantity, 0);
+      .reduce((s, b) => s + b.remaining_base_qty, 0);
     return sum === level.quantity;
   });
   ok("batches explain every unit on the shelf", sumsToLevels);
@@ -251,6 +252,91 @@ async function main() {
 
   const poAudit = (await db.audit_logs.toArray()).filter((a) => a.table_name === "purchase_orders");
   ok("every order is audited", poAudit.length >= 3, `${poAudit.length} rows`);
+
+  /* ------------------------------------ 8b · multi-unit shelf arithmetic */
+  const units = await db.product_units.toArray();
+  ok("every product has sellable units", units.length >= (await db.products.count()), `${units.length} units`);
+  const defaultsPerProduct = new Map<string, number>();
+  for (const unit of units) {
+    if (unit.is_default_sale_unit) {
+      defaultsPerProduct.set(unit.product_id, (defaultsPerProduct.get(unit.product_id) ?? 0) + 1);
+    }
+  }
+  ok(
+    "exactly one default sell unit per product",
+    [...defaultsPerProduct.values()].every((n) => n === 1),
+    `${defaultsPerProduct.size} products with a default`,
+  );
+  ok(
+    "every package multiplier is a positive whole number",
+    units.every((u) => Number.isInteger(u.base_unit_multiplier) && u.base_unit_multiplier > 0),
+  );
+
+  const posho = (await db.products.get("prd_posho_2kg"))!;
+  const poshoUnits = units.filter((u) => u.product_id === posho.id);
+  const sack = poshoUnits.find((u) => u.unit_name === "Sack 50kg")!;
+  const halfKilo = poshoUnits.find((u) => u.unit_name === "Half Kg (500g)")!;
+  const quarterKilo = poshoUnits.find((u) => u.unit_name === "Quarter Kg (250g)")!;
+  ok(
+    "posho is sold by the sack, half-kilo and quarter-kilo",
+    [sack, halfKilo, quarterKilo].every(Boolean) && sack.base_unit_multiplier === 50_000,
+    poshoUnits.map((u) => `${u.unit_name}×${u.base_unit_multiplier}`).join(", "),
+  );
+
+  // The scenario the whole design exists for: one customer takes a sack, three
+  // half-kilos and a quarter-kilo. The shelf must lose exactly 51 750 g, and
+  // the batch ledger must agree to the gram.
+  const poshoBefore = await levelOf(posho.id);
+  const basket = await completeSale({
+    ctx,
+    lines: [
+      { product: posho, quantity: 1, unit: sack },
+      { product: posho, quantity: 3, unit: halfKilo },
+      { product: posho, quantity: 1, unit: quarterKilo },
+    ],
+    tenders: [{ method: "cash", amount: sack.retail_price + 3 * halfKilo.retail_price + quarterKilo.retail_price }],
+  });
+  const poshoAfter = await levelOf(posho.id);
+  const basketBase = basket.items.reduce((sum, item) => sum + item.base_qty, 0);
+  ok(
+    "sack + 3 half-kg + quarter-kg is 51 750 g",
+    basketBase === 51_750,
+    basket.items.map((i) => `${i.quantity}×${i.unit_name}=${i.base_qty}`).join(" + "),
+  );
+  ok(
+    "the shelf loses exactly that many base units",
+    poshoBefore.quantity - poshoAfter.quantity === 51_750 && poshoAfter.quantity === poshoBefore.quantity - 51_750,
+    `${poshoBefore.quantity} → ${poshoAfter.quantity}`,
+  );
+  ok(
+    "every base quantity on the shelf is still a whole number",
+    Number.isInteger(poshoAfter.quantity) &&
+      (await db.stock_levels.toArray()).every((l) => Number.isInteger(l.quantity)),
+  );
+  const poshoBatches = await db.stock_batches
+    .where("[branch_id+product_id]")
+    .equals([ctx.branch_id, posho.id])
+    .toArray();
+  ok(
+    "the batch ledger agrees with the shelf after a mixed-unit sale",
+    poshoBatches.reduce((sum, b) => sum + b.remaining_base_qty, 0) === poshoAfter.quantity,
+    `${poshoBatches.reduce((sum, b) => sum + b.remaining_base_qty, 0)} vs ${poshoAfter.quantity}`,
+  );
+
+  const wholesaleUnits = units.filter((u) => u.wholesale_price !== null);
+  ok(
+    "wholesale prices always carry a threshold",
+    wholesaleUnits.length > 0 && wholesaleUnits.every((u) => (u.wholesale_min_qty ?? 0) >= 1),
+    `${wholesaleUnits.length} wholesale tiers`,
+  );
+
+  const templates = await db.category_templates.toArray();
+  ok("all five category templates are seeded", templates.length === 5, templates.map((t) => t.code).join(", "));
+  ok(
+    "a pharmacy template asks for expiry and batch, a boutique does not",
+    templates.find((t) => t.code === "pharmacy_agrovet")?.fields.expiry_date === true &&
+      templates.find((t) => t.code === "boutique_apparel")?.fields.expiry_date === false,
+  );
 
   /* --------------------------------------------------- 9 · sync + totals */
   const pending = (await db.outbox.toArray()).filter((op) => op.status === "pending");
