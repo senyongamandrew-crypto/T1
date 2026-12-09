@@ -15,8 +15,10 @@ export const DB_NAME = "hax_v1";
  * v6 renamed `product_batches` to `stock_batches` and added selling units and
  * category templates. v7 drops the legacy store once its rows have been copied
  * (Dexie cannot rename a store in place, so the copy needs both alive).
+ * v8 adds the platform mirrors — config, subscription, payments, health — so a
+ * shop with no network still knows whether it may trade.
  */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 /** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
 export const STORES = {
@@ -60,6 +62,13 @@ export const STORES = {
     "id, business_id, branch_id, status, opened_at, opened_by, [branch_id+opened_at]",
   /** Client-only: the write-ahead queue that drains to Postgres. */
   outbox: "id, business_id, entity, entity_id, status, created_at, [status+created_at]",
+  /** Platform mirrors: read-mostly, owned by the server. See 0010_platform.sql. */
+  platform_config: "id",
+  business_subscriptions: "id, business_id, status, plan_tier, [business_id+status]",
+  subscription_payments:
+    "id, business_id, subscription_id, status, created_at, [business_id+created_at]",
+  system_health_logs:
+    "log_id, business_id, severity, created_at, resolved_at, [business_id+created_at]",
   /** Client-only: seed version, session prefs, last pull cursor. */
   meta: "key",
 } satisfies Record<string, string>;
@@ -118,6 +127,9 @@ export const SYNCABLE_TABLES: TableName[] = [
   "shifts",
   "audit_logs",
 ];
+
+/** v8: the platform mirrors, additive only — no store changes shape. */
+export const STORES_V8 = { ...STORES } as Record<string, string | null>;
 
 export function buildStores(db: Dexie) {
   return STORES;

@@ -29,8 +29,12 @@ import type {
   Supplier,
   TaxObligation,
   UserRoleRecord,
+  BusinessSubscription,
+  PlatformConfig,
+  SubscriptionPayment,
+  SystemHealthLog,
 } from "@/types/domain";
-import { DB_NAME, SCHEMA_VERSION, STORES, STORES_V5, STORES_V6, STORES_V7 } from "./schema";
+import { DB_NAME, SCHEMA_VERSION, STORES, STORES_V5, STORES_V6, STORES_V7, STORES_V8 } from "./schema";
 
 export class HaxDatabase extends Dexie {
   businesses!: Table<Business, string>;
@@ -59,6 +63,11 @@ export class HaxDatabase extends Dexie {
   tax_obligations!: Table<TaxObligation, string>;
   shifts!: Table<Shift, string>;
   outbox!: Table<OutboxOp, string>;
+  /** Server-owned platform mirrors (0010_platform.sql). */
+  platform_config!: Table<PlatformConfig, string>;
+  business_subscriptions!: Table<BusinessSubscription, string>;
+  subscription_payments!: Table<SubscriptionPayment, string>;
+  system_health_logs!: Table<SystemHealthLog, string>;
   meta!: Table<MetaRow, string>;
 
   constructor() {
@@ -97,6 +106,9 @@ export class HaxDatabase extends Dexie {
     // v7 drops the copied-out store. Deleting it here (rather than in v6)
     // keeps the rows readable while the copy above is still running.
     this.version(7).stores(STORES_V7);
+    // v8 is additive: four platform mirrors, no existing store touched, so an
+    // upgrade cannot lose a shop's rows.
+    this.version(8).stores(STORES_V8);
   }
 }
 

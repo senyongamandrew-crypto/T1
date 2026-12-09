@@ -54,7 +54,12 @@ async function main() {
   });
   const before = await db.outbox.where("status").equals("pending").count();
   const summary = await drainQueue();
-  const after = await db.outbox.where("status").equals("pending").count();
+  // A conflict now also queues a report to the platform (system_health_logs), so
+  // "drained" means every merchant op landed — the health report is allowed to be
+  // the one thing still waiting, and it must exist.
+  const pendingRows = await db.outbox.where("status").equals("pending").toArray();
+  const after = pendingRows.filter((op) => op.entity !== "system_health_logs").length;
+  const healthQueued = pendingRows.some((op) => op.entity === "system_health_logs");
   const conflicts = await db.outbox.where("status").equals("conflict").count();
   console.log("sync:", { before, summary, after, conflicts });
 
@@ -65,6 +70,7 @@ async function main() {
   if (sales.length === 0) fails.push("no sales seeded");
   if (levels.length !== products.length) fails.push("stock levels missing for some products");
   if (after !== 0) fails.push("queue did not drain");
+  if (!healthQueued) fails.push("a conflict did not leave a health report");
   if (conflicts < 1) fails.push("seeded conflict was not preserved");
   if (compound !== sales.length) fails.push("compound index mismatch");
 

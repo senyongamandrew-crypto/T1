@@ -3,6 +3,7 @@
 import * as React from "react";
 import { HandCoins } from "lucide-react";
 import { toast } from "sonner";
+import { platformErrorText } from "@/lib/platform/messages";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
 import { recordCreditPayment } from "@/lib/db/mutations";
@@ -87,7 +88,7 @@ export function KukopaDialog({
       onOpenChange(false);
     } catch (err) {
       toast.error(t("err.repayment"), {
-        description: err instanceof Error ? err.message : undefined,
+        description: platformErrorText(err, t) ?? (err instanceof Error ? err.message : undefined),
       });
     } finally {
       setSaving(false);

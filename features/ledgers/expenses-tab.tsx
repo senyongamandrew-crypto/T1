@@ -11,6 +11,7 @@ import {
   Bike, Fuel, Lightbulb, Package, Plus, Receipt, Sparkles, Users, Zap,
 } from "lucide-react";
 import { toast } from "sonner";
+import { platformErrorText } from "@/lib/platform/messages";
 import { useI18n } from "@/lib/i18n/provider";
 import { useFormat } from "@/lib/i18n/format";
 import { useSession } from "@/components/providers/session-provider";
@@ -262,7 +263,7 @@ function ExpenseDialog({
       );
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("err.expense"));
+      toast.error(platformErrorText(err, t) ?? (err instanceof Error ? err.message : t("err.expense")));
     } finally {
       setBusy(false);
     }

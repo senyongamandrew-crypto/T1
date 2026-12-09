@@ -71,6 +71,7 @@ psql "$DATABASE_URL" -f supabase/seed.sql
 | **Module 3 · Ledgers** — ebanja (credit) reminders/repayments, MoMo reconciler, expenses | **Working** |
 | **Module 4 · Growth** — capital score + offer, URA/EFRIS centre, `*284#` & WhatsApp bot | **Working** |
 | **Settings** — business profile, branches, staff PINs, receipt footer, plan, devices (revoke), language & theme | **Working** |
+| **Platform guardrail** — subscription lifecycle (trial / active / past due / suspended), maintenance window, announcement banner, SMS-credit balance, renewal by MoMo, crash & sync-conflict reporting | **Working** (console in the next module) |
 
 ### Your shop, not ours
 
@@ -172,6 +173,7 @@ hard-coded in the components.
 │   ├── domain.ts                     # enums + permission matrix (shared w/ SQL)
 │   ├── rbac.ts                       # client UX guard (server is the authority)
 │   ├── analytics.ts                  # summaries, series, ebanja state
+│   ├── platform/                     # guardrail rules, snapshot, emergency till
 │   ├── shifts.ts                     # cash-up maths + variance verdicts
 │   ├── pos/                          # voice parser, receipt text, PIN hashing
 │   ├── growth/                       # weighted capital score, VAT bands, USSD reducer
@@ -377,6 +379,13 @@ Four modules and the Settings tab are live: **Sell**, **Stock**, **Ledgers**,
 **Growth**, plus business profile, branches, staff, devices and plan in
 **Settings**. The last whole-system pass, its findings and the new
 `check:ui` guard are written up in `docs/AUDIT.md`.
+
+The platform half — who operates Hax, what each shop pays, whether the platform
+is open — is in the database (`supabase/migrations/0010_platform.sql`) and in the
+merchant app as a guardrail: a maintenance screen with an emergency cash till, a
+renewal lock that never hides a trader's books, a subscription card in Settings,
+and crash / sync-conflict reporting. See [`docs/PLATFORM.md`](./PLATFORM.md);
+the private Super-Admin console is the next module.
 
 The integrations that are still simulated have their contracts written down
 where they would be swapped in:

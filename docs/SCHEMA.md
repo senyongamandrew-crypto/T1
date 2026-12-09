@@ -161,6 +161,25 @@ Ebanja (customer credit) is a ledger, never a "balance field". The balance is
 | `sync_operations` | server-side inbox: unique `(business_id, client_op_id)` makes replay idempotent |
 | `document_sequences` | per-branch receipt counter; **no RLS policies at all**, only `fn_next_receipt_no()` (SECURITY DEFINER) can advance it, so receipt numbers cannot be forged |
 
+### Platform governance — `0010_platform.sql`
+
+The second half of the product. No merchant table is altered; these five are
+read through platform helpers only (see [`PLATFORM.md`](./PLATFORM.md)).
+
+| Table | Notes |
+| --- | --- |
+| `platform_admins` | `admin_id`, `user_id → auth.users`, `full_name`, `role` (`founder`/`support`/`moderator`), `is_active`. Deliberately **not** `users_roles`: a tenant role satisfies none of its policies |
+| `business_subscriptions` | one row per business: `plan_tier` (`free_starter`/`pro_shop`/`enterprise_branch`), `status` (`trialing`/`active`/`past_due`/`suspended`), `billing_cycle`, `trial_ends_at`, `current_period_*`, `amount_ugx`, `balance_ugx`, `sms_credits_balance`, `onboarded_by_agent_code` (`^[A-Z0-9-]{4,16}$`), suspension reason |
+| `subscription_payments` | the money: `method` (`mtn_momo`/`airtel_money`/`cash`/`bank_transfer`), `status` (`pending`/`confirmed`/`failed`/`refunded`), payer phone, `provider_tx_id` (unique), the period it buys. A tenant may only create a `pending` row |
+| `system_health_logs` | `log_id`, `business_id` (null = platform-wide), `app_version`, `severity` (`warning`/`critical`), `error_summary`, `error_detail` JSONB, `resolved_at`/`resolved_by`/`resolution_note`. Never deleted |
+| `platform_config` | single row (`check (id = 'platform')`): `maintenance_mode`, `maintenance_message`, `maintenance_ends_at`, `min_supported_app_version`, `announcement_banner`, `support_phone` |
+
+Mirrored into IndexedDB as Dexie v8 stores of the same names, so the guardrail
+works offline. `trigger business_subscriptions_sync` keeps `businesses.plan`
+(`free_starter→starter`, `pro_shop→growth`, `enterprise_branch→pro`) in step with
+the tier, because the branch-limit trigger and the settings Plan card read the
+legacy columns.
+
 ---
 
 ## Enums (shared vocabulary)
@@ -170,7 +189,9 @@ Ebanja (customer credit) is a ledger, never a "balance field". The balance is
 `stock_movement_type` · `reference_type` · `credit_entry_type` ·
 `expense_category` · `momo_provider` · `momo_message_status` · `momo_source` ·
 `efris_status` · `escrow_status` · `tax_kind` · `tax_status` · `audit_action` ·
-`outbox_status` · `vat_class`
+`outbox_status` · `vat_class` · `platform_role` · `subscription_tier` ·
+`subscription_state` · `billing_cycle` · `billing_method` · `payment_state` ·
+`health_severity`
 
 The same lists exist in `lib/domain.ts`; the UI reads labels from
 `PAYMENT_META`, `ROLE_META`, `EXPENSE_LABELS`, `STOCK_MOVEMENT_LABELS`.
@@ -198,6 +219,11 @@ Enforced by RLS in `0002_rls.sql`. `⛔` = no policy exists for that verb.
 | `momo_parsed_messages` | member | member | manager+ | ⛔ |
 | `efris_tax_records` | member | member | manager+ | ⛔ |
 | `tax_obligations` | member | manager+ | manager+ | ⛔ |
+| `platform_admins` | platform admin | founder | founder | founder |
+| `business_subscriptions` | own business + platform | platform | platform | ⛔ |
+| `subscription_payments` | own business + platform | member, `status='pending'` only | platform | ⛔ |
+| `system_health_logs` | own business + platform | member (own) + platform | platform (resolve) | ⛔ |
+| `platform_config` | everyone (`true`) | — | founder | ⛔ |
 | `escrow_transactions` | member | member | manager+ | ⛔ |
 | `shifts` | member (branch) | member (open only) | manager+ **or** the opener while open | ⛔ |
 | `audit_logs` | manager+ | member | ⛔ immutable | ⛔ immutable |

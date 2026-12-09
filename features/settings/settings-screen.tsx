@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
-import { AddBranchForm, AddStaffForm, BusinessEditor, PlanCard } from "./settings-forms";
+import { AddBranchForm, AddStaffForm, BusinessEditor, PlanCard, SubscriptionCard } from "./settings-forms";
 import { revokeDevice, setStaffActive } from "@/lib/db/settings";
 
 export function SettingsScreen() {
@@ -117,6 +117,7 @@ export function SettingsScreen() {
           </h2>
         </header>
         <PlanCard />
+        <SubscriptionCard />
       </section>
 
       {/* Branches ---------------------------------------------------------- */}

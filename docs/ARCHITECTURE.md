@@ -32,6 +32,8 @@ state is a client component inside `features/`.
 features/pos/          Module 1 — till, voice entry, split tender, escrow, receipts
 features/inventory/    Module 2 — master list, stock-in, wastage, supplier orders
 features/ledgers/      Module 3 — ebanja debtors, MoMo reconciler, expenses
+components/platform/   Guardrail UI — maintenance, renewal lock, banners
+lib/platform/          Guardrail rules (pure) + the synchronous write guard
 features/growth/       owner insights (reads across modules)
 features/dashboard/    Home tab — cashflow, quick actions, cash-up, alerts
 features/settings/     business, branches, staff, devices
@@ -208,7 +210,8 @@ The target device is a 1–2 GB Android on 3G.
 | `scripts/check-growth.ts` | VAT inside vs on top of the price, presumptive bands, weighted score vs offer, the whole `*284#` tree, PIN lockout, and the three audited writes |
 | `scripts/check-tenancy.ts` | every store carries `business_id` (+ `branch_id` where transaction), two tenants coexist without leaking products/sales/customers/audit/outbox, roles nest Cashier ⊆ Manager ⊆ Owner, `TAB_ACCESS` is valid, every SQL table has RLS, `my_businesses()` / `create_business()` / tenant guard exist, subscriptions are append-only, and no demo name/phone appears in UI source |
 | `scripts/check-i18n.ts` | registry ↔ loaders ↔ JSON agree, no invented keys, `{placeholder}` parity, no dead keys, no hardcoded receipt/reminder English, coverage badge is truthful, and `--todo <code>` prints the next keys to translate |
-| `scripts/check-db.ts` | seeds a real (fake) IndexedDB, runs every query shape the UI uses, then drains the sync queue and asserts the conflict survives |
+| `scripts/check-db.ts` | seeds a real (fake) IndexedDB, runs every query shape the UI uses, then drains the sync queue and asserts the conflict survives — and that it left a health report for the platform |
+| `scripts/check-platform.ts` | the governance surface: 5 tables, 7 enums, one policy per verb that only a platform helper can satisfy, the Dexie mirrors, all 20 guarded write paths, and a live run proving a suspended shop cannot sell/expense/repay/receive/edit while a maintenance window still takes an emergency cash sale |
 | `scripts/make-icons.mjs` | renders the PWA icon set from one SVG |
 
 These exist because the interesting failures in an offline app are data

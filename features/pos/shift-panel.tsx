@@ -13,6 +13,7 @@ import * as React from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Clock, Wallet } from "lucide-react";
 import { toast } from "sonner";
+import { platformErrorText } from "@/lib/platform/messages";
 import { getDb } from "@/lib/db";
 import { closeShift, openShift } from "@/lib/db/mutations";
 import { computeShift, verdictOf } from "@/lib/shifts";
@@ -101,7 +102,7 @@ export function ShiftPanel({ compact = false }: { compact?: boolean }) {
       });
       toast.success(t("dash.shiftOpened"), { description: ugx(DEFAULT_FLOAT) });
     } catch (err) {
-      toast.error(t("err.shiftOpen"), { description: err instanceof Error ? err.message : undefined });
+      toast.error(t("err.shiftOpen"), { description: platformErrorText(err, t) ?? (err instanceof Error ? err.message : undefined) });
     } finally {
       setBusy(false);
     }
@@ -132,7 +133,7 @@ export function ShiftPanel({ compact = false }: { compact?: boolean }) {
       }
       setReason("");
     } catch (err) {
-      toast.error(t("err.shiftClose"), { description: err instanceof Error ? err.message : undefined });
+      toast.error(t("err.shiftClose"), { description: platformErrorText(err, t) ?? (err instanceof Error ? err.message : undefined) });
     } finally {
       setBusy(false);
     }

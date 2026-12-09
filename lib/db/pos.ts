@@ -14,6 +14,7 @@
  */
 import { getDb } from "./index";
 import { newId } from "@/lib/utils";
+import { assertCanWrite } from "@/lib/platform/state";
 import { hashPin, maskPin } from "@/lib/pos/pin";
 import { toBaseUnits, unitPriceForQuantity } from "@/lib/inventory/units";
 import { planShelfTake } from "@/lib/inventory/stock";
@@ -69,6 +70,12 @@ export type CheckoutInput = {
   escrow?: EscrowInput | null;
   /** Park the sale instead of completing it (no stock, no money). */
   parked?: boolean;
+  /**
+   * The counter is running the emergency till during a platform maintenance
+   * window. Such a sale must be all-cash, because nothing else can be verified
+   * while the platform is down — but it is still recorded, and it still queues.
+   */
+  emergencyCash?: boolean;
 };
 
 export type CompletedSale = {
@@ -179,6 +186,15 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
   const clean = tenders
     .map((t) => ({ method: t.method, amount: Math.round(t.amount) }))
     .filter((t) => t.amount > 0);
+
+  // The platform guardrail. A normal sale needs a writable shop; during a
+  // maintenance window the only write allowed through is an all-cash sale on the
+  // emergency till, because that customer's money has already changed hands.
+  const onlyCash = clean.length > 0 && clean.every((t) => t.method === "cash");
+  if (input.emergencyCash && !onlyCash) {
+    throw new PosError("payment", "The emergency till takes cash only.");
+  }
+  assertCanWrite("sale", { cashOnly: onlyCash && !input.escrow });
 
   const creditAmount = clean.filter((t) => t.method === "credit").reduce((s, t) => s + t.amount, 0);
   const escrowAmount = clean.filter((t) => t.method === "escrow").reduce((s, t) => s + t.amount, 0);

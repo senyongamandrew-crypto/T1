@@ -4,6 +4,7 @@ import * as React from "react";
 import { ScanLine, ShoppingBag, ShoppingCart, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
+import { usePlatform } from "@/components/providers/platform-provider";
 import { useI18n } from "@/lib/i18n/provider";
 import { ugx } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -32,6 +33,13 @@ import type { PosProduct } from "./use-pos-data";
 export function PosScreen() {
   const { t } = useI18n();
   const { business, branch, can } = useSession();
+  const { access } = usePlatform();
+  /**
+   * Maintenance window: this screen is only reachable through the emergency
+   * door, so it takes cash and nothing else. The guard in `completeSale` is the
+   * backstop; hiding the other tenders is the courtesy.
+   */
+  const cashOnly = access.state === "maintenance";
   const data = usePosData(business?.id, branch?.id);
 
   const [lines, setLines] = React.useState<CartLine<PosProduct>[]>([]);
@@ -319,6 +327,7 @@ export function PosScreen() {
         onOpenChange={setCheckoutOpen}
         lines={lines}
         onComplete={handleComplete}
+        cashOnly={cashOnly}
       />
 
       <ReceiptDialog

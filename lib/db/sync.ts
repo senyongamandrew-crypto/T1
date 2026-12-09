@@ -1,6 +1,6 @@
 "use client";
 
-import type { OutboxOp } from "@/types/domain";
+import type { HealthSeverity, OutboxOp, SystemHealthLog } from "@/types/domain";
 import { getDb } from "./index";
 import { newId } from "@/lib/utils";
 
@@ -85,6 +85,54 @@ export type DrainSummary = {
  * bad record cannot wedge a shop offline forever; the failure stays visible in
  * the queue until it is retried or discarded.
  */
+/**
+ * A dictionary conflict is not just a badge: the platform has to be able to see
+ * it. Every conflict and every hard failure leaves one health log behind (deduped
+ * per hour so a stuck queue cannot flood the table) and one queued report.
+ */
+async function recordQueueFailure(
+  op: OutboxOp,
+  kind: "conflict" | "failed",
+  message: string,
+): Promise<void> {
+  const db = getDb();
+  const summary = `Offline sync ${kind}: ${op.entity} ${op.entity_id}`.slice(0, 500);
+  const recent = await db.system_health_logs.orderBy("created_at").reverse().limit(20).toArray();
+  const duplicate = recent.some(
+    (row) => row.error_summary === summary && Date.now() - new Date(row.created_at).getTime() < 3_600_000,
+  );
+  if (duplicate) return;
+
+  const row: SystemHealthLog = {
+    log_id: newId("health"),
+    business_id: op.business_id || null,
+    device_id: null,
+    app_version: null,
+    severity: (kind === "failed" ? "critical" : "warning") as HealthSeverity,
+    error_summary: summary,
+    error_detail: {
+      entity: op.entity,
+      entity_id: op.entity_id,
+      op: op.op,
+      attempt: op.attempts + 1,
+      message,
+    },
+    resolved_at: null,
+    resolved_by: null,
+    resolution_note: null,
+    created_at: new Date().toISOString(),
+  };
+
+  await db.system_health_logs.put(row);
+  await enqueue({
+    business_id: op.business_id,
+    entity: "system_health_logs",
+    entity_id: row.log_id,
+    op: "upsert",
+    payload: { action: "report_health", log_id: row.log_id, severity: row.severity, summary },
+  });
+}
+
 export async function drainQueue(
   onProgress?: (remaining: number) => void,
 ): Promise<DrainSummary> {
@@ -121,6 +169,7 @@ export async function drainQueue(
         }
       });
       summary.conflicts += 1;
+      await recordQueueFailure(op, "conflict", result.error);
     } else {
       await db.outbox.update(op.id, {
         status: "failed",
@@ -128,6 +177,7 @@ export async function drainQueue(
         last_error: result.error,
       });
       summary.failed += 1;
+      await recordQueueFailure(op, "failed", result.error);
     }
     onProgress?.(pending.length - summary.attempted);
   }

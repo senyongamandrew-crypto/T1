@@ -728,3 +728,133 @@ export type OutboxOp = {
 };
 
 export type MetaRow = { key: string; value: unknown; updated_at: string };
+
+/* -------------------------------------------------------------------------- */
+/* Platform governance (supabase/migrations/0010_platform.sql)                 */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Who operates the platform. Deliberately NOT `users_roles`: that table answers
+ * "what may this person do inside THIS shop". A platform admin answers to the
+ * platform owner, may be in no shop at all, and must never be able to read a
+ * tenant's books.
+ */
+export const PLATFORM_ROLES = ["founder", "support", "moderator"] as const;
+export type PlatformRole = (typeof PLATFORM_ROLES)[number];
+
+export type PlatformAdmin = {
+  admin_id: string;
+  user_id: string;
+  full_name: string;
+  role: PlatformRole;
+  is_active: boolean;
+  note: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  last_seen_at: string | null;
+};
+
+/**
+ * The billing tiers the platform sells. They map onto the legacy `plan_code`
+ * the shop already stores (free_starter→starter, pro_shop→growth,
+ * enterprise_branch→pro) so branch limits keep working unchanged.
+ */
+export const SUBSCRIPTION_TIERS = ["free_starter", "pro_shop", "enterprise_branch"] as const;
+export type SubscriptionTier = (typeof SUBSCRIPTION_TIERS)[number];
+
+export const SUBSCRIPTION_STATES = ["trialing", "active", "past_due", "suspended"] as const;
+export type SubscriptionState = (typeof SUBSCRIPTION_STATES)[number];
+
+export const BILLING_CYCLES = ["monthly", "annual"] as const;
+export type BillingCycle = (typeof BILLING_CYCLES)[number];
+
+export type BusinessSubscription = {
+  id: string;
+  business_id: string;
+  plan_tier: SubscriptionTier;
+  status: SubscriptionState;
+  billing_cycle: BillingCycle;
+  trial_ends_at: string | null;
+  current_period_start: string | null;
+  current_period_end: string | null;
+  amount_ugx: number;
+  /** Arrears: what the shop still owes on the last period. */
+  balance_ugx: number;
+  /** Automated ebanja reminder SMS left in this period. */
+  sms_credits_balance: number;
+  sms_credits_reset_at: string | null;
+  /** Field agent who closed the sale; null for self-service signups. */
+  onboarded_by_agent_code: string | null;
+  suspended_at: string | null;
+  suspended_reason: string | null;
+  last_payment_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export const BILLING_METHODS = ["mtn_momo", "airtel_money", "cash", "bank_transfer"] as const;
+export type BillingMethod = (typeof BILLING_METHODS)[number];
+
+export const PAYMENT_STATES = ["pending", "confirmed", "failed", "refunded"] as const;
+export type PaymentState = (typeof PAYMENT_STATES)[number];
+
+export type SubscriptionPayment = {
+  id: string;
+  business_id: string;
+  subscription_id: string | null;
+  amount_ugx: number;
+  method: BillingMethod;
+  status: PaymentState;
+  payer_phone: string | null;
+  provider_tx_id: string | null;
+  period_start: string | null;
+  period_end: string | null;
+  requested_by: string | null;
+  confirmed_by: string | null;
+  confirmed_at: string | null;
+  failure_reason: string | null;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export const HEALTH_SEVERITIES = ["warning", "critical"] as const;
+export type HealthSeverity = (typeof HEALTH_SEVERITIES)[number];
+
+/**
+ * A failure the shop's phone wants the platform to know about: a crash, an
+ * offline-sync conflict, a webhook that never arrived. Filed by the device,
+ * resolved by a human.
+ */
+export type SystemHealthLog = {
+  log_id: string;
+  /** Null = platform-wide (nothing to do with one shop). */
+  business_id: string | null;
+  device_id: string | null;
+  app_version: string | null;
+  severity: HealthSeverity;
+  error_summary: string;
+  error_detail: Record<string, unknown> | null;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  resolution_note: string | null;
+  created_at: string;
+};
+
+/**
+ * The single platform switchboard. Readable by every signed-in phone (a phone
+ * in maintenance must be able to ask why), writable only by a founder.
+ */
+export type PlatformConfig = {
+  id: "platform";
+  maintenance_mode: boolean;
+  maintenance_message: string | null;
+  maintenance_ends_at: string | null;
+  /** Below this, the app tells the shop to update (and says why). */
+  min_supported_app_version: string;
+  announcement_banner: string | null;
+  support_phone: string | null;
+  updated_by: string | null;
+  updated_at: string;
+};

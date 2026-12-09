@@ -21,10 +21,12 @@ import { basePerPackage, baseUnitOf } from "@/lib/inventory/units";
 import { profileOf, type Presets, type StarterItem } from "@/lib/onboarding/categories";
 import type { BusinessCategory, PlanCode } from "@/lib/domain";
 import type { LocaleCode } from "@/locales/languages";
+import { priceFor, TIER_SMS_CREDITS } from "@/lib/platform/access";
 import type {
   AuditLog,
   Branch,
   Business,
+  BusinessSubscription,
   Category,
   OutboxOp,
   Product,
@@ -153,6 +155,34 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
     created_at: at,
     updated_at: at,
     deleted_at: null,
+  };
+
+  /**
+   * The shop's billing row, created with the shop.
+   *
+   * The server does this with a trigger; offline, the phone must do it or the
+   * guardrail would meet a tenant it knows nothing about. It is a 30-day
+   * pro_shop trial, which is exactly what `businesses.plan` already says.
+   */
+  const subscription: BusinessSubscription = {
+    id: newId("sub"),
+    business_id: businessId,
+    plan_tier: "pro_shop",
+    status: "trialing",
+    billing_cycle: "monthly",
+    trial_ends_at: business.trial_ends_at,
+    current_period_start: at,
+    current_period_end: business.trial_ends_at,
+    amount_ugx: priceFor("pro_shop", "monthly"),
+    balance_ugx: 0,
+    sms_credits_balance: TIER_SMS_CREDITS.pro_shop,
+    sms_credits_reset_at: business.trial_ends_at,
+    onboarded_by_agent_code: null,
+    suspended_at: null,
+    suspended_reason: null,
+    last_payment_at: null,
+    created_at: at,
+    updated_at: at,
   };
 
   const branch: Branch = {
@@ -379,6 +409,7 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
       db.outbox,
       db.meta,
       db.devices,
+      db.business_subscriptions,
     ],
     async () => {
       await db.businesses.add(business);
@@ -392,6 +423,7 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
       if (batches.length) await db.stock_batches.bulkAdd(batches);
       if (movements.length) await db.stock_movements.bulkAdd(movements);
       await db.audit_logs.add(audit);
+      await db.business_subscriptions.add(subscription);
 
       const ops: OutboxOp[] = [
         outboxRow(businessId, "businesses", businessId, business),
@@ -405,6 +437,7 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
         ...batches.map((b) => outboxRow(businessId, "stock_batches", b.id, b)),
         ...movements.map((m) => outboxRow(businessId, "stock_movements", m.id, m)),
         outboxRow(businessId, "audit_logs", audit.id, audit),
+        outboxRow(businessId, "business_subscriptions", subscription.id, subscription),
       ];
       await db.outbox.bulkAdd(ops);
 

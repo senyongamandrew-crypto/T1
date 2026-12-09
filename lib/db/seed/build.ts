@@ -14,7 +14,8 @@ import type {
   EfrisRecord, EscrowTransaction, Expense, MomoMessage, OutboxOp, Payment,
   Product, ProductSellingUnit, PurchaseOrder, Sale, SaleItem, Shift,
   StockBatch, StockLevel, StockMovement, Supplier, TaxObligation,
-  CategoryTemplate, UserRoleRecord,
+  CategoryTemplate, UserRoleRecord, BusinessSubscription, PlatformConfig,
+  SubscriptionPayment, SystemHealthLog,
 } from "@/types/domain";
 import type { PaymentMethod, UserRole } from "@/lib/domain";
 import { BUSINESS, BRANCHES, BUSINESS_ID, CATEGORIES, CUSTOMERS, EXEMPT_SKUS, EXPENSES, EXPIRY_PLAN, PRODUCTS, STAFF, SUPPLIERS } from "./catalog";
@@ -115,6 +116,12 @@ export type SeedBundle = {
   suppliers: Supplier[];
   purchase_orders: PurchaseOrder[];
   outbox: OutboxOp[];
+  /* Platform mirrors — small, and they must exist for the guard to have an
+     opinion on a fresh device. */
+  platform_config: PlatformConfig[];
+  business_subscriptions: BusinessSubscription[];
+  subscription_payments: SubscriptionPayment[];
+  system_health_logs: SystemHealthLog[];
 };
 
 type StaffRef = { id: string; name: string; phone: string };
@@ -1225,6 +1232,89 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     },
   ];
 
+  /* ---------------------------------------------------------- platform side */
+  // The sample shop is a paying pro_shop tenant, mid-period, with SMS credits
+  // left and a field agent on record. Maintenance is OFF and the minimum version
+  // is below this build, so the guardrail never interferes with the demo — the
+  // rules themselves are exercised by tests/platform.test.ts, not by a trick row.
+  const platformConfig: PlatformConfig = {
+    id: "platform",
+    maintenance_mode: false,
+    maintenance_message: null,
+    maintenance_ends_at: null,
+    min_supported_app_version: "0.1.0",
+    announcement_banner: null,
+    support_phone: null,
+    updated_by: null,
+    updated_at: iso(at(now, 0, 6)),
+  };
+
+  const subscription: BusinessSubscription = {
+    id: "sub_kampala_central",
+    business_id: BUSINESS_ID,
+    plan_tier: "pro_shop",
+    status: "active",
+    billing_cycle: "monthly",
+    trial_ends_at: null,
+    current_period_start: iso(at(now, 12, 0)),
+    current_period_end: iso(at(now, -18, 0)),
+    amount_ugx: 49_000,
+    balance_ugx: 0,
+    sms_credits_balance: 214,
+    sms_credits_reset_at: iso(at(now, -18, 0)),
+    onboarded_by_agent_code: "AGT-KLA-014",
+    suspended_at: null,
+    suspended_reason: null,
+    last_payment_at: iso(at(now, 12, 14, 6)),
+    created_at: iso(at(now, 380, 9)),
+    updated_at: iso(at(now, 12, 14, 6)),
+  };
+
+  // Two renewals already paid: the billing history a shop can point at when a
+  // deduction is questioned.
+  const subscriptionPayments: SubscriptionPayment[] = [
+    {
+      id: "subpay_0002", business_id: BUSINESS_ID, subscription_id: subscription.id,
+      amount_ugx: 49_000, method: "mtn_momo", status: "confirmed",
+      payer_phone: "+256772401882", provider_tx_id: "MP241206.1412.A88213",
+      period_start: iso(at(now, 12, 0)), period_end: iso(at(now, -18, 0)),
+      requested_by: "usr_owner", confirmed_by: null, confirmed_at: iso(at(now, 12, 14, 6)),
+      failure_reason: null, note: "Renewal confirmed by platform",
+      created_at: iso(at(now, 12, 14, 2)), updated_at: iso(at(now, 12, 14, 6)),
+    },
+    {
+      id: "subpay_0001", business_id: BUSINESS_ID, subscription_id: subscription.id,
+      amount_ugx: 49_000, method: "airtel_money", status: "confirmed",
+      payer_phone: "+256772401882", provider_tx_id: "AM241106.0901.B11742",
+      period_start: iso(at(now, 42, 0)), period_end: iso(at(now, 12, 0)),
+      requested_by: "usr_owner", confirmed_by: null, confirmed_at: iso(at(now, 42, 9, 4)),
+      failure_reason: null, note: null,
+      created_at: iso(at(now, 42, 9, 1)), updated_at: iso(at(now, 42, 9, 4)),
+    },
+  ];
+
+  // One conflict the shop reported and the platform closed, one still open —
+  // exactly the state a support desk expects a live shop to be in.
+  const healthLogs: SystemHealthLog[] = [
+    {
+      log_id: "health_0001", business_id: BUSINESS_ID, device_id: DEVICE_IDS.main,
+      app_version: "0.1.0", severity: "warning",
+      error_summary: "Offline sync conflict: stock was already deducted for sale 0007",
+      error_detail: { entity: "stock_movements", op: "op_conflict", retryable: false },
+      resolved_at: iso(at(now, 2, 11)), resolved_by: null,
+      resolution_note: "Stock recounted at the counter; conflict discarded.",
+      created_at: iso(at(now, 3, 16)),
+    },
+    {
+      log_id: "health_0002", business_id: BUSINESS_ID, device_id: DEVICE_IDS.manager,
+      app_version: "0.1.0", severity: "warning",
+      error_summary: "MoMo webhook not received: transaction MP241206.1633.C55012",
+      error_detail: { provider: "mtn_momo", transaction_id: "MP241206.1633.C55012" },
+      resolved_at: null, resolved_by: null, resolution_note: null,
+      created_at: iso(at(now, 1, 9)),
+    },
+  ];
+
   return {
     businesses: [business], branches, users_roles, categories, products,
     product_units: productUnits, category_templates: CATEGORY_TEMPLATES,
@@ -1235,6 +1325,10 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     escrow_transactions: escrow, audit_logs: audit, devices,
     tax_obligations: taxObligations, shifts, outbox,
     suppliers, purchase_orders: purchaseOrders,
+    platform_config: [platformConfig],
+    business_subscriptions: [subscription],
+    subscription_payments: subscriptionPayments,
+    system_health_logs: healthLogs,
   };
 }
 

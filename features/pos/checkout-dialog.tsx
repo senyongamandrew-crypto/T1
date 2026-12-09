@@ -8,6 +8,8 @@ import { useI18n } from "@/lib/i18n/provider";
 import { completeSale, isValidUgandanPhone, PosError, type CompletedSale, type TenderInput } from "@/lib/db/pos";
 import { generateOrderRef, generatePin } from "@/lib/pos/pin";
 import { PAYMENT_META } from "@/lib/domain";
+import { PlatformLockedError } from "@/lib/platform/state";
+import { lockMessageKey } from "@/lib/platform/access";
 import { useLabels } from "@/lib/i18n/labels";
 import { ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -40,11 +42,18 @@ export function CheckoutDialog({
   onOpenChange,
   lines,
   onComplete,
+  cashOnly = false,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   lines: CartLine[];
   onComplete: (result: CompletedSale, escrowMeta?: { pin: string; orderRef: string }) => void;
+  /**
+   * Emergency till: the platform is in maintenance, so the only sale that can be
+   * trusted is one paid in cash at the counter. Everything else is hidden, not
+   * merely disabled — a greyed-out MoMo button invites a tap and a support call.
+   */
+  cashOnly?: boolean;
 }) {
   const { t } = useI18n();
   const labels = useLabels();
@@ -135,6 +144,7 @@ export function CheckoutDialog({
               ? { name: buyerName.trim(), phone: buyerPhone }
               : null,
         note: note.trim() || null,
+        emergencyCash: cashOnly,
         escrow: escrowMode
           ? {
               buyer_name: buyerName,
@@ -153,7 +163,14 @@ export function CheckoutDialog({
       onComplete(result, escrowMode ? { pin, orderRef } : undefined);
       onOpenChange(false);
     } catch (err) {
-      if (err instanceof PosError) {
+      if (err instanceof PlatformLockedError) {
+        // The guard fired inside completeSale — the shop changed state between
+        // opening the dialog and pressing Charge (a suspension landed, or the
+        // maintenance window started). Say exactly which, and what to do.
+        toast.error(t(err.code === "maintenance" ? "platform.toastMaintenance" : "platform.toastLocked"), {
+          description: t(lockMessageKey(err.access.lockReason)),
+        });
+      } else if (err instanceof PosError) {
         toast.error(err.code === "stock" ? t("pos.stock") : t("pos.paymentShort"), {
           description: err.message,
         });
@@ -190,7 +207,7 @@ export function CheckoutDialog({
           {!escrowMode ? (
             <>
               <div className="space-y-1.5">
-                {TENDERS.map(({ method, icon: Icon }) => {
+                {(cashOnly ? TENDERS.filter((tender) => tender.method === "cash") : TENDERS).map(({ method, icon: Icon }) => {
                   const meta = PAYMENT_META[method];
                   const value = method === "cash" ? cash : method === "mtn_momo" ? mtn : method === "airtel_money" ? airtel : credit;
                   const setValue = method === "cash" ? setCash : method === "mtn_momo" ? setMtn : method === "airtel_money" ? setAirtel : setCredit;
@@ -381,6 +398,7 @@ export function CheckoutDialog({
             </div>
           )}
 
+          {!cashOnly && (
           <button
             type="button"
             onClick={() => setEscrowMode((v) => !v)}
@@ -412,6 +430,7 @@ export function CheckoutDialog({
               />
             </span>
           </button>
+          )}
 
           <div className="flex gap-2 pt-0.5">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="flex-1">

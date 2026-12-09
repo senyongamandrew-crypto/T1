@@ -14,6 +14,9 @@ import Link from "next/link";
 import { TriangleAlert } from "lucide-react";
 import { useSafeT } from "@/lib/i18n/provider";
 import { Button } from "@/components/ui/button";
+import { getMeta } from "@/lib/db";
+import { logHealth } from "@/lib/db/platform";
+import { SESSION_META_KEY, type DemoSession } from "@/lib/db/seed";
 
 export default function AppError({
   error,
@@ -27,6 +30,23 @@ export default function AppError({
   React.useEffect(() => {
     // Kept as a warning, not a thrown error: the boundary must not loop.
     console.warn("[hax] screen failed", error.message, error.digest ?? "");
+    // And tell the platform. A crash a support desk never hears about is a crash
+    // that happens every day in silence. The report is throttled and, if the
+    // database itself is what failed, it simply does not get written.
+    (async () => {
+      try {
+        const session = await getMeta<DemoSession>(SESSION_META_KEY);
+        await logHealth({
+          business_id: session?.business_id ?? null,
+          device_id: session?.device_id ?? null,
+          severity: "critical",
+          summary: `App crash: ${error.message}`.slice(0, 500),
+          detail: { digest: error.digest ?? null, stack: (error.stack ?? "").slice(0, 4_000) },
+        });
+      } catch {
+        /* the boundary must never throw twice */
+      }
+    })();
   }, [error]);
 
   return (

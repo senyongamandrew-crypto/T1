@@ -10,8 +10,11 @@ console.log(counts);
 
 // unique ids
 for (const [key, rows] of Object.entries(b)) {
-  // Reference rows (category templates) are keyed by `code`, not `id`.
-  const ids = (rows as { id?: string; code?: string }[]).map((r) => r.id ?? r.code ?? "");
+  // Reference rows (category templates) are keyed by `code`; health logs are
+  // keyed by `log_id`, the column name Postgres gives them.
+  const ids = (rows as { id?: string; code?: string; log_id?: string }[]).map(
+    (r) => r.id ?? r.code ?? r.log_id ?? "",
+  );
   check(new Set(ids).size === ids.length, `duplicate ids in ${key}`);
 }
 

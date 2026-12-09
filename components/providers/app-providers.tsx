@@ -7,6 +7,7 @@ import { I18nProvider } from "@/lib/i18n/provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "./theme-provider";
 import { SessionProvider } from "./session-provider";
+import { PlatformProvider } from "./platform-provider";
 import { SyncProvider } from "./sync-provider";
 import { ServiceWorkerRegistrar } from "./sw-registrar";
 
@@ -16,11 +17,13 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       <I18nProvider>
         <TooltipProvider delayDuration={250}>
           <SessionProvider>
-            <SyncProvider>
-              {children}
-              <AppToaster />
-              <ServiceWorkerRegistrar />
-            </SyncProvider>
+            <PlatformProvider>
+              <SyncProvider>
+                {children}
+                <AppToaster />
+                <ServiceWorkerRegistrar />
+              </SyncProvider>
+            </PlatformProvider>
           </SessionProvider>
         </TooltipProvider>
       </I18nProvider>

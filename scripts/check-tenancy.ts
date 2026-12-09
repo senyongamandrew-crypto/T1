@@ -74,6 +74,20 @@ async function main() {
    */
   const GLOBAL_REFERENCE = new Set(["category_templates"]);
 
+  /**
+   * Platform governance (0010_platform.sql): the config is one row for the whole
+   * platform, and the billing tables belong to a business but never to a branch —
+   * a subscription is paid by the shop, not by a counter. They are mirrored here
+   * only so the guardrail works offline; they are not tenant trading rows and
+   * every one of them is read through a policy that names the platform helpers.
+   */
+  const PLATFORM_TABLES = new Set([
+    "platform_config",
+    "business_subscriptions",
+    "subscription_payments",
+    "system_health_logs",
+  ]);
+
   const BUSINESS_WIDE = new Set([
     "businesses",
     "branches",
@@ -94,6 +108,7 @@ async function main() {
   for (const [name, spec] of Object.entries(STORES)) {
     if (name === "meta" || name === "businesses") continue;
     if (GLOBAL_REFERENCE.has(name)) continue;
+    if (PLATFORM_TABLES.has(name)) continue;
     if (!spec.split(",").map((s) => s.trim()).includes("business_id")) missingBusiness.push(name);
     if (!BUSINESS_WIDE.has(name) && !spec.includes("branch_id") && !spec.includes("sale_id")) {
       missingBranch.push(name);

@@ -11,6 +11,7 @@
  */
 import { getDb } from "./index";
 import { newId } from "@/lib/utils";
+import { assertCanWrite } from "@/lib/platform/state";
 import { normalizePhone } from "@/lib/format";
 import { PLAN_META, type UserRole } from "@/lib/domain";
 import type { AuditLog, Branch, Business, Device, OutboxOp, UserRoleRecord } from "@/types/domain";
@@ -89,6 +90,8 @@ export async function updateBusiness(args: {
   patch: BusinessPatch;
   actor: UserRoleRecord;
 }): Promise<Business> {
+  // Platform guardrail (subscription / maintenance). Throws before any write.
+  assertCanWrite("settings");
   const db = getDb();
   const at = nowIso();
   const next: Business = {
@@ -166,6 +169,10 @@ export async function addBranch(args: {
   branch: NewBranch;
   actor: UserRoleRecord;
 }): Promise<Branch> {
+  // Platform guardrail (subscription / maintenance). Throws before any write.
+  assertCanWrite("settings");
+  // Platform guardrail (subscription / maintenance). Throws before any write.
+  assertCanWrite("settings");
   const db = getDb();
   const existing = (await db.branches.where("business_id").equals(args.business.id).toArray()).filter(
     (b) => !b.deleted_at,
@@ -235,6 +242,8 @@ export async function addStaff(args: {
   staff: NewStaff;
   actor: UserRoleRecord;
 }): Promise<UserRoleRecord> {
+  // Platform guardrail (subscription / maintenance). Throws before any write.
+  assertCanWrite("settings");
   const db = getDb();
   const phone = normalizePhone(args.staff.phone);
   if (phone.length !== 12) throw new SettingsError("invalid", "phone");
@@ -302,6 +311,8 @@ export async function revokeDevice(args: {
   currentDeviceId: string | null;
   actor: UserRoleRecord;
 }): Promise<Device | null> {
+  // Platform guardrail (subscription / maintenance). Throws before any write.
+  assertCanWrite("settings");
   const db = getDb();
   if (!args.deviceId || args.deviceId === args.currentDeviceId) return null;
   const row = await db.devices.get(args.deviceId);
@@ -337,6 +348,8 @@ export async function setStaffActive(args: {
   active: boolean;
   actor: UserRoleRecord;
 }): Promise<UserRoleRecord | null> {
+  // Platform guardrail (subscription / maintenance). Throws before any write.
+  assertCanWrite("settings");
   const db = getDb();
   const row = await db.users_roles.get(args.staffId);
   if (!row || row.business_id !== args.business.id) return null;

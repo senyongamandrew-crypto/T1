@@ -405,4 +405,67 @@ insert into audit_logs (
    null,
    now() - interval '2 days' - interval '8 hours');
 
+-- ---------------------------------------------------------------------------
+-- Platform governance (0010_platform.sql)
+--
+-- The demo tenant is a paying pro_shop shop, mid-period, signed up by a field
+-- agent. Maintenance is OFF and the minimum app version is low, so the demo is
+-- never gated by the guardrail — the guard's own behaviour is covered by
+-- tests/platform.test.ts and scripts/check-platform.ts.
+-- ---------------------------------------------------------------------------
+insert into platform_config (
+  id, maintenance_mode, maintenance_message, maintenance_ends_at,
+  min_supported_app_version, announcement_banner, support_phone
+) values (
+  'platform', false, null, null, '0.1.0', null, null
+)
+on conflict (id) do nothing;
+
+insert into business_subscriptions (
+  business_id, plan_tier, status, billing_cycle, trial_ends_at,
+  current_period_start, current_period_end, amount_ugx, balance_ugx,
+  sms_credits_balance, sms_credits_reset_at, onboarded_by_agent_code, last_payment_at
+) values (
+  'aaaaaaaa-0000-4000-8000-000000000001', 'pro_shop', 'active', 'monthly', null,
+  now() - interval '12 days', now() + interval '18 days', 49000, 0,
+  214, now() + interval '18 days', 'AGT-KLA-014', now() - interval '12 days'
+)
+on conflict (business_id) do update
+  set plan_tier = excluded.plan_tier,
+      status = excluded.status,
+      current_period_start = excluded.current_period_start,
+      current_period_end = excluded.current_period_end,
+      amount_ugx = excluded.amount_ugx,
+      balance_ugx = excluded.balance_ugx,
+      sms_credits_balance = excluded.sms_credits_balance,
+      onboarded_by_agent_code = excluded.onboarded_by_agent_code,
+      updated_at = now();
+
+insert into subscription_payments (
+  business_id, subscription_id, amount_ugx, method, status, payer_phone,
+  provider_tx_id, period_start, period_end, confirmed_at, note, created_at
+)
+select
+  'aaaaaaaa-0000-4000-8000-000000000001',
+  s.id, 49000, 'mtn_momo', 'confirmed', '+256772401882',
+  'MP241206.1412.A88213', now() - interval '12 days', now() + interval '18 days',
+  now() - interval '12 days', 'Renewal confirmed by platform', now() - interval '12 days'
+from business_subscriptions s
+where s.business_id = 'aaaaaaaa-0000-4000-8000-000000000001'
+on conflict (provider_tx_id) do nothing;
+
+insert into system_health_logs (
+  business_id, device_id, app_version, severity, error_summary, error_detail,
+  resolved_at, resolution_note, created_at
+) values
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'dev_techo_kkb', '0.1.0', 'warning',
+   'MoMo webhook not received: transaction MP241206.1633.C55012',
+   '{"provider": "mtn_momo", "transaction_id": "MP241206.1633.C55012"}'::jsonb,
+   null, null, now() - interval '1 day'),
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'dev_samsung_nkw', '0.1.0', 'warning',
+   'Offline sync conflict: stock was already deducted for sale 0007',
+   '{"entity": "stock_movements", "retryable": false}'::jsonb,
+   now() - interval '2 days', 'Stock recounted at the counter; conflict discarded.',
+   now() - interval '3 days');
+
 commit;

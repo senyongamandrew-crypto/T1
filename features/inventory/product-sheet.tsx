@@ -19,6 +19,7 @@
 import * as React from "react";
 import { Check, Package, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { platformErrorText } from "@/lib/platform/messages";
 import { useI18n } from "@/lib/i18n/provider";
 import { useSession } from "@/components/providers/session-provider";
 import { ugxPlain } from "@/lib/format";
@@ -410,7 +411,7 @@ export function ProductSheet({
       });
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof CatalogError ? err.message : t("err.generic"));
+      toast.error(platformErrorText(err, t) ?? (err instanceof CatalogError ? err.message : t("err.generic")));
     } finally {
       setBusy(false);
     }

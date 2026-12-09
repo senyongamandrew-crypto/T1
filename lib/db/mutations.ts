@@ -11,6 +11,7 @@
 import { getDb } from "./index";
 import { enqueue } from "./sync";
 import { newId } from "@/lib/utils";
+import { assertCanWrite } from "@/lib/platform/state";
 import { verdictOf, VARIANCE_THRESHOLD } from "@/lib/shifts";
 import type { PaymentMethod, UserRole } from "@/lib/domain";
 import type {
@@ -92,6 +93,8 @@ export async function recordExpense(args: Ctx & {
   paid_to?: string | null;
   method?: PaymentMethod;
 }): Promise<{ id: string }> {
+  // Platform guardrail (subscription / maintenance). Throws before any write.
+  assertCanWrite("ledger");
   const db = getDb();
   const id = newId("exp");
   const at = nowIso();
@@ -178,6 +181,8 @@ export async function recordCreditPayment(args: Ctx & {
   method: PaymentMethod;
   note?: string;
 }): Promise<{ balance_after: number; overpaid: number }> {
+  // Platform guardrail (subscription / maintenance). Throws before any write.
+  assertCanWrite("ledger");
   const db = getDb();
   const at = nowIso();
   const amount = Math.round(args.amount);
@@ -282,6 +287,8 @@ export async function recordCreditPayment(args: Ctx & {
 /* -------------------------------------------------------------------------- */
 
 export async function openShift(args: Ctx & { opening_float: number }): Promise<{ id: string }> {
+  // Platform guardrail (subscription / maintenance). Throws before any write.
+  assertCanWrite("shift");
   const db = getDb();
   const id = newId("shift");
   const at = nowIso();
@@ -349,6 +356,8 @@ export async function closeShift(args: Ctx & {
   status: "closed" | "flagged";
   requiresReview: boolean;
 }> {
+  // Platform guardrail (subscription / maintenance). Throws before any write.
+  assertCanWrite("shift");
   const db = getDb();
   const at = nowIso();
   const verdict = verdictOf(args.counted_cash, args.expected_cash);

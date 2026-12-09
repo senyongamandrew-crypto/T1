@@ -16,6 +16,7 @@
  */
 import { getDb } from "./index";
 import { newId } from "@/lib/utils";
+import { assertCanWrite } from "@/lib/platform/state";
 import { can } from "@/lib/rbac";
 import type { PaymentMethod, UserRole } from "@/lib/domain";
 import type { ParsedMomo } from "@/lib/ledgers/parse-momo";
@@ -109,6 +110,8 @@ export type SaveMomoInput = {
 };
 
 export async function saveMomoMessage(input: SaveMomoInput): Promise<MomoMessage> {
+  // Platform guardrail (subscription / maintenance). Throws before any write.
+  assertCanWrite("ledger");
   const { ctx, parsed } = input;
   if (!can(ctx.role, "momo.reconcile")) {
     throw new LedgerError("permission", "Only an Owner or Manager can reconcile mobile money.");
@@ -189,6 +192,8 @@ export async function applyMomoMatch(args: {
   message: MomoMessage;
   match: MatchSelection;
 }): Promise<ApplyResult> {
+  // Platform guardrail (subscription / maintenance). Throws before any write.
+  assertCanWrite("ledger");
   const { ctx, message, match } = args;
   if (!can(ctx.role, "momo.reconcile")) {
     throw new LedgerError("permission", "Only an Owner or Manager can reconcile mobile money.");
@@ -463,6 +468,8 @@ export async function ignoreMomoMessage(args: {
   message: MomoMessage;
   reason?: string;
 }): Promise<void> {
+  // Platform guardrail (subscription / maintenance). Throws before any write.
+  assertCanWrite("ledger");
   const { ctx, message } = args;
   const db = getDb();
   const at = nowIso();
@@ -500,6 +507,8 @@ export async function logReminderSent(args: {
   message: string;
   balance: number;
 }): Promise<void> {
+  // Platform guardrail (subscription / maintenance). Throws before any write.
+  assertCanWrite("ledger");
   const db = getDb();
   const entry = audit({
     ctx: args.ctx,

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { ReceiptText } from "lucide-react";
 import { toast } from "sonner";
+import { platformErrorText } from "@/lib/platform/messages";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
 import { recordExpense } from "@/lib/db/mutations";
@@ -76,7 +77,7 @@ export function ExpenseDialog({
       onOpenChange(false);
     } catch (err) {
       toast.error(t("err.expense"), {
-        description: err instanceof Error ? err.message : undefined,
+        description: platformErrorText(err, t) ?? (err instanceof Error ? err.message : undefined),
       });
     } finally {
       setSaving(false);

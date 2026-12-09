@@ -18,6 +18,7 @@
  */
 import { getDb } from "./index";
 import { newId } from "@/lib/utils";
+import { assertCanWrite } from "@/lib/platform/state";
 import { can } from "@/lib/rbac";
 import { nextPoNo } from "@/lib/inventory/purchase-order";
 import {
@@ -170,6 +171,8 @@ export type ReceiveStockResult = {
 };
 
 export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveStockResult> {
+  // Platform guardrail (subscription / maintenance). Throws before any write.
+  assertCanWrite("stock");
   const { ctx, lines } = input;
   if (!can(ctx.role, "stock.adjust")) {
     throw new InventoryError("permission", "Only an Owner or Manager can receive stock.");
@@ -505,6 +508,8 @@ function describeWastageLines(
 }
 
 export async function recordWastage(input: WastageInput): Promise<WastageResult> {
+  // Platform guardrail (subscription / maintenance). Throws before any write.
+  assertCanWrite("stock");
   const { ctx } = input;
   if (!can(ctx.role, "stock.adjust")) {
     throw new InventoryError("permission", "Only an Owner or Manager can write off stock.");
@@ -691,6 +696,8 @@ export function canOrderSupplies(role: UserRole): boolean {
 
 /** Persists the order in the PO book. Status is `sent` only for real channels. */
 export async function createPurchaseOrder(input: CreatePurchaseOrderInput): Promise<PurchaseOrder> {
+  // Platform guardrail (subscription / maintenance). Throws before any write.
+  assertCanWrite("stock");
   const { ctx } = input;
   if (!canOrderSupplies(ctx.role)) {
     throw new InventoryError("permission", "Only the Owner can send supplier orders.");
@@ -762,6 +769,8 @@ export async function markOrderSent(args: {
   order: PurchaseOrder;
   channel: PurchaseOrderChannel;
 }): Promise<PurchaseOrder> {
+  // Platform guardrail (subscription / maintenance). Throws before any write.
+  assertCanWrite("stock");
   const db = getDb();
   const at = nowIso();
   const updated: PurchaseOrder = {
@@ -796,6 +805,8 @@ export async function markOrderReceived(args: {
   ctx: InventoryCtx;
   order: PurchaseOrder;
 }): Promise<PurchaseOrder> {
+  // Platform guardrail (subscription / maintenance). Throws before any write.
+  assertCanWrite("stock");
   const db = getDb();
   const at = nowIso();
   const updated: PurchaseOrder = {

@@ -9,7 +9,8 @@
  */
 
 import * as React from "react";
-import { Check, Loader2, Plus, X } from "lucide-react";
+import { useLiveQuery } from "dexie-react-hooks";
+import { Check, HandCoins, Loader2, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
@@ -17,14 +18,28 @@ import { useFormat } from "@/lib/i18n/format";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { usePlatform } from "@/components/providers/platform-provider";
+import { RenewalPanel } from "@/components/platform/subscription-lock";
+import { paymentHistory } from "@/lib/db/platform";
+import { platformErrorText } from "@/lib/platform/messages";
+import { ugx } from "@/lib/format";
 import { BUSINESS_CATEGORIES, PLAN_META } from "@/lib/domain";
 import { categoryLabelKey } from "@/lib/onboarding/categories";
 import {
   SettingsError, addBranch, addStaff, setReceiptFooter, updateBusiness,
 } from "@/lib/db/settings";
-import type { Business, UserRoleRecord } from "@/types/domain";
+import type { Business, SubscriptionPayment, UserRoleRecord } from "@/types/domain";
 
 function errText(err: unknown, t: (k: never, v?: never) => string): string {
+  const locked = platformErrorText(err, t as (k: never) => string);
+  if (locked) return locked;
   if (err instanceof SettingsError) {
     const map: Record<string, string> = {
       plan_limit: "err.planLimit",
@@ -423,6 +438,162 @@ export function PlanCard() {
           </span>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ subscription */
+
+/**
+ * The platform side of "plan": what the shop pays, when it is due, how many
+ * automated ebanja reminder SMS are left, and who signed them up.
+ *
+ * `PlanCard` above answers "what am I allowed to do". This card answers "what do
+ * I owe and how do I pay it" — the two questions are different, which is why
+ * they are different rows in the database.
+ */
+export function SubscriptionCard() {
+  const { t } = useI18n();
+  const fmt = useFormat();
+  const { business } = useSession();
+  const { access, subscription, pending } = usePlatform();
+  const [renewOpen, setRenewOpen] = React.useState(false);
+
+  const payments = useLiveQuery(
+    async () => (business ? paymentHistory(business.id, 3) : []),
+    [business?.id],
+    [] as SubscriptionPayment[],
+  );
+
+  if (!business) return null;
+
+  const status = access.subscription.status;
+  const statusLabel =
+    status === "active"
+      ? t("platform.statusActive")
+      : status === "trialing"
+        ? t("platform.statusTrialing")
+        : status === "past_due"
+          ? t("platform.statusPastDue")
+          : status === "suspended"
+            ? t("platform.statusSuspended")
+            : t("platform.statusUnlinked");
+
+  const tier = access.subscription.tier;
+
+  return (
+    <div className="space-y-2 border-t p-3.5">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[12.5px] font-bold">
+              {tier === "free_starter"
+                ? t("platform.tierFree")
+                : tier === "pro_shop"
+                  ? t("platform.tierPro")
+                  : tier === "enterprise_branch"
+                    ? t("platform.tierEnterprise")
+                    : t("platform.statusUnlinked")}
+            </span>
+            <Badge
+              variant={status === "active" ? "success" : status === "suspended" ? "danger" : "warning"}
+              size="sm"
+            >
+              {statusLabel}
+            </Badge>
+            {pending.length > 0 && (
+              <Badge variant="muted" size="sm">{t("platform.pendingConfirm")}</Badge>
+            )}
+          </div>
+          <div className="mt-0.5 text-[10.5px] text-muted-foreground">
+            {subscription?.billing_cycle === "annual" ? t("platform.cycleAnnual") : t("platform.cycleMonthly")}
+            {access.subscription.periodEndsAt
+              ? ` · ${t("platform.periodEnds", { date: fmt.date(access.subscription.periodEndsAt) })}`
+              : ""}
+          </div>
+        </div>
+        <div className="shrink-0 text-right">
+          <div className="text-[12.5px] font-bold tabular">{ugx(subscription?.amount_ugx ?? 0)}</div>
+          {access.subscription.balanceOwed > 0 && (
+            <div className="text-[9.5px] font-semibold text-warning tabular">
+              {t("platform.balanceShort", { amount: ugx(access.subscription.balanceOwed).replace(/^UGX\s?/, "") })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <dl className="grid grid-cols-2 gap-2 text-[11px]">
+        <div className="rounded-lg bg-muted/50 px-2.5 py-1.5">
+          <dt className="text-[9.5px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+            {t("platform.smsLabel")}
+          </dt>
+          <dd className="mt-0.5 font-bold tabular">
+            {access.subscription.smsCredits === null
+              ? "—"
+              : t("platform.smsLeft", { count: access.subscription.smsCredits })}
+          </dd>
+        </div>
+        <div className="rounded-lg bg-muted/50 px-2.5 py-1.5">
+          <dt className="text-[9.5px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+            {t("platform.agentLabel")}
+          </dt>
+          <dd className="mt-0.5 truncate font-bold">
+            {access.subscription.agentCode ?? t("platform.agentNone")}
+          </dd>
+        </div>
+      </dl>
+
+      {payments.length > 0 && (
+        <div className="space-y-1">
+          <div className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+            {t("platform.history")}
+          </div>
+          {payments.map((p) => (
+            <div key={p.id} className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="min-w-0 truncate text-muted-foreground">
+                {fmt.date(p.created_at)} ·{" "}
+                {p.method === "mtn_momo"
+                  ? t("platform.mtn")
+                  : p.method === "airtel_money"
+                    ? t("platform.airtel")
+                    : p.method === "cash"
+                      ? t("platform.cash")
+                      : t("platform.bank")}
+              </span>
+              <span className="shrink-0 font-semibold tabular">{ugx(p.amount_ugx)}</span>
+              <Badge variant={p.status === "confirmed" ? "success" : p.status === "failed" ? "danger" : "muted"} size="sm">
+                {p.status === "confirmed"
+                  ? t("platform.paidConfirmed")
+                  : p.status === "failed"
+                    ? t("platform.paidFailed")
+                    : t("platform.paidPending")}
+              </Badge>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <Button
+        variant={access.state === "ok" ? "outline" : "brand"}
+        size="sm"
+        className="w-full"
+        onClick={() => setRenewOpen(true)}
+      >
+        <HandCoins />
+        {t("platform.renewNow")}
+      </Button>
+
+      <Dialog open={renewOpen} onOpenChange={setRenewOpen}>
+        <DialogContent className="max-w-md p-0">
+          <DialogHeader className="px-4 pt-4">
+            <DialogTitle>{t("platform.renewTitle")}</DialogTitle>
+            <DialogDescription>{t("platform.renewBody")}</DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[70vh] overflow-y-auto">
+            <RenewalPanel />
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

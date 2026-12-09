@@ -24,6 +24,7 @@
 import * as React from "react";
 import { PackagePlus, Plus, Search, Trash2, TriangleAlert, Truck, UserPlus } from "lucide-react";
 import { toast } from "sonner";
+import { platformErrorText } from "@/lib/platform/messages";
 import { useI18n } from "@/lib/i18n/provider";
 import { useSession } from "@/components/providers/session-provider";
 import { ugx, ugxPlain } from "@/lib/format";
@@ -255,7 +256,7 @@ export function IntakeSheet({
       setSupplierPhone("");
       toast.success(t("inv.supplierAdded", { name: supplier.name }));
     } catch (err) {
-      toast.error(err instanceof CatalogError ? err.message : t("err.generic"));
+      toast.error(platformErrorText(err, t) ?? (err instanceof CatalogError ? err.message : t("err.generic")));
     } finally {
       setSupplierBusy(false);
     }
@@ -303,7 +304,8 @@ export function IntakeSheet({
       onOpenChange(false);
     } catch (err) {
       toast.error(
-        err instanceof InventoryError || err instanceof CatalogError ? err.message : t("err.delivery"),
+        platformErrorText(err, t) ??
+          (err instanceof InventoryError || err instanceof CatalogError ? err.message : t("err.delivery")),
       );
     } finally {
       setBusy(false);
