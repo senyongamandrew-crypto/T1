@@ -98,6 +98,41 @@ export function suggestedOrderQuantity(quantity: number, reorderLevel: number): 
   return Math.max(target - Math.max(0, quantity), 1);
 }
 
+/**
+ * How many PACKAGES to order — the number the supplier can actually load.
+ *
+ * `suggestedOrderQuantity` speaks base units, which the wholesaler cannot pick
+ * from a shelf: "24 000 of posho" is not a line item, "12 × 2 Kg" is. So the
+ * shortfall is measured in base units and then rounded UP to whole packs of the
+ * size being ordered — a sack of 50 kg covers a 28 kg gap in one go.
+ */
+export function suggestedOrderPacks(input: {
+  /** Base units on the shelf right now. */
+  stock: number;
+  /** Base units at which the shelf is called low. */
+  reorder: number;
+  /** Base units in one package being ordered. */
+  packSize: number;
+}): number {
+  const packSize = Math.max(1, Math.round(input.packSize));
+  const target = Math.max(1, input.reorder) * 2;
+  // Always at least one pack: a product on the order list is a product the shop
+  // has decided to buy, even if the arithmetic says it is not short yet.
+  const shortfall = Math.max(target - Math.max(0, input.stock), packSize);
+  return Math.max(1, Math.ceil(shortfall / packSize));
+}
+
+/**
+ * What one package costs at a per-base-unit average — the only place buying and
+ * selling prices are allowed to meet. A 2 kg pack of posho averaged at 2.80/g
+ * is a 5 600 pack, and that is the number the shelf, the order and the
+ * write-off all have to agree on.
+ */
+export function packCost(perBaseCost: number, baseUnitMultiplier: number): number {
+  const multiplier = Math.max(1, Math.round(baseUnitMultiplier));
+  return Math.round(Math.max(0, perBaseCost) * multiplier);
+}
+
 /** Cost of a purchase-order basket. */
 export function purchaseOrderTotal(items: { quantity: number; unit_cost: number }[]): number {
   return items.reduce((sum, item) => sum + Math.round(item.quantity) * Math.round(item.unit_cost), 0);

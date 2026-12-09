@@ -3,7 +3,14 @@
 import * as React from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { getDb } from "@/lib/db";
-import { marginPct, expiryState, stockStatus, daysToExpiry, type ExpiryState } from "@/lib/inventory/costing";
+import {
+  marginPct,
+  packCost,
+  expiryState,
+  stockStatus,
+  daysToExpiry,
+  type ExpiryState,
+} from "@/lib/inventory/costing";
 import { basePerPackage } from "@/lib/inventory/units";
 import type {
   Category,
@@ -28,9 +35,19 @@ export type InventoryRow = {
   display_qty: string;
   display_unit: string;
   reorder_level: number;
+  /** Weighted average cost of one BASE unit, whole shillings (display only). */
   avg_cost: number;
   /** The same cost to four decimals — what a delivery is blended against. */
   avg_cost_per_base_unit: number;
+  /** Base units in the default sell package ("2 Kg" = 2 000). */
+  pack_size: number;
+  /** What one default pack cost at the average price — the shop's "buying". */
+  avg_cost_pack: number;
+  /** What one default pack sells for — so buying, selling and margin agree. */
+  avg_sell_pack: number;
+  /** Packs on the shelf, and the reorder point said in packs. */
+  stock_packs: number;
+  reorder_packs: number;
   expiry_date: string | null;
   expiry: ExpiryState;
   days_left: number | null;
@@ -70,6 +87,11 @@ export type InventoryData = {
     openOrders: number;
   };
 };
+
+/** The unit a leftover base quantity is said in. */
+function remainderUnit(amount: number, baseUnit: string): string {
+  return `${amount.toLocaleString("en-UG")} ${baseUnit}`;
+}
 
 const WASTAGE_TYPES: StockMovement["movement_type"][] = ["damage", "expiry_writeoff"];
 
@@ -143,8 +165,6 @@ export function useInventoryData(
         const level = levelByProduct.get(product.id);
         const quantity = level?.quantity ?? 0;
         const reorder_level = level?.reorder_level ?? product.reorder_level;
-        const avg_cost = level?.avg_cost_per_base_unit ?? product.cost_price;
-        const avg_cost_per_base_unit = level?.avg_cost_per_base_unit ?? product.cost_price;
         const sold30 = soldByProduct.get(product.id) ?? 0;
         const perDay = sold30 / 30;
         const batch = earliestBatch.get(product.id);
@@ -153,10 +173,16 @@ export function useInventoryData(
         const pack = basePerPackage(product.unit);
         const defaultUnit = (unitsByProduct.get(product.id) ?? []).find((u) => u.is_default_sale_unit);
         const packSize = defaultUnit?.base_unit_multiplier ?? pack;
+        // `product.cost_price` is the price of the product's own pack, so it has
+        // to be divided before it can stand in for a per-base-unit average.
+        const avg_cost_per_base_unit =
+          level?.avg_cost_per_base_unit ?? product.cost_price / Math.max(1, packSize);
+        const avg_cost = avg_cost_per_base_unit;
         const packs = Math.floor(quantity / packSize);
         const leftover = quantity - packs * packSize;
-        const display_qty = leftover > 0 ? `${packs.toLocaleString("en-UG")} + ${leftover} g` : packs.toLocaleString("en-UG");
+        const display_qty = leftover > 0 ? `${packs.toLocaleString("en-UG")} + ${remainderUnit(leftover, product.base_unit)}` : packs.toLocaleString("en-UG");
         const display_unit = defaultUnit?.unit_name ?? product.unit;
+        const sellPrice = defaultUnit?.retail_price ?? product.sell_price;
         return {
           product,
           quantity,
@@ -165,15 +191,20 @@ export function useInventoryData(
           reorder_level,
           avg_cost,
           avg_cost_per_base_unit,
+          pack_size: packSize,
+          avg_cost_pack: packCost(avg_cost_per_base_unit, packSize),
+          avg_sell_pack: sellPrice,
+          stock_packs: packs,
+          reorder_packs: Math.max(0, Math.ceil(reorder_level / Math.max(1, packSize))),
           expiry_date: batch?.expiry_date ?? null,
           expiry: expiryState(batch?.expiry_date ?? null, now),
           days_left: daysToExpiry(batch?.expiry_date ?? null, now),
           status: stockStatus(quantity, reorder_level),
-          margin: marginPct(avg_cost * packSize, product.sell_price),
+          margin: marginPct(avg_cost_per_base_unit * packSize, sellPrice),
           sold30,
           cover_days: perDay > 0 ? Math.round(quantity / perDay) : null,
           value_cost: Math.round(quantity * avg_cost),
-          value_retail: Math.round((quantity / packSize) * (defaultUnit?.retail_price ?? product.sell_price)),
+          value_retail: Math.round((quantity / packSize) * sellPrice),
         };
       })
       .sort((a, b) => {

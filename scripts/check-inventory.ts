@@ -28,10 +28,15 @@ async function main() {
     receiveStock, recordWastage, createPurchaseOrder, markOrderReceived, InventoryError,
   } = await import("../lib/db/inventory");
   const { completeSale } = await import("../lib/db/pos");
-  const { weightedAverageCost, marginPct, suggestedOrderQuantity, expiryState, daysToExpiry, stockStatus } =
-    await import("../lib/inventory/costing");
+  const {
+    weightedAverageCost, marginPct, suggestedOrderQuantity, suggestedOrderPacks, packCost,
+    expiryState, daysToExpiry, stockStatus,
+  } = await import("../lib/inventory/costing");
   const { buildPurchaseOrderMessage, nextPoNo, whatsappHref } = await import("../lib/inventory/purchase-order");
-  const { startUssd, ussdInput, ussdSucceeded, ussdScreen, USSD_CODE } = await import("../lib/inventory/ussd");
+  const { startUssd, ussdInput, ussdSucceeded, ussdScreen, USSD_CODE, USSD_IS_PLACEHOLDER } =
+    await import("../lib/inventory/ussd");
+  const { whatsappUrl, smsUrl, gatewayRequest, toMsisdn, DEMO_GATEWAY_CODE, GATEWAY_PLACEHOLDER, TRANSPORT_STATUS } =
+    await import("../lib/inventory/gateway");
 
   await seedDatabase(true);
   const db = getDb();
@@ -249,6 +254,48 @@ async function main() {
     ctx, supplier: situku, items: poItems, channel: "ussd", message, poNo: "PO-0004",
   });
   ok("USSD order is stored with its channel", ussdPo.channel === "ussd" && ussdPo.status === "sent");
+
+  /* ------------------------ 8a · how the order leaves the shop (transports) */
+  const dispatch = {
+    poNo: "PO-0004", supplierName: situku.name, phone: situku.phone,
+    message, itemCount: poItems.length, total: sent.total,
+  };
+  ok("a phone number becomes a wa.me number", toMsisdn("0772 334 455") === "256772334455", toMsisdn("0772 334 455"));
+  ok(
+    "whatsapp carries the exact PO text",
+    whatsappUrl(dispatch).startsWith("https://wa.me/256772334455?text=") &&
+      whatsappUrl(dispatch).includes("PURCHASE%20ORDER%20PO-0003"),
+    whatsappUrl(dispatch).slice(0, 48),
+  );
+  ok(
+    "SMS needs no data — it fills the handset's messaging app",
+    smsUrl(dispatch).startsWith("sms:+256772334455?body=") && smsUrl(dispatch).includes("PURCHASE%20ORDER"),
+    smsUrl(dispatch).slice(0, 44),
+  );
+  ok(
+    "the USSD code is declared a placeholder, not a live shortcode",
+    GATEWAY_PLACEHOLDER === true &&
+      USSD_IS_PLACEHOLDER === true &&
+      USSD_CODE === DEMO_GATEWAY_CODE &&
+      TRANSPORT_STATUS.ussd === "placeholder" &&
+      TRANSPORT_STATUS.whatsapp === "live" &&
+      TRANSPORT_STATUS.sms === "handset",
+    `${DEMO_GATEWAY_CODE} · ${TRANSPORT_STATUS.ussd}`,
+  );
+  const payload = gatewayRequest(dispatch, { sessionId: "sess-7741", trail: ["1", "1", "1"] });
+  ok(
+    "the gateway payload is the /ussd contract a provider expects",
+    payload.serviceCode === USSD_CODE &&
+      payload.sessionId === "sess-7741" &&
+      payload.phoneNumber === "256772334455" &&
+      payload.text === "1*1*1" &&
+      payload.placeholder === true,
+    `${payload.serviceCode} · ${payload.sessionId} · ${payload.text}`,
+  );
+  ok(
+    "the demo session says on screen that it is a demo",
+    ussdScreen(startUssd({ poNo: "PO-0004", supplierName: situku.name, itemCount: 1, total: 1 })).join(" ").includes("demo"),
+  );
 
   const poAudit = (await db.audit_logs.toArray()).filter((a) => a.table_name === "purchase_orders");
   ok("every order is audited", poAudit.length >= 3, `${poAudit.length} rows`);
@@ -504,6 +551,121 @@ async function main() {
     expiryAccepted = false;
   }
   ok("the same product is accepted with a date", expiryAccepted);
+
+  /* ------------------------- 8d · ordering and writing off by the package */
+  // The shelf says 12 kg of posho against a 20 kg reorder point. The rule tops
+  // the shelf back up to twice that point — 40 kg — so the gap is 28 kg: one
+  // 50 kg sack, or fourteen 2 kg packs. Both whole, because nobody loads a
+  // fraction of a sack onto a boda.
+  ok(
+    "a sack covers a two-thirds-empty shelf in one pack",
+    suggestedOrderPacks({ stock: 12_000, reorder: 20_000, packSize: 50_000 }) === 1,
+  );
+  ok(
+    "the same gap in 2 kg packs is fourteen packs",
+    suggestedOrderPacks({ stock: 12_000, reorder: 20_000, packSize: 2_000 }) === 14,
+    String(suggestedOrderPacks({ stock: 12_000, reorder: 20_000, packSize: 2_000 })),
+  );
+  ok(
+    "an order line is never zero packs",
+    suggestedOrderPacks({ stock: 900_000, reorder: 10, packSize: 2_000 }) === 1,
+  );
+  ok(
+    "a pack is priced from the per-gram average",
+    packCost(2.8, 2_000) === 5_600 && packCost(2.8, 50_000) === 140_000,
+    `${packCost(2.8, 2_000)} · ${packCost(2.8, 50_000)}`,
+  );
+
+  const poshoLevel = await levelOf(posho.id);
+  const sackCost = packCost(poshoLevel.avg_cost_per_base_unit, sack.base_unit_multiplier);
+  const packMessage = buildPurchaseOrderMessage({
+    poNo: "PO-0005",
+    businessName: "Ssemakula Hardware",
+    branchName: "Kikuubo",
+    supplier: situku,
+    items: [
+      {
+        product_id: posho.id, name: posho.name, sku: posho.sku, unit: posho.unit,
+        unit_name: sack.unit_name, base_unit_multiplier: sack.base_unit_multiplier,
+        quantity: 2, unit_cost: sackCost,
+      },
+    ],
+    createdAt: new Date("2025-12-06T11:00:00Z"),
+  });
+  ok(
+    "the supplier reads the pack, not the gram",
+    packMessage.includes(`2 × Sack 50kg @ ${sackCost.toLocaleString("en-UG")} = ${(2 * sackCost).toLocaleString("en-UG")}`),
+    packMessage.split("\n").find((l) => l.startsWith("1.")) ?? "",
+  );
+
+  const packPo = await createPurchaseOrder({
+    ctx, supplier: situku, channel: "whatsapp", message: packMessage, poNo: "PO-0005",
+    items: [
+      {
+        product_id: posho.id, name: posho.name, sku: posho.sku, unit: posho.unit,
+        unit_name: sack.unit_name, base_unit_multiplier: sack.base_unit_multiplier,
+        quantity: 2, unit_cost: sackCost,
+      },
+    ],
+  });
+  ok(
+    "a sack order totals two sacks, not two grams",
+    packPo.total === 2 * sackCost,
+    `${packPo.total} vs ${2 * sackCost}`,
+  );
+  ok(
+    "the package is kept on the order line",
+    packPo.items[0].unit_name === "Sack 50kg" && packPo.items[0].base_unit_multiplier === 50_000,
+  );
+
+  // Writing off a torn sack has to leave the shelf, the batches and the audit
+  // trail agreeing on 50 000 g — the same arithmetic a sale and an intake use.
+  const sackWaste = await recordWastage({
+    ctx,
+    lines: [{ product: posho, quantity: 1, unit: sack }],
+    reason: "Sack split open by the rain at the shop front",
+    kind: "damaged",
+  });
+  const poshoWasted = await levelOf(posho.id);
+  ok(
+    "writing off one sack takes 50 000 g off the shelf",
+    poshoWasted.quantity === poshoLevel.quantity - 50_000,
+    `${poshoLevel.quantity} → ${poshoWasted.quantity}`,
+  );
+  ok(
+    "the write-off is valued at the pack's average cost",
+    sackWaste.writtenOffValue === sackCost,
+    `${sackWaste.writtenOffValue} vs ${sackCost}`,
+  );
+  const poshoBatchesWasted = await db.stock_batches
+    .where("[branch_id+product_id]")
+    .equals([ctx.branch_id, posho.id])
+    .toArray();
+  ok(
+    "batches and shelf still agree after a write-off in sacks",
+    poshoBatchesWasted.reduce((sum, b) => sum + b.remaining_base_qty, 0) === poshoWasted.quantity,
+  );
+
+  const sackAudit = (await db.audit_logs.toArray()).find((a) => a.id === sackWaste.auditId);
+  ok(
+    "the sack write-off names the pack and the reason",
+    sackAudit?.reason?.includes("rain") === true &&
+      (sackAudit?.after as any)?.lines?.[0]?.unit === "Sack 50kg",
+    JSON.stringify((sackAudit?.after as any)?.lines?.[0] ?? null),
+  );
+
+  let oversizedSack: unknown = null;
+  try {
+    await recordWastage({
+      ctx,
+      lines: [{ product: posho, quantity: 99, unit: sack }],
+      reason: "Counting the bags wrong at closing time",
+      kind: "lost",
+    });
+  } catch (err) {
+    oversizedSack = err;
+  }
+  ok("writing off more sacks than exist is refused", oversizedSack instanceof InventoryError);
 
   /* --------------------------------------------------- 9 · sync + totals */
   const pending = (await db.outbox.toArray()).filter((op) => op.status === "pending");

@@ -294,7 +294,12 @@ export function StockScreen() {
             {/* desktop column labels */}
             <div className="hidden items-center gap-2 border-b bg-muted/40 px-3 py-1.5 text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground lg:flex">
               <span className="flex-1">{t("inv.product")}</span>
-              <span className="w-24 text-right">{t("inv.buying")}</span>
+              <span className="w-24 text-right">
+              {t("inv.buying")}
+              <span className="ml-1 font-medium normal-case tracking-normal text-muted-foreground/70">
+                / {t("inv.unit").toLowerCase()}
+              </span>
+            </span>
               <span className="w-24 text-right">{t("inv.selling")}</span>
               <span className="w-16 text-right">{t("inv.margin")}</span>
               <span className="w-20 text-right">{t("inv.onHand")}</span>
@@ -444,11 +449,11 @@ function StockRow({
               </Badge>
             )}
           </div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-muted-foreground">
             <span className="font-mono text-[9.5px] uppercase">{row.product.sku}</span>
             <span>·</span>
             <span>
-              {t("inv.reorderAt", { count: row.reorder_level })}
+              {t("inv.reorderAtPacks", { count: row.reorder_packs, unit: row.display_unit })}
             </span>
             {row.cover_days !== null && (
               <>
@@ -464,12 +469,15 @@ function StockRow({
         {/* desktop money columns */}
         <div className="hidden items-center gap-2 lg:flex">
           <div className="w-24 text-right">
-            <p className="text-[11.5px] font-semibold tabular">
-              {costVisible ? ugxPlain(row.avg_cost) : "•••"}
+            <p
+              className="text-[11.5px] font-semibold tabular"
+              title={`${ugxPlain(row.avg_cost)} ${t("inv.perBaseUnit", { unit: row.product.base_unit })}`}
+            >
+              {costVisible ? ugxPlain(row.avg_cost_pack) : "•••"}
             </p>
           </div>
           <div className="w-24 text-right">
-            <p className="text-[11.5px] font-semibold tabular">{ugxPlain(row.product.sell_price)}</p>
+            <p className="text-[11.5px] font-semibold tabular">{ugxPlain(row.avg_sell_pack)}</p>
           </div>
           <div className="w-16 text-right">
             <p
@@ -552,10 +560,15 @@ function StockRow({
       <div className="mt-1.5 flex items-center gap-3 pl-11 text-[10.5px] lg:hidden">
         <span className="text-muted-foreground">
           {t("inv.buying")}{" "}
-          <b className="tabular text-foreground">{costVisible ? ugxPlain(row.avg_cost) : "•••"}</b>
+          <b
+            className="tabular text-foreground"
+            title={`${ugxPlain(row.avg_cost)} ${t("inv.perBaseUnit", { unit: row.product.base_unit })}`}
+          >
+            {costVisible ? ugxPlain(row.avg_cost_pack) : "•••"}
+          </b>
         </span>
         <span className="text-muted-foreground">
-          {t("inv.selling")} <b className="tabular text-foreground">{ugxPlain(row.product.sell_price)}</b>
+          {t("inv.selling")} <b className="tabular text-foreground">{ugxPlain(row.avg_sell_pack)}</b>
         </span>
         <span className="text-muted-foreground">
           {t("inv.margin")}{" "}

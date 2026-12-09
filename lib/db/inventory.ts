@@ -495,6 +495,15 @@ const WASTAGE_MOVEMENT: Record<WastageKind, StockMovement["movement_type"]> = {
   lost: "adjustment",
 };
 
+/** "1 × Sack 50kg + 3 × Half Kg (500g)" — the first two lines, then a count. */
+function describeWastageLines(
+  lines: { quantity: number; unit: string | null; base_qty: number }[],
+): string {
+  const shown = lines.slice(0, 2).map((l) => `${l.quantity} × ${l.unit ?? `${l.base_qty} units`}`);
+  const rest = lines.length - shown.length;
+  return rest > 0 ? `${shown.join(" + ")} + ${rest} more` : shown.join(" + ");
+}
+
 export async function recordWastage(input: WastageInput): Promise<WastageResult> {
   const { ctx } = input;
   if (!can(ctx.role, "stock.adjust")) {
@@ -515,6 +524,8 @@ export async function recordWastage(input: WastageInput): Promise<WastageResult>
   const batchWrites: StockBatch[] = [];
   let value = 0;
   let units = 0;
+  /** Each line as the owner counted it: "1 × Sack 50kg", not "50 000 g". */
+  const lineDetails: { product_id: string; product_name: string; quantity: number; unit: string | null; base_qty: number }[] = [];
 
   for (const line of input.lines) {
     const packs = Math.round(line.quantity);
@@ -545,6 +556,13 @@ export async function recordWastage(input: WastageInput): Promise<WastageResult>
     const avgCostPerBase = level?.avg_cost_per_base_unit ?? line.product.cost_price;
     value += Math.round(qty * avgCostPerBase);
     units += qty;
+    lineDetails.push({
+      product_id: line.product.id,
+      product_name: line.product.name,
+      quantity: packs,
+      unit: pack?.unit_name ?? null,
+      base_qty: qty,
+    });
 
     // FEFO: the stock that dies first is the stock that leaves first. The
     // planner is the same function the till uses, so a write-off and a sale
@@ -619,13 +637,16 @@ export async function recordWastage(input: WastageInput): Promise<WastageResult>
     action: "stock_adjustment",
     table: "stock_movements",
     recordId: movements[0].id,
-    label: `${input.kind === "expired" ? "Expired" : input.kind === "damaged" ? "Damaged" : "Missing"} stock written off · ${units} unit${units === 1 ? "" : "s"} · UGX ${value.toLocaleString("en-UG")}`,
+    label: `${input.kind === "expired" ? "Expired" : input.kind === "damaged" ? "Damaged" : "Missing"} stock written off · ${describeWastageLines(lineDetails)} · UGX ${value.toLocaleString("en-UG")}`,
     before: { units },
     after: {
       units_written_off: units,
       value,
       kind: input.kind,
       products: movements.map((m) => ({ product_id: m.product_id, quantity: m.quantity })),
+      // The pack the owner counted, kept so the audit trail can be read back in
+      // the shop's own words months later.
+      lines: lineDetails,
     },
     reason,
   });

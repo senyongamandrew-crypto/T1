@@ -9,6 +9,7 @@
 
 import { prettyPhone, ugxPlain } from "@/lib/format";
 import { unitLabel, purchaseOrderTotal } from "./costing";
+import { whatsappUrl } from "./gateway";
 import type { PurchaseOrderItem, Supplier } from "@/types/domain";
 
 export type PoMessageInput = {
@@ -41,8 +42,13 @@ export function buildPurchaseOrderMessage(input: PoMessageInput): string {
 
   input.items.forEach((item, index) => {
     const lineTotal = Math.round(item.quantity) * Math.round(item.unit_cost);
+    // "3 × Sack 50kg" is an order the loader can pick; "3 kg" of a product sold
+    // in sacks is a number nobody in the warehouse can act on.
+    const pack = item.unit_name
+      ? `${Math.round(item.quantity)} × ${item.unit_name}`
+      : unitLabel(item.quantity, item.unit);
     lines.push(
-      `${index + 1}. ${item.name} — ${unitLabel(item.quantity, item.unit)} @ ${ugxPlain(item.unit_cost)} = ${ugxPlain(lineTotal)}`,
+      `${index + 1}. ${item.name} — ${pack} @ ${ugxPlain(item.unit_cost)} = ${ugxPlain(lineTotal)}`,
     );
   });
 
@@ -68,9 +74,9 @@ export function buildShortOrderMessage(input: PoMessageInput): string {
 
 /** WhatsApp deep link — works on the phone, degrades to web.whatsapp.com. */
 export function whatsappHref(phone: string, message: string): string {
-  const digits = phone.replace(/\D/g, "");
-  const withCountry = digits.startsWith("256") ? digits : digits.replace(/^0/, "256");
-  return `https://wa.me/${withCountry}?text=${encodeURIComponent(message)}`;
+  // One implementation of the transport, in the gateway adapter — this is the
+  // old name kept for the modules that already import it.
+  return whatsappUrl({ poNo: "", supplierName: "", phone, message, itemCount: 0, total: 0 });
 }
 
 /** A PO number the owner can read over the phone: PO-0007. */

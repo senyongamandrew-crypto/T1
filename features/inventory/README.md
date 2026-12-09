@@ -11,8 +11,8 @@ number changed for a reason.
 | `intake-sheet.tsx` | bulk intake: cartons and sacks in, supplier, invoice total, expiry |
 | `batch-health.tsx` | 30 / 60 / 90-day expiring batches and the capital sitting in them |
 | `wastage-sheet.tsx` | write-off (damage / expiry / missing) |
-| `purchase-order-sheet.tsx` | pick low stock → compose the message → WhatsApp or `*284#` |
-| `ussd-dialog.tsx` | the feature-phone gateway, drawn on screen |
+| `purchase-order-sheet.tsx` | pick low stock → compose the message → WhatsApp, SMS or the demo gateway |
+| `ussd-dialog.tsx` | the feature-phone gateway, drawn on screen and labelled as a demo |
 
 ## The master list
 
@@ -86,14 +86,30 @@ the label on the box describes.
 
 ## Supplier orders
 
-1. The sheet groups what is below its reorder point by supplier and prefills
-   `max(2 × reorder_level − onHand, 1)`.
-2. It composes the exact text a wholesaler will read — itemised, priced, totalled,
-   ending with `Reply OK to confirm. Ref PO-0007`.
-3. **WhatsApp** opens a real `wa.me` link with that text; **`*284#`** drives the
-   same order through a simulated USSD menu for a phone with no data.
+1. The sheet groups what is below its reorder point by supplier. Quantities are
+   in **whole packages from the product's own ladder** — one `Sack 50kg`, or
+   fourteen `2 Kg` packs — never a number of grams: `suggestedOrderPacks()` tops
+   the shelf back up to twice its reorder point and rounds up to the pack being
+   ordered. Each line is priced per pack (`packCost()`), so the total is the
+   money the wholesaler will ask for.
+2. It composes the exact text a wholesaler will read — itemised by pack, priced,
+   totalled, ending with `Reply OK to confirm. Ref PO-0007`.
+3. **WhatsApp** opens a real `wa.me` link with that text. **SMS** opens the
+   handset's messaging app with the same text and records the same order — a
+   phone with no data can still order. **USSD** opens the demo gateway.
 4. Either way the order lands in `purchase_orders` with the channel, timestamp
    and the message as sent, so the shop can prove what it asked for.
+
+### `*284#` is a placeholder, and the UI says so
+
+The shortcode is **not connected to a carrier** in this prototype: no airtime,
+nothing leaves the phone, and the handset frame is labelled `DEMO`. What is real
+is the adapter contract in `lib/inventory/gateway.ts` — `whatsappUrl()`,
+`smsUrl()`, `gatewayRequest()` (`sessionId`, `phoneNumber`, `serviceCode`,
+`text`) and the `TRANSPORT_STATUS` table that marks WhatsApp `live`, SMS
+`handset` and USSD `placeholder`. Pointing a live aggregator (Africa's Talking,
+Yo! Payments) at `gatewayRequest()` replaces the transport; the PO text, the
+menu tree and the audit trail stay as they are.
 
 Owner-only (`supplier.order`): a manager can receive stock and write it off, but
 committing the shop to a supplier's price is the owner's call.

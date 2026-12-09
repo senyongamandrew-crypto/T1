@@ -1,18 +1,23 @@
 /**
- * Simulated *284# supplier gateway.
+ * Demo session for the supplier gateway adapter.
  *
- * Why simulate: most wholesalers in Kikuubo take orders on USSD or a phone call,
- * not on a web form, and the shop's cheapest phone may have no data at all. The
- * session below is the exact menu tree the gateway exposes, driven by a pure
- * reducer so the flow can be tested without a phone or a modem.
+ * The shortcode is a PLACEHOLDER: `*284#` is not connected to a carrier in this
+ * prototype, no airtime is spent and nothing leaves the phone. What is real is
+ * the contract — the menu tree, the keypress trail and the payload a provider
+ * (Africa's Talking, Yo! Payments) expects at its `/ussd` endpoint with
+ * `sessionId` and `text`. `ussdInput()` takes the same "text" the gateway posts.
  *
- * A real gateway (Africa's Talking, Yo! Payments) would post the same payload
- * to /ussd with `sessionId` and `text`; `ussdInput()` takes the same "text"
- * argument. When the gateway exists, swap the reducer for the HTTP call and the
- * screens stay identical.
+ * So the flow can be built, taught and tested today, and connecting a live
+ * gateway is a transport swap, not a rewrite. The adapter contract itself lives
+ * in `lib/inventory/gateway.ts`, which also exports `GATEWAY_PLACEHOLDER` so
+ * every screen that shows a code can label it honestly.
  */
+import { DEMO_GATEWAY_CODE, GATEWAY_PLACEHOLDER } from "./gateway";
 
-export const USSD_CODE = "*284#";
+export const USSD_CODE = DEMO_GATEWAY_CODE;
+
+/** True while the code on screen is a demo, not a live shortcode. */
+export const USSD_IS_PLACEHOLDER = GATEWAY_PLACEHOLDER;
 
 export type UssdStep = "dial" | "menu" | "confirm" | "sending" | "done" | "exit";
 
@@ -48,7 +53,7 @@ export function startUssd(order: UssdOrder): UssdState {
 export function ussdScreen(state: UssdState): string[] {
   switch (state.step) {
     case "dial":
-      return ["HAX Supplier Gateway", "Dial *284# to open"];
+      return ["HAX Supplier Gateway", `Dial ${DEMO_GATEWAY_CODE} to open`, "(demo shortcode)"];
 
     case "menu":
       return [
@@ -70,8 +75,8 @@ export function ussdScreen(state: UssdState): string[] {
         `${state.poNo} delivered to`,
         state.supplierName,
         "",
-        "You will get an SMS when",
-        "the supplier confirms.",
+        "Demo session — the supplier",
+        "connects in production.",
       ];
 
     case "exit":
@@ -155,7 +160,7 @@ export function ussdPayload(state: UssdState, input: { phone: string; sessionId:
   return {
     sessionId: input.sessionId,
     phoneNumber: input.phone,
-    serviceCode: USSD_CODE,
+    serviceCode: DEMO_GATEWAY_CODE,
     text: state.trail.join("*"),
     status: ussdSucceeded(state) ? "sent" : "abandoned",
     poNo: state.poNo,

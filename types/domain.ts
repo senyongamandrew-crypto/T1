@@ -669,9 +669,18 @@ export type PurchaseOrderItem = {
   name: string;
   sku: string;
   unit: ProductUnit;
-  /** Units being ordered (not money) — round numbers, suppliers sell whole packs. */
+  /**
+   * The package being ordered when the product has a ladder ("Sack 50kg",
+   * "Carton (100 pcs)"). Null on older rows, which ordered the product's own
+   * pack. The supplier reads this name out to the loader, so it is part of the
+   * order, not a display detail.
+   */
+  unit_name?: string | null;
+  /** Base units in one ordered package; null = 1. */
+  base_unit_multiplier?: number | null;
+  /** Packages being ordered (not money) — suppliers sell whole packs. */
   quantity: number;
-  /** Expected buying price per unit; the supplier may confirm a different one. */
+  /** Expected buying price per PACKAGE; the supplier may confirm a different one. */
   unit_cost: number;
 };
 

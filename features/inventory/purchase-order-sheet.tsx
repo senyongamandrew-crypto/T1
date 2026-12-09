@@ -14,6 +14,7 @@ import {
   Check,
   ClipboardCopy,
   MessageCircle,
+  MessageSquareText,
   PackageSearch,
   PhoneCall,
   Send,
@@ -24,16 +25,12 @@ import { useI18n } from "@/lib/i18n/provider";
 import { useSession } from "@/components/providers/session-provider";
 import { ugx, ugxPlain } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { suggestedOrderQuantity, unitLabel } from "@/lib/inventory/costing";
-import {
-  buildPurchaseOrderMessage,
-  nextPoNo,
-  supplierContactLine,
-  whatsappHref,
-} from "@/lib/inventory/purchase-order";
+import { packCost, suggestedOrderPacks } from "@/lib/inventory/costing";
+import { buildPurchaseOrderMessage, nextPoNo, supplierContactLine } from "@/lib/inventory/purchase-order";
+import { smsSegments, smsUrl, whatsappUrl } from "@/lib/inventory/gateway";
 import { createPurchaseOrder, InventoryError } from "@/lib/db/inventory";
 import type { InventoryData, InventoryRow } from "./use-inventory-data";
-import type { PurchaseOrderChannel, PurchaseOrderItem } from "@/types/domain";
+import type { ProductSellingUnit, PurchaseOrderChannel, PurchaseOrderItem } from "@/types/domain";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -58,7 +55,9 @@ export function PurchaseOrderSheet({
   const { t } = useI18n();
   const { staff, role, branch, business, requirePermission } = useSession();
   const [supplierId, setSupplierId] = React.useState<string>("");
-  const [picked, setPicked] = React.useState<Record<string, number>>({});
+  // What is ordered, in the package the supplier loads: a number of sacks, not
+  // a number of grams. `unit_id` is a rung from the product's own ladder.
+  const [picked, setPicked] = React.useState<Record<string, { qty: number; unit_id: string }>>({});
   const [note, setNote] = React.useState("");
   const [ussdOpen, setUssdOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
@@ -79,6 +78,43 @@ export function PurchaseOrderSheet({
       }))
       .sort((a, b) => b.rows.length - a.rows.length);
   }, [lowRows, data.supplierById]);
+
+  /** The packages this product can be ordered in, cheapest rung first. */
+  const rungsFor = React.useCallback(
+    (row: InventoryRow): ProductSellingUnit[] =>
+      [...(data.unitsByProduct.get(row.product.id) ?? [])]
+        .filter((u) => u.is_active)
+        .sort((a, b) => a.base_unit_multiplier - b.base_unit_multiplier),
+    [data.unitsByProduct],
+  );
+
+  const rungOf = React.useCallback(
+    (row: InventoryRow, unitId: string): ProductSellingUnit | null =>
+      rungsFor(row).find((u) => u.id === unitId) ?? null,
+    [rungsFor],
+  );
+
+  /** Open a line on the pack the shop sells, with enough packs to cover the gap. */
+  const defaultPick = React.useCallback(
+    (row: InventoryRow, unitId?: string) => {
+      const rungs = rungsFor(row);
+      const unit =
+        (unitId ? rungs.find((u) => u.id === unitId) : null) ??
+        rungs.find((u) => u.is_default_sale_unit) ??
+        rungs[0] ??
+        null;
+      const packSize = unit?.base_unit_multiplier ?? row.pack_size;
+      return {
+        unit_id: unit?.id ?? "",
+        qty: suggestedOrderPacks({
+          stock: row.quantity,
+          reorder: row.reorder_level,
+          packSize,
+        }),
+      };
+    },
+    [rungsFor],
+  );
 
   // Default to the wholesaler who supplies most of the empty shelves.
   React.useEffect(() => {
@@ -101,23 +137,31 @@ export function PurchaseOrderSheet({
       return;
     }
     setPicked(
-      Object.fromEntries(
-        activeGroup.rows.map((row) => [row.product.id, suggestedOrderQuantity(row.quantity, row.reorder_level)]),
-      ),
+      Object.fromEntries(activeGroup.rows.map((row) => [row.product.id, defaultPick(row)])),
     );
-  }, [activeGroup]);
+  }, [activeGroup, defaultPick]);
 
-  const items: PurchaseOrderItem[] = (activeGroup?.rows ?? [])
-    .filter((row) => picked[row.product.id] !== undefined)
-    .map((row) => ({
-      product_id: row.product.id,
-      name: row.product.name,
-      sku: row.product.sku,
-      unit: row.product.unit,
-      quantity: Math.max(0, Math.round(picked[row.product.id] ?? 0)),
-      unit_cost: row.avg_cost,
-    }))
-    .filter((item) => item.quantity > 0);
+  const items: PurchaseOrderItem[] = (activeGroup?.rows ?? []).flatMap((row) => {
+    const pick = picked[row.product.id];
+    if (!pick) return [];
+    const quantity = Math.max(0, Math.round(pick.qty));
+    if (quantity <= 0) return [];
+    const rung = rungOf(row, pick.unit_id);
+    const multiplier = rung?.base_unit_multiplier ?? row.pack_size;
+    return [
+      {
+        product_id: row.product.id,
+        name: row.product.name,
+        sku: row.product.sku,
+        unit: row.product.unit,
+        unit_name: rung?.unit_name ?? row.display_unit,
+        base_unit_multiplier: multiplier,
+        quantity,
+        // The wholesaler quotes a sack or a carton, never a gram.
+        unit_cost: packCost(row.avg_cost_per_base_unit, multiplier),
+      },
+    ];
+  });
 
   const total = items.reduce((s, i) => s + i.quantity * i.unit_cost, 0);
   const poNo = React.useMemo(() => nextPoNo(data.orders), [data.orders]);
@@ -133,6 +177,22 @@ export function PurchaseOrderSheet({
       note,
     });
   }, [poNo, business?.name, branch?.name, supplier, items, note]);
+
+  /**
+   * The order as it leaves the shop. WhatsApp and SMS both carry exactly the
+   * text on screen; the USSD path hands the same message to the demo gateway.
+   */
+  const dispatch = React.useMemo(
+    () => ({
+      poNo,
+      supplierName: supplier?.name ?? "",
+      phone: supplier?.phone ?? "",
+      message,
+      itemCount: items.length,
+      total,
+    }),
+    [poNo, supplier?.name, supplier?.phone, message, items.length, total],
+  );
 
   const reset = () => {
     setNote("");
@@ -185,6 +245,23 @@ export function PurchaseOrderSheet({
     toast.success(t("inv.savedDraft"), { description: `${order.po_no} · ${ugx(order.total)}` });
     reset();
     onOpenChange(false);
+  };
+
+  /**
+   * SMS needs no data and no smartphone: the handset's own messaging app opens
+   * with the PO already typed. A gateway account delivers the same text
+   * server-side without the owner touching the phone.
+   */
+  const sendSms = () => {
+    if (!supplier) return;
+    void persist("sms").then((order) => {
+      if (!order) return;
+      toast.success(t("inv.smsSent", { po: order.po_no, supplier: supplier.name }), {
+        description: t("inv.smsSegments", { count: smsSegments(message) }),
+      });
+      reset();
+      onOpenChange(false);
+    });
   };
 
   const copyMessage = async () => {
@@ -290,11 +367,7 @@ export function PurchaseOrderSheet({
                         return allOn
                           ? {}
                           : Object.fromEntries(
-                              activeGroup.rows.map((r) => [
-                                r.product.id,
-                                prev[r.product.id] ??
-                                  suggestedOrderQuantity(r.quantity, r.reorder_level),
-                              ]),
+                              activeGroup.rows.map((r) => [r.product.id, prev[r.product.id] ?? defaultPick(r)]),
                             );
                       })
                     }
@@ -305,56 +378,100 @@ export function PurchaseOrderSheet({
                 </div>
 
                 {(activeGroup?.rows ?? []).map((row) => {
-                  const on = picked[row.product.id] !== undefined;
-                  const suggested = suggestedOrderQuantity(row.quantity, row.reorder_level);
+                  const pick = picked[row.product.id];
+                  const on = pick !== undefined;
+                  const rungs = rungsFor(row);
+                  const suggested = defaultPick(row).qty;
+                  const rung = on ? rungOf(row, pick.unit_id) : null;
+                  const multiplier = rung?.base_unit_multiplier ?? row.pack_size;
+                  const lineCost = Math.round((pick?.qty ?? 0) * packCost(row.avg_cost_per_base_unit, multiplier));
                   return (
                     <div
                       key={row.product.id}
                       className={cn(
-                        "flex items-center gap-2 rounded-lg border p-2 transition-colors",
+                        "rounded-lg border p-2 transition-colors",
                         on ? "border-foreground/25 bg-card" : "bg-muted/40 opacity-70",
                       )}
                     >
-                      <button
-                        type="button"
-                        aria-pressed={on}
-                        onClick={() =>
-                          setPicked((prev) => {
-                            const next = { ...prev };
-                            if (on) delete next[row.product.id];
-                            else next[row.product.id] = suggested;
-                            return next;
-                          })
-                        }
-                        className={cn(
-                          "flex size-7 shrink-0 items-center justify-center rounded-md border-2",
-                          on ? "border-success bg-success text-white" : "border-input bg-card",
-                        )}
-                      >
-                        {on && <Check className="size-3.5" />}
-                      </button>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[12px] font-semibold leading-tight">{row.product.name}</p>
-                        <p className="text-[9.5px] text-muted-foreground">
-                          {row.quantity} left · {t("inv.reorderAt", { count: row.reorder_level })} ·{" "}
-                          {t("inv.suggested", { count: suggested })}
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          aria-pressed={on}
+                          aria-label={row.product.name}
+                          onClick={() =>
+                            setPicked((prev) => {
+                              const next = { ...prev };
+                              if (on) delete next[row.product.id];
+                              else next[row.product.id] = defaultPick(row);
+                              return next;
+                            })
+                          }
+                          className={cn(
+                            "flex size-11 shrink-0 items-center justify-center rounded-md border-2",
+                            on ? "border-success bg-success text-white" : "border-input bg-card",
+                          )}
+                        >
+                          {on && <Check className="size-4" />}
+                        </button>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[12px] font-semibold leading-tight">{row.product.name}</p>
+                          <p className="text-[9.5px] text-muted-foreground">
+                            {row.stock_packs} × {row.display_unit} ·{" "}
+                            {t("inv.reorderAtPacks", { count: row.reorder_packs, unit: row.display_unit })}
+                          </p>
+                        </div>
+                        <p className="shrink-0 text-right text-[11px] font-bold tabular">
+                          {on ? ugxPlain(lineCost) : "—"}
                         </p>
                       </div>
-                      <Input
-                        type="number"
-                        inputMode="numeric"
-                        min={0}
-                        value={on ? picked[row.product.id] : ""}
-                        disabled={!on}
-                        onChange={(e) =>
-                          setPicked((prev) => ({ ...prev, [row.product.id]: Number(e.target.value) }))
-                        }
-                        placeholder={String(suggested)}
-                        className="h-9 w-16 shrink-0 text-center text-[12px] tabular"
-                      />
-                      <span className="w-8 shrink-0 text-[9px] uppercase text-muted-foreground">
-                        {unitLabel(1, row.product.unit).split(" ")[1]}
-                      </span>
+
+                      {on && (
+                        <div className="mt-1.5 flex items-center gap-1.5 pl-[52px]">
+                          <Input
+                            type="number"
+                            inputMode="numeric"
+                            min={0}
+                            value={pick?.qty ?? ""}
+                            aria-label={`${t("inv.quantity")} — ${row.product.name}`}
+                            onChange={(e) =>
+                              setPicked((prev) => ({
+                                ...prev,
+                                [row.product.id]: {
+                                  unit_id: prev[row.product.id]?.unit_id ?? "",
+                                  qty: Number(e.target.value),
+                                },
+                              }))
+                            }
+                            className="h-9 w-16 shrink-0 text-center text-[12px] tabular"
+                          />
+                          {rungs.length > 1 ? (
+                            <select
+                              value={pick?.unit_id ?? ""}
+                              aria-label={t("inv.orderPack")}
+                              onChange={(e) =>
+                                setPicked((prev) => ({
+                                  ...prev,
+                                  [row.product.id]: defaultPick(row, e.target.value),
+                                }))
+                              }
+                              className="h-9 min-w-0 flex-1 rounded-lg border border-input bg-card px-2 text-[11.5px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                            >
+                              {rungs.map((u) => (
+                                <option key={u.id} value={u.id}>
+                                  {u.unit_name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="text-[11px] font-semibold text-muted-foreground">
+                              × {rung?.unit_name ?? row.display_unit}
+                            </span>
+                          )}
+                          <span className="shrink-0 text-[9.5px] text-muted-foreground tabular">
+                            {t("inv.suggested", { count: suggested })}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -394,7 +511,7 @@ export function PurchaseOrderSheet({
               </div>
               <div className="flex gap-1.5">
                 <a
-                  href={supplier ? whatsappHref(supplier.phone, message) : "#"}
+                  href={supplier ? whatsappUrl(dispatch) : "#"}
                   target="_blank"
                   rel="noreferrer"
                   onClick={(e) => {
@@ -423,6 +540,25 @@ export function PurchaseOrderSheet({
                   <span className="hidden sm:inline">{t("inv.sendUssd")}</span>
                   <span className="sm:hidden">USSD</span>
                 </Button>
+                <a
+                  href={supplier ? smsUrl(dispatch) : "#"}
+                  onClick={(e) => {
+                    if (!supplier || items.length === 0) {
+                      e.preventDefault();
+                      return;
+                    }
+                    sendSms();
+                  }}
+                  aria-disabled={busy || items.length === 0}
+                  title={t("inv.sendSms")}
+                  className={cn(
+                    "inline-flex h-11 items-center justify-center gap-1.5 rounded-lg border bg-card px-2.5 text-[12px] font-semibold transition-colors hover:border-foreground/30",
+                    (busy || items.length === 0) && "pointer-events-none opacity-50",
+                  )}
+                >
+                  <MessageSquareText className="size-4" />
+                  <span className="hidden sm:inline">{t("inv.sendSms")}</span>
+                </a>
                 <Button
                   variant="ghost"
                   size="icon"

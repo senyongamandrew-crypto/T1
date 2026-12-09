@@ -369,9 +369,16 @@ where they would be swapped in:
 
 - **Sync transport** — `lib/db/sync.ts → demoTransport.push`. Point it at
   `supabase.from(op.entity).upsert(op.payload)` and nothing else changes.
-- **USSD gateway** — `lib/growth/ussd.ts`. A real aggregator (Africa's Talking,
-  Yo! Payments) posts `sessionId` + `text` and expects a `CON`/`END` string;
-  `press()` already takes that `text` and returns that string.
+- **USSD gateway** — `lib/growth/ussd.ts` (phone bot) and
+  `lib/inventory/gateway.ts` (supplier orders). **`*284#` is a placeholder
+  shortcode**: no carrier, no airtime, nothing leaves the phone, and both
+  screens are labelled `DEMO`. A real aggregator (Africa's Talking, Yo!
+  Payments) posts `sessionId` + `text` to `/ussd`; `press()` already takes that
+  `text` and returns a `CON`/`END` string, and `gatewayRequest()` already builds
+  the payload — connecting one is a transport swap, not a redesign.
+- **Supplier restock** — WhatsApp restock orders are real (`wa.me` with the PO
+  text already written); SMS hands the same text to the handset's messaging app
+  for a phone with no data. Both record the order with its channel.
 - **EFRIS device** — `fn_queue_efris()` in `0007_growth.sql` is the single write
   path; the fake scheduler that moves `submitted → accepted` is the only part
   still missing.

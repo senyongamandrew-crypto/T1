@@ -1,19 +1,30 @@
 "use client";
 
 /**
- * A feature phone on the screen.
+ * A feature phone on the screen — labelled as a demo, because it is one.
  *
- * The point is not decoration: owners who order by USSD today need to see that
- * the order really left, and staff need to learn the menu without burning
- * airtime. The session logic lives in lib/inventory/ussd.ts and is unit-tested;
- * this file only paints it.
+ * The shortcode is a placeholder (see `lib/inventory/gateway.ts`): no carrier,
+ * no airtime, nothing sent. What the screen proves is the gateway adapter's
+ * menu tree and payload, so staff can be trained on the exact keys they will
+ * press once a real SMS/USSD gateway is connected. The session logic lives in
+ * lib/inventory/ussd.ts and is unit-tested; this file only paints it.
  */
 
 import * as React from "react";
 import { PhoneCall, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n/provider";
 import { cn } from "@/lib/utils";
-import { USSD_CODE, startUssd, ussdInput, ussdOptions, ussdScreen, ussdSucceeded, type UssdState } from "@/lib/inventory/ussd";
+import {
+  USSD_CODE,
+  USSD_IS_PLACEHOLDER,
+  startUssd,
+  ussdInput,
+  ussdOptions,
+  ussdScreen,
+  ussdSucceeded,
+  type UssdState,
+} from "@/lib/inventory/ussd";
+import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
   DialogContent,
@@ -75,11 +86,20 @@ export function UssdDialog({
           <DialogDescription>{t("inv.ussdHint")}</DialogDescription>
         </DialogHeader>
 
+        {USSD_IS_PLACEHOLDER && (
+          <div className="mx-auto mb-1.5 flex w-full max-w-[290px] items-center justify-between gap-2">
+            <Badge variant="muted" size="sm">
+              {t("inv.ussdDemo")}
+            </Badge>
+            <span className="text-[9.5px] text-muted-foreground">{USSD_CODE}</span>
+          </div>
+        )}
+
         <div className="mx-auto w-full max-w-[290px] rounded-[28px] border-[6px] border-[#22201c] bg-[#22201c] p-2 shadow-2xl">
           {/* handset screen */}
           <div className="rounded-[16px] bg-[#d8e8c8] p-3 font-mono text-[12px] leading-[1.45] text-[#14210f]">
             <div className="mb-1 flex items-center justify-between text-[9px] uppercase tracking-wider opacity-70">
-              <span>MTN UG</span>
+              <span>{USSD_IS_PLACEHOLDER ? "DEMO" : "MTN UG"}</span>
               <span>{state.step === "dial" ? "idle" : "session"}</span>
             </div>
             <div className="min-h-[132px] space-y-0.5">
@@ -155,8 +175,8 @@ export function UssdDialog({
           </div>
         </div>
 
-        <p className="mt-2 text-center text-[10px] font-medium text-muted-foreground">
-          {t("inv.ussdHint")}
+        <p className="mx-auto mt-2 max-w-[290px] text-center text-[10px] font-medium leading-snug text-muted-foreground">
+          {t("inv.ussdPlaceholder")}
         </p>
 
         {ussdSucceeded(state) && (
