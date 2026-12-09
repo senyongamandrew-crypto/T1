@@ -1,15 +1,22 @@
 # Publishes the PWA to GitHub Pages on every push to main.
 #
 # This is the *static* build (`HAX_STATIC=1`): Pages serves files, not a Node
-# server, so the export in `out/` is what ships. The app is entirely client-side
-# — its data lives in the phone's IndexedDB — so nothing is lost by that: the
-# same screens, service worker, manifest and install prompt, over HTTPS, at
+# server, so the export in `out/` is what ships. Nothing is lost by that — the app
+# is entirely client-side and its data lives in the phone's IndexedDB — and it
+# arrives over HTTPS, which installation requires:
 #
 #     https://senyongamandrew-crypto.github.io/T1/
 #
-# The `/T1` in that URL is why `HAX_BASE_PATH` exists: a project site is served
-# from a sub-path, so every absolute URL in the app, the manifest and the service
-# worker has to carry the prefix.
+# Two things about Pages that cost an afternoon if you learn them from the errors:
+#
+#   1. A *project* site is served from a sub-path (`/T1/`), not the domain root.
+#      `HAX_BASE_PATH` rewrites the app's own absolute URLs for it (see
+#      `lib/base-path.ts`); Next rewrites `_next/` and its links by itself.
+#      A `<user>.github.io` site lives at the root — drop the variable there.
+#   2. Pages must be switched on once, by a human with admin rights:
+#      Settings → Pages → Build and deployment → Source: **GitHub Actions**.
+#      The workflow token cannot do it, so this workflow does not try; it only
+#      needs to run again afterwards (Actions → Deploy PWA → Re-run all jobs).
 name: Deploy PWA
 
 on:
@@ -29,6 +36,10 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+env:
+  # The sub-path Pages serves this repo from. Empty on a `<user>.github.io` site.
+  HAX_BASE_PATH: /T1
+
 jobs:
   build:
     name: Build the export
@@ -41,15 +52,6 @@ jobs:
           node-version: 22
           cache: npm
 
-      # Reads the sub-path this repo is served from — `/T1` for a project site,
-      # empty for `<user>.github.io`. It cannot *create* the Pages site (that
-      # needs a repo admin, which the workflow token is not); if Pages is off it
-      # warns, and the build below still produces a checkable artifact. Enabling
-      # Pages is a one-time switch in Settings → Pages → Source: GitHub Actions.
-      - name: Configure Pages
-        id: pages
-        uses: actions/configure-pages@v5
-
       - name: Install
         run: npm ci
 
@@ -60,9 +62,6 @@ jobs:
 
       - name: Export the PWA under the Pages sub-path
         run: npm run build:static
-        env:
-          # `/T1` on a project site; empty on a `<user>.github.io` site.
-          HAX_BASE_PATH: ${{ steps.pages.outputs.base_path || '/T1' }}
 
       # Pages runs Jekyll by default, which drops paths starting with `_` — that
       # is every `_next/` asset. This file switches it off.
@@ -81,5 +80,7 @@ jobs:
       name: github-pages
       url: ${{ steps.pages.outputs.page_url }}
     steps:
+      # Fails clearly, and only here, if Pages is still switched off in
+      # Settings → Pages. The build above stays green either way.
       - id: pages
         uses: actions/deploy-pages@v4
