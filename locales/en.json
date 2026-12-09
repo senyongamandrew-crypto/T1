@@ -531,7 +531,7 @@
   "reminder.overdue": "It is {days} days past the agreed date.",
   "reminder.dueSoon": "It is due this week.",
   "reminder.pay": "You can pay {name} on {phone}.",
-  "reminder.thanks": "Thank you {name} for clearing your ebanja balance. You are welcome to buy on credit (kwewola) again.",
+  "reminder.thanks": "Thank you {name} for clearing your ebanja balance. You are welcome to buy on credit again.",
   "reminder.signature": "— {business}",
   "lang.pick": "Choose language",
   "lang.search": "Search by name",
