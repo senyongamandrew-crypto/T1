@@ -2,8 +2,8 @@
 
 Ten Ugandan languages, one engine, no duplicated screens.
 
-Last verified: `npx tsx scripts/check-i18n.ts` → **117 assertions, 0 failures**
-(10 languages · 798 English keys · 2 complete · 8 awaiting review).
+Last verified: `npx tsx scripts/check-i18n.ts` → **120 assertions, 0 failures**
+(10 languages · 802 English keys · 2 complete · 8 awaiting review).
 
 ---
 
@@ -12,12 +12,39 @@ translated too: every `ob.*`, `biz.*`, `plan.*`, `role.*Desc`, `bizcat.*` and
 `preset.*` key exists in English and Luganda, so a signup in Luganda is Luganda
 from the first field to the receipt it prints.
 
+## 0. The one rule: a language you can pick is a language every panel speaks
+
+Per-key fallback is a safety net, not a product behaviour. If a shop picks
+Lusoga and half the screens stay in English, the picker has lied to them — and
+the person least able to work around an English interface is exactly the person
+who chose their own language.
+
+So selection is gated on completeness:
+
+* `LANGUAGES[i].status === "complete"` ⇔ the pack has every reference key.
+  `isAdoptable()` is the single predicate the app uses.
+* A complete pack switches immediately.
+* A draft pack is still **listed** — speakers should see their language coming —
+  but tapping it opens a card with the exact numbers ("Lusoga is 7% translated ·
+  745 of 802 phrases still need a translator") and does not switch. The card also
+  copies `npx tsx scripts/check-i18n.ts --todo xog`, which is the list a
+  translator works from.
+* A device that stored a draft code before the gate existed boots in English and
+  rewrites its cookie, so the badge can never disagree with the screen.
+* The route the pack takes to "complete" is the only route to being selectable:
+  `locales/<code>.json` + `keys:` in the registry, both checked by
+  `check-i18n.ts`.
+
+Today that means English and Luganda are selectable, and the other eight are
+visible with live progress. Adding a language is a data change, not a code
+change: fill the JSON, flip `status`, run the check.
+
 ## 1. What ships
 
 | Code | Language | Native | Region | Keys | Coverage | Status | Speech |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `en` | English | English | national | 798 | 100% | complete | `en-UG` |
-| `lg` | Luganda | Luganda | central | 798 | 100% | complete | — |
+| `en` | English | English | national | 802 | 100% | complete | `en-UG` |
+| `lg` | Luganda | Luganda | central | 802 | 100% | complete | — |
 | `sw` | Kiswahili | Kiswahili | national | 93 | 11% | draft | `sw-KE` |
 | `xog` | Lusoga | Lusoga | eastern | 58 | 7% | draft | — |
 | `nyn` | Runyankore | Runyankore | western | 53 | 6% | draft | — |
@@ -215,7 +242,7 @@ the debtor book and the reminder SMS comes from a key.
 
 ```bash
 npx tsc --noEmit                 # typing is still enforced against en.json
-npx tsx scripts/check-i18n.ts    # 117 assertions + the coverage table
+npx tsx scripts/check-i18n.ts    # 120 assertions + the coverage table
 npx tsx scripts/check-i18n.ts --todo ach --write   # next keys for a translator
 ```
 

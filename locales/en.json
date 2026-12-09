@@ -796,5 +796,9 @@
   "escrow.msgFrom": "From {shop}",
   "ob.sampleData": "Just looking? Open a sample shop",
   "ob.sampleDataHint": "Loads a filled shop so you can try every screen. You can create your own later.",
-  "settings.rebuildConfirm": "This replaces all data on this device with the sample shop."
+  "settings.rebuildConfirm": "This replaces all data on this device with the sample shop.",
+  "lang.incompleteTitle": "{lang} is only {pct}% translated",
+  "lang.incompleteBody": "{missing} of {total} phrases still need a translator, so Hax keeps English until this pack is complete.",
+  "lang.keepCurrent": "Keep {lang}",
+  "lang.helpTranslate": "Help translate"
 }

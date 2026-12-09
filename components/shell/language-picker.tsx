@@ -11,6 +11,12 @@
  * The coverage badge is deliberate. A shopkeeper choosing Acholi deserves to
  * know that 23 phrases are translated and the rest will read in English, rather
  * than discovering it halfway through a receipt.
+ *
+ * A half-translated pack can therefore never be adopted silently. Tapping one
+ * opens a confirmation that states the exact numbers, because the rule this
+ * product promised is simple: the language you see in the picker is the
+ * language every panel is in. If a pack cannot keep that promise, the user has
+ * to say "yes, I know" before anything changes.
  */
 
 import * as React from "react";
@@ -52,19 +58,45 @@ export function LanguagePicker({
   const { locale, language, setLocale, t } = useI18n();
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
+  /** A draft pack the user tapped: confirmed before it is adopted. */
+  const [pending, setPending] = React.useState<Language | null>(null);
 
-  async function choose(next: Language) {
+  async function adopt(next: Language) {
     setOpen(false);
+    setPending(null);
+    setQuery("");
     if (next.code === locale) return;
     try {
       await setLocale(next.code);
-      toast.success(t("lang.switched", { lang: next.native }));
+      toast.success(t("lang.switched", { lang: next.native }), {
+        description:
+          next.status === "complete"
+            ? undefined
+            : t("lang.coverage", { pct: coveragePercent(next) }),
+      });
     } catch {
       // The pack could not be loaded (offline, never opened before): the app
       // stayed on the current language, and we say so instead of pretending.
       toast.error(t("lang.loadFailed", { lang: next.native, current: language.native }));
     }
   }
+
+  function pick(next: Language) {
+    if (next.code === locale) {
+      setOpen(false);
+      return;
+    }
+    // Complete packs switch immediately; drafts ask first.
+    if (next.status !== "complete") {
+      setPending(next);
+      return;
+    }
+    void adopt(next);
+  }
+
+  React.useEffect(() => {
+    if (!open) setPending(null);
+  }, [open]);
 
   const matches = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -94,6 +126,11 @@ export function LanguagePicker({
         >
           <Languages className="size-3.5 text-muted-foreground" aria-hidden />
           <span className="max-w-[8.5rem] truncate">{compact ? language.short : language.native}</span>
+          {language.status !== "complete" && (
+            <span className="tabular text-[9.5px] font-semibold text-muted-foreground">
+              {coveragePercent(language)}%
+            </span>
+          )}
           {!compact && <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />}
         </button>
       </DialogTrigger>
@@ -134,7 +171,7 @@ export function LanguagePicker({
                     <li key={l.code}>
                       <button
                         type="button"
-                        onClick={() => void choose(l)}
+                        onClick={() => pick(l)}
                         aria-current={l.code === locale}
                         className={cn(
                           "flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors",
@@ -162,6 +199,11 @@ export function LanguagePicker({
                             {l.english !== l.native ? `${l.english} · ` : ""}
                             {l.family}
                           </span>
+                          {l.status !== "complete" && (
+                            <span className="mt-0.5 block text-[9px] font-semibold uppercase tracking-wide text-muted-foreground/80">
+                              {t("lang.fallback")}
+                            </span>
+                          )}
                         </span>
                         <span className="flex shrink-0 flex-col items-end gap-0.5">
                           <Badge variant={statusTone(l.status)} size="sm" className="tabular">
@@ -190,8 +232,58 @@ export function LanguagePicker({
           )}
         </div>
 
+        {pending && (
+          <div className="m-2 rounded-xl border-2 border-foreground/15 bg-muted/40 p-3">
+            <div className="flex items-center gap-2">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-foreground text-[10.5px] font-extrabold uppercase text-background">
+                {pending.short}
+              </span>
+              <div className="min-w-0">
+                <div className="text-[12.5px] font-bold leading-tight">
+                  {t("lang.incompleteTitle", {
+                    lang: pending.native,
+                    pct: coveragePercent(pending),
+                  })}
+                </div>
+                <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
+                  {t("lang.incompleteBody", {
+                    missing: REFERENCE_KEYS.length - pending.keys,
+                    total: REFERENCE_KEYS.length,
+                  })}
+                </p>
+              </div>
+            </div>
+            <div className="mt-2.5 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPending(null)}
+                className="h-9 flex-1 rounded-lg bg-foreground px-3 text-[12px] font-bold text-background"
+              >
+                {t("lang.keepCurrent", { lang: language.native })}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  // The pack is a plain JSON file; hand a translator the exact
+                  // command that lists what this language is still missing.
+                  const cmd = `npx tsx scripts/check-i18n.ts --todo ${pending.code}`;
+                  try {
+                    await navigator.clipboard.writeText(cmd);
+                    toast.success(t("common.copied", { what: cmd }));
+                  } catch {
+                    toast.error(t("err.clipboard"));
+                  }
+                }}
+                className="h-9 rounded-lg border px-3 text-[11.5px] font-semibold text-muted-foreground"
+              >
+                {t("lang.helpTranslate")}
+              </button>
+            </div>
+          </div>
+        )}
+
         <footer className="border-t px-4 py-2.5">
-          <p className="text-[10.5px] leading-snug text-muted-foreground">
+          <p className={cn("text-[10.5px] leading-snug text-muted-foreground", pending && "hidden")}>
             {t("lang.coverage", { pct: coveragePercent(language) })}
             {language.status !== "complete" ? ` · ${t("lang.reviewNeeded")}` : ""}
           </p>

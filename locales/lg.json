@@ -796,5 +796,9 @@
   "escrow.msgFrom": "Okuva mu {shop}",
   "ob.sampleData": "Olaba bukya? Ggula dduuka lya kyokulabirako",
   "ob.sampleDataHint": "Kino kijjuza dduuka lya kyokulabirako okukebera ebifaananyi byonna.",
-  "settings.rebuildConfirm": "Kino kiggyawo data yonna ku ssimu eno ne kissa mu dduuka lya kyokulabirako."
+  "settings.rebuildConfirm": "Kino kiggyawo data yonna ku ssimu eno ne kissa mu dduuka lya kyokulabirako.",
+  "lang.incompleteTitle": "{lang} kivvuunuddwa {pct}% yokka",
+  "lang.incompleteBody": "Ebibaga {missing} ku {total} bikyali byetaaga omuvvuunuzi, kyetuva Hax yeeyongera okukozesa Lungereza okutuusa ekitabo kino lwe kikamilizibwa.",
+  "lang.keepCurrent": "Sigala ku {lang}",
+  "lang.helpTranslate": "Yamba okuvvuunula"
 }

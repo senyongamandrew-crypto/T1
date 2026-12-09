@@ -112,11 +112,15 @@ async function main() {
   ok("bucket gross adds up to reported turnover", split.buckets.reduce((s, b) => s + b.gross, 0) === split.gross);
   ok("net + VAT equals gross", split.buckets.reduce((s, b) => s + b.net, 0) + split.buckets.reduce((s, b) => s + b.vat, 0) === split.gross);
   ok("exempt and zero-rated pay no VAT", split.buckets.filter((b) => b.vat_class !== "standard").every((b) => b.vat === 0));
-  ok("standard VAT is roughly 18/118 of the standard lines", (() => {
+  // VAT is rounded per line (as it must be — every receipt line is a legal
+  // amount), so the month's total drifts from round(gross × 18/118) by up to
+  // half a shilling per line. Compare the rate, with a shilling floor.
+  ok("standard VAT is 18/118 of the standard lines, up to per-line rounding", (() => {
     const std = split.buckets[0];
-    const expected = Math.round((std.gross * 18) / 118);
-    return Math.abs(std.vat - expected) <= 2;
-  })(), `VAT ${split.buckets[0].vat}`);
+    const expected = (std.gross * 18) / 118;
+    const tolerance = Math.max(2, Math.ceil(std.gross * 0.001));
+    return Math.abs(std.vat - expected) <= tolerance;
+  })(), `VAT ${split.buckets[0].vat} on UGX ${split.buckets[0].gross.toLocaleString("en-UG")}`);
   ok("standard share is a fraction between 0 and 1", split.standardShare > 0 && split.standardShare <= 1, split.standardShare.toFixed(3));
 
   /* a synthetic mix to prove the per-line classification */

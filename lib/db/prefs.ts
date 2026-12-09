@@ -41,6 +41,11 @@ function outbox(business_id: string, entity: string, entity_id: string, payload:
 export async function readLocaleFromDb(): Promise<LocaleCode | null> {
   try {
     const db = getDb();
+    // A device-level choice first: it exists before any business does, so the
+    // language picked on the onboarding screen survives a reload.
+    const deviceWide = await getMeta<string>("locale");
+    if (isLocaleCode(deviceWide)) return deviceWide;
+
     const session = await getMeta<DemoSession>(SESSION_META_KEY);
     if (session?.user_role_id) {
       const staff = await db.users_roles.get(session.user_role_id);
@@ -65,6 +70,10 @@ export async function readLocaleFromDb(): Promise<LocaleCode | null> {
 export async function saveLocalePreference(locale: LocaleCode): Promise<void> {
   try {
     const db = getDb();
+    // The device remembers first: /onboarding has no tenant yet, and a language
+    // choice that evaporates on reload is exactly the bug this prevents.
+    await setMeta("locale", locale);
+
     const session = await getMeta<DemoSession>(SESSION_META_KEY);
     if (!session?.business_id) return;
     const business = await db.businesses.get(session.business_id);

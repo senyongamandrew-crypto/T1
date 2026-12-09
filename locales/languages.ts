@@ -78,6 +78,19 @@ export type Language = {
   note?: string;
 };
 
+/**
+ * Can this language render every panel?
+ *
+ * Only a complete pack may be adopted: the product's rule is that the language
+ * a shop picks is the language of every screen. A draft pack is still listed
+ * (people want to see their language coming) but it is never applied, so the
+ * interface can never be part-Lusoga and mostly-English by accident.
+ */
+export function isAdoptable(code: string): boolean {
+  const language = LANGUAGES.find((l) => l.code === code);
+  return language?.status === "complete";
+}
+
 export const LANGUAGES: Language[] = [
   {
     code: "en",
@@ -89,7 +102,7 @@ export const LANGUAGES: Language[] = [
     intl: "en-UG",
     speech: "en-UG",
     status: "complete",
-    keys: 798,
+    keys: 802,
     note: "Reference language — every missing phrase falls back here.",
   },
   {
@@ -102,7 +115,7 @@ export const LANGUAGES: Language[] = [
     intl: "lg-UG",
     speech: null,
     status: "complete",
-    keys: 798,
+    keys: 802,
     note: "Full pack, written in shop-floor Luganda.",
   },
   {
@@ -122,7 +135,7 @@ export const LANGUAGES: Language[] = [
     code: "xog",
     english: "Lusoga",
     native: "Lusoga",
-    short: "XO",
+    short: "XOG",
     region: "eastern",
     family: "Bantu · Nyoro–Ganda",
     intl: "xog-UG",
@@ -135,7 +148,7 @@ export const LANGUAGES: Language[] = [
     code: "nyn",
     english: "Runyankole",
     native: "Runyankore",
-    short: "NY",
+    short: "NYN",
     region: "western",
     family: "Bantu · Nyoro–Ganda",
     intl: "nyn-UG",
@@ -148,7 +161,7 @@ export const LANGUAGES: Language[] = [
     code: "cgg",
     english: "Rukiga",
     native: "Rukiga",
-    short: "CG",
+    short: "CGG",
     region: "western",
     family: "Bantu · Nyoro–Ganda",
     intl: "cgg-UG",
@@ -161,7 +174,7 @@ export const LANGUAGES: Language[] = [
     code: "ttj",
     english: "Rutooro",
     native: "Rutooro",
-    short: "TT",
+    short: "TTJ",
     region: "western",
     family: "Bantu · Nyoro–Ganda",
     intl: "ttj-UG",
@@ -174,7 +187,7 @@ export const LANGUAGES: Language[] = [
     code: "ach",
     english: "Acholi",
     native: "Luo (Acholi)",
-    short: "AC",
+    short: "ACH",
     region: "northern",
     family: "Nilotic · Western Luo",
     intl: "ach-UG",
@@ -187,7 +200,7 @@ export const LANGUAGES: Language[] = [
     code: "lgg",
     english: "Lugbara",
     native: "Lugbara",
-    short: "LGb",
+    short: "LGG",
     region: "west_nile",
     family: "Central Sudanic",
     intl: "lgg-UG",
@@ -200,7 +213,7 @@ export const LANGUAGES: Language[] = [
     code: "kdi",
     english: "Karamojong",
     native: "Ŋakarimojong",
-    short: "KD",
+    short: "KDI",
     region: "karamoja",
     family: "Nilotic · Teso–Turkana",
     intl: "kdj-UG",

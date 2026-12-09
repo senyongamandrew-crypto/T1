@@ -57,7 +57,7 @@ psql "$DATABASE_URL" -f supabase/seed.sql
 | --- | --- |
 | App shell (mobile header, 5-tab bar, desktop sidebar) | **Working** |
 | Theme system: light / dark / system + Outdoor contrast | **Working** |
-| 10-language picker (EN · LG · SW · XOG · NYN · CGG · TTJ · ACH · LGG · KDI), searchable, persisted | **Working** |
+| 10-language registry (EN · LG · SW · XOG · NYN · CGG · TTJ · ACH · LGG · KDI), searchable, persisted; a language becomes selectable only when its pack covers every screen | **Working** |
 | Offline sync badge, queue drawer, conflict state | **Working** (simulated transport) |
 | Role switching + permission gating (Owner/Manager/Cashier) | **Working** |
 | **Self-service onboarding** — 4-step wizard, 7 categories, starter catalogue, staff PIN | **Working** |

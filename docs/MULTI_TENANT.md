@@ -193,4 +193,4 @@ Postgres trigger, so a stale client cannot exceed it.
 8. no screen hook reads the whole store or "the first business".
 
 `npm run check:all` runs this plus the eleven domain checks and the i18n pack
-checks (10 languages, 798 keys, complete English + Luganda).
+checks (10 languages, 802 keys, complete English + Luganda).

@@ -307,6 +307,31 @@ async function main() {
     `${auditsBefore} audit rows before and after`,
   );
 
+  // A device with no tenant yet (the /onboarding screen) must still remember the
+  // pick. Without this, a language chosen before signup evaporates on reload and
+  // the screens fall back to English under a Luganda badge.
+  await db.transaction("rw", db.businesses, db.users_roles, db.meta, async () => {
+    await db.businesses.clear();
+    await db.users_roles.clear();
+    await db.meta.delete("session");
+  });
+  await saveLocalePreference("lg");
+  ok("a device with no shop still remembers the language", (await readLocaleFromDb()) === "lg");
+
+  // The rule this product promises: a language you can choose is a language
+  // every panel already speaks. Only a complete pack may be adopted.
+  const pickerSrc = fs.readFileSync(path.join(ROOT, "components/shell/language-picker.tsx"), "utf8");
+  ok(
+    "an incomplete pack cannot be adopted silently",
+    pickerSrc.includes('next.status !== "complete"') && pickerSrc.includes("lang.incompleteTitle"),
+  );
+  const incomplete = LANGUAGES.filter((l) => l.keys !== REFERENCE_KEYS.length);
+  ok(
+    "only complete packs are offered as a switch",
+    incomplete.every((l) => l.status !== "complete"),
+    `${incomplete.map((l) => l.code).join(", ")} gated`,
+  );
+
   /* ------------------------------------------------------- 7 · report */
   section("Coverage");
   const rows = LANGUAGES.map((l) => {

@@ -18,6 +18,7 @@ import {
 } from "./dictionaries";
 import {
   LANGUAGE_BY_CODE,
+  isAdoptable,
   isLocaleCode,
   languageOf,
   speechLocaleFor,
@@ -89,14 +90,18 @@ function writeLocal(code: LocaleCode) {
  * Choice of language, resolved in this order: this device's cookie/storage →
  * whatever the server guessed → English. The offline database is consulted
  * afterwards (it needs an await) for a phone that has never chosen here.
+ *
+ * A stored code only wins if that pack can render the whole product. A device
+ * that picked a draft before the pack was finished comes back in English —
+ * with its badge, not a half-English screen.
  */
 function resolveStartingLocale(initialLocale?: LocaleCode): LocaleCode {
-  if (typeof window === "undefined") return initialLocale ?? DEFAULT_LOCALE;
+  if (typeof window === "undefined") return initialLocale && isAdoptable(initialLocale) ? initialLocale : DEFAULT_LOCALE;
   const cookie = readCookie();
-  if (isLocaleCode(cookie)) return cookie;
+  if (isLocaleCode(cookie) && isAdoptable(cookie)) return cookie;
   const local = readLocal();
-  if (isLocaleCode(local)) return local;
-  return initialLocale ?? DEFAULT_LOCALE;
+  if (isLocaleCode(local) && isAdoptable(local)) return local;
+  return initialLocale && isAdoptable(initialLocale) ? initialLocale : DEFAULT_LOCALE;
 }
 
 export function I18nProvider({
@@ -158,6 +163,11 @@ export function I18nProvider({
 
     (async () => {
       const device = resolveStartingLocale(initialLocale);
+      // Whatever was stored, the app only boots in a language it can finish.
+      if (!isAdoptable(device)) {
+        writeCookie(DEFAULT_LOCALE);
+        writeLocal(DEFAULT_LOCALE);
+      }
       const cached = peekDictionary(device);
       if (!cancelled && Object.keys(cached).length > 0) {
         localeRef.current = device;
@@ -170,7 +180,7 @@ export function I18nProvider({
       let next = device;
       if (device === DEFAULT_LOCALE && !readCookie() && !readLocal()) {
         const stored = await readLocaleFromDb();
-        if (stored && isLocaleCode(stored)) next = stored;
+        if (stored && isLocaleCode(stored) && isAdoptable(stored)) next = stored;
       }
       if (cancelled) return;
 
@@ -198,7 +208,7 @@ export function I18nProvider({
     const onStorage = (event: StorageEvent) => {
       if (event.key !== LOCALE_COOKIE) return;
       const next = event.newValue;
-      if (!isLocaleCode(next) || next === localeRef.current) return;
+      if (!isLocaleCode(next) || !isAdoptable(next) || next === localeRef.current) return;
       void applyLocale(next, false).catch(() => {
         /* keep the language we already have */
       });
