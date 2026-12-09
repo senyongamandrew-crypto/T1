@@ -64,7 +64,7 @@ psql "$DATABASE_URL" -f supabase/seed.sql
 | **Multi-tenancy** — several businesses per phone, per-tenant branding, plan limits | **Working** |
 | Sample data: 3 branches, 30 products, 30 days of trading (opt-in) | **Working** |
 | PostgreSQL schema + RLS + triggers | **Written and parse-verified** |
-| **Module 1 · Sell** — cart, voice entry, split tender, escrow, receipts | **Working** |
+| **Module 1 · Sell** — package-aware cart, voice entry, split tender, escrow pay link, receipts | **Working** |
 | **Module 2 · Stock** — master list, product & packaging builder, bulk intake, batch health, wastage, supplier orders | **Working** |
 | **Multi-unit shelf** — sacks, half-kilos and cartons on one product; tiered wholesale prices; supplier batches with expiry | **Schema + data layer** (UI next) |
 | **Module 3 · Ledgers** — kukopa reminders/repayments, MoMo reconciler, expenses | **Working** |

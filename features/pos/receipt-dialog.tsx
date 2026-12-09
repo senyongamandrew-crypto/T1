@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
 import { useFormat } from "@/lib/i18n/format";
+import { useLiveQuery } from "dexie-react-hooks";
+import { getDb } from "@/lib/db";
 import { receiptText, whatsappLink } from "@/lib/pos/receipt";
 import { useLabels } from "@/lib/i18n/labels";
 import { ugxPlain } from "@/lib/format";
@@ -29,6 +31,18 @@ export function ReceiptDialog({
   const labels = useLabels();
   const { business, branch, staff } = useSession();
 
+  /**
+   * The fiscal document for this sale, if URA has accepted it. A shop that is
+   * offline keeps the placeholder line; once the EFRIS record comes back with an
+   * invoice number, the same receipt prints the real one — and the number is
+   * never invented locally.
+   */
+  const efris = useLiveQuery(async () => {
+    if (!result) return null;
+    const row = await getDb().efris_tax_records.where("sale_id").equals(result.sale.id).first();
+    return row?.invoice_no ? row : null;
+  }, [result?.sale.id]);
+
   const text = React.useMemo(() => {
     if (!result || !business || !branch) return "";
     return receiptText({
@@ -38,11 +52,12 @@ export function ReceiptDialog({
       items: result.items,
       payments: result.payments,
       escrow: result.escrow,
+      efris,
       cashierName: staff?.full_name ?? result.sale.served_by_name,
       locale: intlLocale,
       t,
     });
-  }, [result, business, branch, staff, t, intlLocale]);
+  }, [result, business, branch, staff, t, intlLocale, efris]);
 
   if (!result) return null;
 
@@ -101,7 +116,11 @@ export function ReceiptDialog({
             </span>
             <span>{staff?.full_name.split(" ")[0] ?? result.sale.served_by_name}</span>
           </div>
-          {result.sale.customer_name && <div>Customer: {result.sale.customer_name}</div>}
+          {result.sale.customer_name && (
+            <div>
+              {t("receipt.customer")}: {result.sale.customer_name}
+            </div>
+          )}
           <div className="my-1.5 border-t border-dashed border-black/40" />
 
           {result.items.map((item) => (
@@ -118,10 +137,10 @@ export function ReceiptDialog({
           ))}
 
           <div className="my-1.5 border-t border-dashed border-black/40" />
-          <Row label="Subtotal" value={ugxPlain(result.sale.subtotal)} />
-          <Row label="VAT (incl.)" value={ugxPlain(result.sale.tax_total)} />
+          <Row label={t("common.subtotal")} value={ugxPlain(result.sale.subtotal)} />
+          <Row label={t("receipt.vatIncluded")} value={ugxPlain(result.sale.tax_total)} />
           <div className="flex justify-between text-[12px] font-bold">
-            <span>TOTAL</span>
+            <span>{t("receipt.total")}</span>
             <span>{ugxPlain(result.sale.total)}</span>
           </div>
 
@@ -131,28 +150,41 @@ export function ReceiptDialog({
               {result.payments.map((p) => (
                 <Row key={p.id} label={labels.payment(p.method)} value={ugxPlain(p.amount)} />
               ))}
-              {result.change > 0 && <Row label="Change" value={ugxPlain(result.change)} />}
+              {result.change > 0 && <Row label={t("receipt.change")} value={ugxPlain(result.change)} />}
             </>
           )}
           {result.sale.balance_due > 0 && (
-            <Row label="Kukopa (balance)" value={ugxPlain(result.sale.balance_due)} />
+            <Row label={t("receipt.kukopaBal")} value={ugxPlain(result.sale.balance_due)} />
           )}
 
           {result.escrow && (
             <>
               <div className="my-1.5 border-t border-dashed border-black/40" />
-              <div className="font-bold">ESCROW HELD · {result.escrow.order_ref}</div>
-              <div>Release on delivery PIN.</div>
-              <div>
-                {result.escrow.buyer_name} · {result.escrow.buyer_phone}
+              <div className="font-bold">
+                {t("receipt.escrowHeld")} · {result.escrow.order_ref}
               </div>
-              {result.escrow.courier && <div>Courier: {result.escrow.courier}</div>}
+              <div>{t("receipt.escrowNote")}</div>
+              <div>
+                {t("receipt.buyer")}: {result.escrow.buyer_name} · {result.escrow.buyer_phone}
+              </div>
+              {result.escrow.courier && (
+                <div>
+                  {t("receipt.courier")}: {result.escrow.courier}
+                </div>
+              )}
             </>
           )}
 
           <div className="my-1.5 border-t border-dashed border-black/40" />
-          <div className="text-center">{t("pos.fiscalPending")}</div>
-          <div className="mt-0.5 text-center font-bold">Fiscal Doc No: — — —</div>
+          <div className="text-center">
+            {efris?.invoice_no ? `${t("receipt.efrisDoc")}: ${efris.invoice_no}` : t("pos.fiscalPending")}
+          </div>
+          <div className="mt-0.5 text-center font-bold">
+            {t("pos.fiscalNo")}: {efris?.invoice_no ?? "— — —"}
+          </div>
+          {efris?.fiscal_code && (
+            <div className="text-center font-mono text-[9px]">{efris.fiscal_code}</div>
+          )}
           <div className="mt-1 text-center text-[10px]">
             {business?.settings.receipt_footer || t("receipt.thanks")}
           </div>

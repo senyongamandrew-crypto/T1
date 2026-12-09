@@ -1,0 +1,200 @@
+/**
+ * Cart arithmetic for the till — the part that must be right before any money
+ * moves, and the part a shop notices immediately when it is wrong.
+ *
+ * The till sells **packages**, not base units: a customer asks for "one sack,
+ * three half-kilos and a quarter". Each of those is a `product_units` row with
+ * an exact integer multiplier, so the shelf movement is always
+ * `packages × multiplier` — never a decimal, never a guess.
+ *
+ * Three rules live here:
+ *
+ *  1. Two pack sizes of one product are **separate cart lines** (a sack and a
+ *     half-kilo are different prices), but they draw on **one** shelf count.
+ *  2. The stock guard is in base units. Adding three sacks fails when the shelf
+ *     holds two, and adding a sack after three half-kilos already in the cart
+ *     fails too — because both are the same maize flour.
+ *  3. Totals are whole shillings and the VAT is extracted from the inclusive
+ *     price, exactly what the receipt and the EFRIS record print.
+ *
+ * Pure functions only: `tests/pos-cart.test.ts` pins them without a browser.
+ */
+import type { Product, ProductSellingUnit } from "@/types/domain";
+
+/** A product as the till sees it: one shelf count, and its package ladder. */
+export type SellableProduct = Product & {
+  base_stock: number;
+  /** The packs it can be sold in. Optional so a bare catalogue row still works. */
+  units?: ProductSellingUnit[];
+  /** The pack the tile opens on. */
+  sell_unit?: ProductSellingUnit | null;
+};
+
+export type CartLine<P extends SellableProduct = SellableProduct> = {
+  /** `productId::unitId` — one line per pack size, never merged across packs. */
+  key: string;
+  product: P;
+  /** The package being sold. Null means "the product's own base unit". */
+  unit: ProductSellingUnit | null;
+  quantity: number;
+  /** Price of ONE package, in whole shillings. */
+  unitPrice: number;
+};
+
+export const EMPTY_CART: CartLine[] = [];
+
+export function lineKey(productId: string, unitId: string | null): string {
+  return `${productId}::${unitId ?? "base"}`;
+}
+
+/** How many base units one package of this line holds. */
+export function multiplierOf(unit: ProductSellingUnit | null): number {
+  const m = unit?.base_unit_multiplier ?? 1;
+  return Number.isInteger(m) && m > 0 ? m : 1;
+}
+
+/** Base units the line removes from the shelf. */
+export function lineBaseQty(line: { quantity: number; unit: ProductSellingUnit | null }): number {
+  return Math.max(0, Math.round(line.quantity)) * multiplierOf(line.unit);
+}
+
+/** Base units already promised to this product, across every pack size. */
+export function cartBaseQty<P extends SellableProduct>(
+  lines: CartLine<P>[],
+  productId: string,
+): number {
+  return lines
+    .filter((line) => line.product.id === productId)
+    .reduce((sum, line) => sum + lineBaseQty(line), 0);
+}
+
+/** Whole packages still sellable for one unit, given what is already in the cart. */
+export function packsAvailable<P extends SellableProduct>(
+  product: P,
+  unit: ProductSellingUnit | null,
+  lines: CartLine<P>[],
+): number {
+  const multiplier = multiplierOf(unit);
+  const free = product.base_stock - cartBaseQty(lines, product.id);
+  return Math.max(0, Math.floor(free / multiplier));
+}
+
+export type AddResult<P extends SellableProduct> = {
+  lines: CartLine<P>[];
+  status: "added" | "merged" | "stock";
+  /** Packages of this size that could still be added — 0 when refused. */
+  available: number;
+};
+
+/**
+ * Put one more package in the cart, or refuse it.
+ *
+ * A refusal returns the *unchanged* cart and how many packages are actually
+ * available, so the counter can say "only two sacks left" instead of silently
+ * selling stock the shelf does not have.
+ */
+export function addToCart<P extends SellableProduct>(args: {
+  lines: CartLine<P>[];
+  product: P;
+  unit: ProductSellingUnit | null;
+  quantity?: number;
+  unitPrice?: number;
+}): AddResult<P> {
+  const { lines, product, unit } = args;
+  const quantity = Math.max(1, Math.round(args.quantity ?? 1));
+  const unitPrice =
+    args.unitPrice ?? unit?.retail_price ?? product.sell_price;
+  const key = lineKey(product.id, unit?.id ?? null);
+
+  if (product.track_stock) {
+    const wanted = cartBaseQty(lines, product.id) + quantity * multiplierOf(unit);
+    if (wanted > product.base_stock) {
+      return {
+        lines,
+        status: "stock",
+        available: packsAvailable(product, unit, lines),
+      };
+    }
+  }
+
+  const existing = lines.find((line) => line.key === key);
+  if (existing) {
+    return {
+      lines: lines.map((line) =>
+        line.key === key
+          ? { ...line, quantity: line.quantity + quantity, unitPrice }
+          : line,
+      ),
+      status: "merged",
+      available: packsAvailable(product, unit, lines),
+    };
+  }
+
+  return {
+    lines: [
+      ...lines,
+      { key, product, unit, quantity, unitPrice } as CartLine<P>,
+    ],
+    status: "added",
+    available: packsAvailable(product, unit, lines),
+  };
+}
+
+export function stepLine<P extends SellableProduct>(
+  lines: CartLine<P>[],
+  key: string,
+  delta: number,
+): CartLine<P>[] {
+  return lines
+    .map((line) => {
+      if (line.key !== key) return line;
+      const next = line.quantity + delta;
+      if (delta > 0 && line.product.track_stock) {
+        const promised = cartBaseQty(lines, line.product.id) + multiplierOf(line.unit);
+        if (promised > line.product.base_stock) return line;
+      }
+      return { ...line, quantity: next };
+    })
+    .filter((line) => line.quantity > 0);
+}
+
+export function removeLine<P extends SellableProduct>(
+  lines: CartLine<P>[],
+  key: string,
+): CartLine<P>[] {
+  return lines.filter((line) => line.key !== key);
+}
+
+export type CartTotals = {
+  subtotal: number;
+  count: number;
+  tax: number;
+  total: number;
+};
+
+/**
+ * Cart totals. VAT is *inside* the shelf price in Uganda, so it is extracted
+ * rather than added: 118 000 at 18% contains 18 000 of tax, not 21 240.
+ */
+export function cartTotals(lines: CartLine[]): CartTotals {
+  const subtotal = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
+  const count = lines.reduce((sum, line) => sum + line.quantity, 0);
+  const tax = lines.reduce((sum, line) => {
+    const lineTotal = line.unitPrice * line.quantity;
+    const rate = line.product.tax_rate;
+    return sum + (rate > 0 ? Math.round((lineTotal * rate) / (100 + rate)) : 0);
+  }, 0);
+  return { subtotal, count, tax, total: subtotal };
+}
+
+/** "Sack 50kg" → "Sack 50kg"; "Half Kg (500g)" → "Half Kg". */
+export function shortUnitLabel(unit: ProductSellingUnit | null): string {
+  if (!unit) return "";
+  return unit.unit_name.replace(/\s*\([^)]*\)\s*$/, "").trim();
+}
+
+/** "3 × Half Kg (500g)" — how a line reads on a cart, receipt or ticket. */
+export function describeLine(line: CartLine): string {
+  const unit = line.unit ? shortUnitLabel(line.unit) : "";
+  return unit ? `${line.quantity} × ${unit}` : String(line.quantity);
+}

@@ -213,8 +213,108 @@ async function main() {
   );
   ok("a released order cannot be released twice", Boolean(replay));
 
+  /* -------------------------------- 5b · the till sells packages, not units */
+  const { parseVoiceOrder } = await import("../lib/pos/parse-voice");
+  const { receiptText, escrowLink, whatsappLink } = await import("../lib/pos/receipt");
+  const { cartTotals, addToCart, cartBaseQty } = await import("../lib/pos/cart");
+
+  const posho = (await db.products.get("prd_posho_2kg"))!;
+  const poshoUnits = await db.product_units.where("product_id").equals(posho.id).toArray();
+  const poshoSack = poshoUnits.find((u) => u.base_unit_multiplier === 50_000)!;
+  const poshoHalf = poshoUnits.find((u) => u.base_unit_multiplier === 500)!;
+  const tillProduct = {
+    ...posho,
+    base_stock: (await db.stock_levels
+      .where("[branch_id+product_id]")
+      .equals([ctx.branch_id, posho.id])
+      .first())!.quantity,
+    units: poshoUnits,
+    sell_unit: poshoUnits.find((u) => u.is_default_sale_unit) ?? null,
+    stock: 0,
+    reorder: 0,
+  };
+
+  const spoken = parseVoiceOrder("2 sacks of posho at 165000", [tillProduct]);
+  ok(
+    "voice entry puts the spoken package in the cart",
+    spoken.length === 1 &&
+      spoken[0].quantity === 2 &&
+      spoken[0].unit?.base_unit_multiplier === 50_000 &&
+      spoken[0].unitPrice === 165_000,
+    spoken.map((l) => `${l.quantity}×${l.unit?.unit_name ?? "?"}@${l.unitPrice}`).join(", "),
+  );
+
+  const cart = addToCart({ lines: [], product: tillProduct, unit: poshoSack, quantity: 1 }).lines;
+  const withHalf = addToCart({ lines: cart, product: tillProduct, unit: poshoHalf, quantity: 3 }).lines;
+  ok(
+    "a sack and three half-kilos stay two cart lines on one shelf",
+    withHalf.length === 2 && cartBaseQty(withHalf, posho.id) === 51_500,
+    withHalf.map((l) => `${l.quantity}×${l.unit?.unit_name}`).join(" + "),
+  );
+  ok(
+    "cart totals use each pack's own price",
+    cartTotals(withHalf).total === poshoSack.retail_price + 3 * poshoHalf.retail_price,
+    String(cartTotals(withHalf).total),
+  );
+
+  const poshoBefore = (await db.stock_levels
+    .where("[branch_id+product_id]")
+    .equals([ctx.branch_id, posho.id])
+    .first())!;
+  const unitSale = await completeSale({
+    ctx,
+    lines: [
+      { product: posho, quantity: 1, unit: poshoSack },
+      { product: posho, quantity: 2, unit: poshoHalf },
+    ],
+    tenders: [{ method: "cash", amount: 1_000_000 }],
+  });
+  const poshoAfter = (await db.stock_levels
+    .where("[branch_id+product_id]")
+    .equals([ctx.branch_id, posho.id])
+    .first())!;
+  ok(
+    "selling by pack deducts base units from one shelf",
+    poshoBefore.quantity - poshoAfter.quantity === 51_000,
+    `${poshoBefore.quantity} → ${poshoAfter.quantity}`,
+  );
+  ok(
+    "each sale line remembers its package",
+    unitSale.items.every((i) => i.unit_name !== null && i.base_qty > 0),
+    unitSale.items.map((i) => `${i.quantity}×${i.unit_name}=${i.base_qty}`).join(", "),
+  );
+
   /* ------------------------------------------------------ 6 · receipts */
-  const receipts = [cashSale, split, credit, escrowSale].map((s) => s.sale.receipt_no);
+  const slip = receiptText({
+    business: (await db.businesses.get(ctx.business_id))!,
+    branch: (await db.branches.get(ctx.branch_id))!,
+    sale: unitSale.sale,
+    items: unitSale.items,
+    payments: unitSale.payments,
+    escrow: null,
+    efris: null,
+  });
+  ok(
+    "the receipt names the package that was sold",
+    slip.includes(poshoSack.unit_name ?? "Sack 50kg") && slip.includes(poshoHalf.unit_name ?? "Half Kg (500g)"),
+    slip.split("\n").find((l) => l.includes("Sack")) ?? "",
+  );
+  ok(
+    "the receipt carries the EFRIS placeholder while the doc is pending",
+    slip.includes("EFRIS") && !/Fiscal Doc: \d/.test(slip),
+    slip.split("\n").filter((l) => l.includes("EFRIS")).join(" | "),
+  );
+  ok(
+    "the WhatsApp receipt is a real wa.me link with the slip inside",
+    whatsappLink(slip, "0772345678").startsWith("https://wa.me/256772345678?text="),
+  );
+  ok(
+    "the escrow pay link is scoped to one shop and one order",
+    escrowLink("ORD-7781", ctx.business_id).endsWith(`/pay/${ctx.business_id}/ORD-7781`),
+    escrowLink("ORD-7781", ctx.business_id),
+  );
+
+  const receipts = [cashSale, split, credit, escrowSale, unitSale].map((s) => s.sale.receipt_no);
   ok("receipt numbers advance without collision", new Set(receipts).size === receipts.length, receipts.join(" "));
 
   const queue = await db.outbox.where("status").equals("pending").count();

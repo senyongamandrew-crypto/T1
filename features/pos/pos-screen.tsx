@@ -17,7 +17,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { CompletedSale } from "@/lib/db/pos";
-import type { EscrowTransaction } from "@/types/domain";
+import type { EscrowTransaction, ProductSellingUnit } from "@/types/domain";
+import { addToCart, removeLine, stepLine, cartBaseQty, multiplierOf } from "@/lib/pos/cart";
 import { usePosData } from "./use-pos-data";
 import { ProductBrowser } from "./product-grid";
 import { CartPanel, cartTotals, type CartLine } from "./cart-panel";
@@ -33,7 +34,7 @@ export function PosScreen() {
   const { business, branch, can } = useSession();
   const data = usePosData(business?.id, branch?.id);
 
-  const [lines, setLines] = React.useState<CartLine[]>([]);
+  const [lines, setLines] = React.useState<CartLine<PosProduct>[]>([]);
   const [query, setQuery] = React.useState("");
   const [category, setCategory] = React.useState<string | null>(null);
   const [voiceOpen, setVoiceOpen] = React.useState(false);
@@ -51,57 +52,71 @@ export function PosScreen() {
 
   const totals = cartTotals(lines);
 
+  /**
+   * Add packages to the cart. The stock guard is in base units across every
+   * pack size, so "one sack" and "three half-kilos" of the same flour cannot
+   * together promise more than the shelf holds.
+   */
   const addProduct = React.useCallback(
-    (product: PosProduct, quantity = 1, unitPrice?: number) => {
+    (
+      product: PosProduct,
+      unit: ProductSellingUnit | null = product.sell_unit,
+      quantity = 1,
+      unitPrice?: number,
+    ) => {
       setLines((prev) => {
-        const existing = prev.find((l) => l.product.id === product.id);
-        const nextQty = (existing?.quantity ?? 0) + quantity;
-        if (product.track_stock && nextQty > product.stock) {
-          toast.warning(`${product.name}: only ${product.stock} in stock`);
-          return prev;
-        }
-        if (existing) {
-          return prev.map((l) =>
-            l.product.id === product.id ? { ...l, quantity: nextQty } : l,
+        const result = addToCart({ lines: prev, product, unit, quantity, unitPrice });
+        if (result.status === "stock") {
+          const free = Math.floor(
+            Math.max(0, product.base_stock - cartBaseQty(prev, product.id)) /
+              multiplierOf(unit),
+          );
+          toast.warning(
+            free > 0
+              ? `${product.name}: only ${free} left in that pack`
+              : `${product.name}: not enough stock`,
           );
         }
-        return [
-          ...prev,
-          { product, quantity, unitPrice: unitPrice ?? product.sell_price },
-        ];
+        return result.lines;
       });
     },
     [],
   );
 
-  const inc = (id: string) => {
-    const line = lines.find((l) => l.product.id === id);
-    if (line) addProduct(line.product, 1);
-  };
-  const dec = (id: string) =>
-    setLines((prev) =>
-      prev
-        .map((l) => (l.product.id === id ? { ...l, quantity: l.quantity - 1 } : l))
-        .filter((l) => l.quantity > 0),
-    );
-  const remove = (id: string) => setLines((prev) => prev.filter((l) => l.product.id !== id));
+  const inc = (key: string) =>
+    setLines((prev) => stepLine(prev, key, 1));
+  const dec = (key: string) => setLines((prev) => stepLine(prev, key, -1));
+  const remove = (key: string) => setLines((prev) => removeLine(prev, key));
 
   /* Scanning / typing a barcode ------------------------------------------ */
-  const findByCode = (code: string): PosProduct | undefined => {
+  /**
+   * A barcode belongs to a *package*, not only to a product: the same sugar has
+   * one code on the sack and another on the half-kilo. Scanning either puts the
+   * right pack in the cart.
+   */
+  const findByCode = (
+    code: string,
+  ): { product: PosProduct; unit: ProductSellingUnit | null } | undefined => {
     const clean = code.trim().toLowerCase();
     if (!clean) return undefined;
-    return data?.products.find(
-      (p) =>
-        p.barcode?.toLowerCase() === clean ||
-        p.sku.toLowerCase() === clean ||
-        p.id.toLowerCase() === clean,
-    );
+    for (const product of data?.products ?? []) {
+      const unitHit = product.units.find((u) => u.barcode?.toLowerCase() === clean);
+      if (unitHit) return { product, unit: unitHit };
+      if (
+        product.barcode?.toLowerCase() === clean ||
+        product.sku.toLowerCase() === clean ||
+        product.id.toLowerCase() === clean
+      ) {
+        return { product, unit: product.sell_unit };
+      }
+    }
+    return undefined;
   };
 
   const handleSearchEnter = () => {
     const found = findByCode(query);
     if (found) {
-      addProduct(found);
+      addProduct(found.product, found.unit);
       setQuery("");
     }
   };
@@ -109,8 +124,10 @@ export function PosScreen() {
   const handleScanSubmit = () => {
     const found = findByCode(scanValue);
     if (found) {
-      addProduct(found);
-      toast.success(`+ ${found.name}`, { description: found.barcode ?? found.sku });
+      addProduct(found.product, found.unit);
+      toast.success(`+ ${found.product.name}`, {
+        description: found.unit ? found.unit.unit_name : (found.product.barcode ?? found.product.sku),
+      });
       setScanValue("");
     } else {
       toast.error(`No product for “${scanValue}”`);
@@ -161,7 +178,7 @@ export function PosScreen() {
             onQuery={setQuery}
             category={category}
             onCategory={setCategory}
-            onPick={(p) => addProduct(p)}
+            onPick={(p, unit) => addProduct(p, unit)}
             onVoice={() => setVoiceOpen(true)}
             onScan={() => {
               setScanValue("");
@@ -290,7 +307,10 @@ export function PosScreen() {
         onOpenChange={setVoiceOpen}
         products={data.products}
         onAdd={(parsed) => {
-          for (const line of parsed) addProduct(line.product, line.quantity, line.unitPrice);
+          for (const line of parsed) {
+            if (!line.product) continue;
+            addProduct(line.product, line.unit, line.quantity, line.unitPrice ?? undefined);
+          }
         }}
       />
 

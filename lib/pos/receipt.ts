@@ -63,7 +63,13 @@ export function receiptText(args: {
 
   for (const item of items) {
     if (item.is_voided) continue;
-    out.push(item.product_name);
+    // The pack matters: "2 × Sack 50kg" is a very different ticket from
+    // "2 × Half Kg (500g)", and a dispute over a delivery turns on exactly this.
+    out.push(
+      item.unit_name && item.base_unit_multiplier > 1
+        ? `${item.product_name} · ${item.unit_name}`
+        : item.product_name,
+    );
     out.push(line(`  ${item.quantity} x ${ugxPlain(item.unit_price)}`, ugxPlain(item.line_total)));
   }
 
@@ -125,6 +131,13 @@ export function whatsappLink(text: string, phone?: string | null): string {
  * baked into the domain.
  */
 export function escrowLink(orderRef: string, businessId?: string | null): string {
-  const origin = typeof window !== "undefined" ? window.location.origin : "https://app.hax.ug";
-  return businessId ? `${origin}/pay/${businessId}/${orderRef}` : `${origin}/pay/${orderRef}`;
+  // `window` can exist without `location` (workers, test shims, prerender), so
+  // the origin is read defensively rather than assumed.
+  const origin =
+    typeof window !== "undefined" && window.location?.origin
+      ? window.location.origin
+      : "https://app.hax.ug";
+  return businessId
+    ? `${origin}/pay/${businessId}/${orderRef}`
+    : `${origin}/pay/${orderRef}`;
 }

@@ -16,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import type { ProductSellingUnit } from "@/types/domain";
 import type { PosProduct } from "./use-pos-data";
 
 type SpeechRecognitionLike = {
@@ -47,7 +48,14 @@ export function VoiceEntryDialog({
   open: boolean;
   onOpenChange: (v: boolean) => void;
   products: PosProduct[];
-  onAdd: (lines: { product: PosProduct; quantity: number; unitPrice: number }[]) => void;
+  onAdd: (
+    lines: {
+      product: PosProduct;
+      unit: ProductSellingUnit | null;
+      quantity: number;
+      unitPrice: number;
+    }[],
+  ) => void;
 }) {
   const { t, language, speechLocale } = useI18n();
   const [transcript, setTranscript] = React.useState("");
@@ -120,8 +128,11 @@ export function VoiceEntryDialog({
   function commit() {
     const payload = matched.map((l) => ({
       product: l.product!,
+      // The spoken package ("2 sacks", "three half-kilos") decides the price:
+      // a sack is not a half-kilo, and the till must never guess that it is.
+      unit: l.unit ?? l.product!.sell_unit,
       quantity: l.quantity,
-      unitPrice: l.unitPrice ?? l.product!.sell_price,
+      unitPrice: l.unitPrice ?? l.unit?.retail_price ?? l.product!.sell_price,
     }));
     onAdd(payload);
     toast.success(t("pos.voiceAdd", { count: payload.length }), {
@@ -236,8 +247,11 @@ export function VoiceEntryDialog({
                           {line.product.name}
                         </div>
                         <div className="mt-0.5 text-[10px] text-muted-foreground">
-                          {ugxPlain(line.unitPrice ?? line.product.sell_price)}
-                          {line.unitPrice ? " · spoken price" : ""}
+                          {line.unit ? (
+                            <span className="font-semibold text-brand-ink">{line.unit.unit_name} · </span>
+                          ) : null}
+                          {ugxPlain(line.unitPrice ?? line.unit?.retail_price ?? line.product.sell_price)}
+                          {line.unitPrice ? ` · ${t("pos.voiceSpokenPrice")}` : ""}
                           <span className="ml-1 opacity-60">“{line.raw}”</span>
                         </div>
                       </>

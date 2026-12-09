@@ -5,7 +5,8 @@ import { Mic, Search, ScanLine, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n/provider";
 import { ugxPlain } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { Category } from "@/types/domain";
+import type { Category, ProductSellingUnit } from "@/types/domain";
+import { shortUnitLabel } from "@/lib/pos/cart";
 import type { PosProduct } from "./use-pos-data";
 
 export function ProductBrowser({
@@ -25,7 +26,8 @@ export function ProductBrowser({
   onQuery: (v: string) => void;
   category: string | null;
   onCategory: (v: string | null) => void;
-  onPick: (p: PosProduct) => void;
+  /** Second argument is the pack that was tapped; the card's own tap = default. */
+  onPick: (p: PosProduct, unit: ProductSellingUnit | null) => void;
   onVoice: () => void;
   onScan: () => void;
 }) {
@@ -105,45 +107,82 @@ export function ProductBrowser({
         {filtered.map((p) => {
           const out = p.track_stock && p.stock <= 0;
           const low = p.track_stock && p.stock > 0 && p.stock <= p.reorder;
+          // One tap sells the till's default pack; the chips below sell any other
+          // size without opening a dialog — a sack and a half-kilo are two taps.
+          const packs = p.units.length > 1 ? p.units : [];
           return (
-            <button
+            <div
               key={p.id}
-              type="button"
-              onClick={() => onPick(p)}
-              disabled={out}
               className={cn(
-                "group relative flex min-h-[92px] flex-col justify-between rounded-md border bg-card p-2.5 text-left transition-colors",
-                out
-                  ? "cursor-not-allowed opacity-50"
-                  : "hover:border-brand/50 hover:bg-brand-soft/40 active:translate-y-px",
+                "flex min-h-[92px] flex-col rounded-md border bg-card p-2.5 transition-colors",
+                out ? "opacity-60" : "hover:border-brand/50",
               )}
             >
-              <div className="flex items-start justify-between gap-1">
-                <span className="text-[19px] leading-none" aria-hidden>
-                  {p.emoji ?? "📦"}
-                </span>
-                {p.track_stock && (
-                  <span
-                    className={cn(
-                      "rounded px-1 py-0.5 text-[9px] font-bold tabular",
-                      out
-                        ? "bg-destructive/12 text-destructive"
-                        : low
-                          ? "bg-warning/15 text-warning"
-                          : "bg-muted text-muted-foreground",
-                    )}
-                  >
-                    {out ? t("pos.outOfStock") : p.stock}
-                  </span>
+              <button
+                type="button"
+                onClick={() => onPick(p, p.sell_unit)}
+                disabled={out}
+                className={cn(
+                  "flex flex-1 flex-col justify-between text-left",
+                  out ? "cursor-not-allowed" : "active:translate-y-px",
                 )}
-              </div>
-              <div className="mt-1">
-                <div className="line-clamp-2 text-[11.5px] font-semibold leading-tight">{p.name}</div>
-                <div className="mt-0.5 font-display text-[13px] font-bold tabular">
-                  {ugxPlain(p.sell_price)}
+              >
+                <div className="flex items-start justify-between gap-1">
+                  <span className="text-[19px] leading-none" aria-hidden>
+                    {p.emoji ?? "📦"}
+                  </span>
+                  {p.track_stock && (
+                    <span
+                      className={cn(
+                        "rounded px-1 py-0.5 text-[9px] font-bold tabular",
+                        out
+                          ? "bg-destructive/12 text-destructive"
+                          : low
+                            ? "bg-warning/15 text-warning"
+                            : "bg-muted text-muted-foreground",
+                      )}
+                    >
+                      {out ? t("pos.outOfStock") : p.stock}
+                    </span>
+                  )}
                 </div>
-              </div>
-            </button>
+                <div className="mt-1">
+                  <div className="line-clamp-2 text-[11.5px] font-semibold leading-tight">{p.name}</div>
+                  <div className="mt-0.5 flex items-baseline gap-1">
+                    <span className="font-display text-[13px] font-bold tabular">
+                      {ugxPlain(p.sell_unit?.retail_price ?? p.sell_price)}
+                    </span>
+                    {p.sell_unit && (
+                      <span className="truncate text-[9px] uppercase tracking-wide text-muted-foreground">
+                        {shortUnitLabel(p.sell_unit)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </button>
+
+              {packs.length > 0 && !out && (
+                <div className="mt-1.5 flex flex-wrap gap-1 border-t border-dashed pt-1.5">
+                  {packs.map((unit) => (
+                    <button
+                      key={unit.id}
+                      type="button"
+                      onClick={() => onPick(p, unit)}
+                      className={cn(
+                        "inline-flex h-7 items-center rounded border px-1.5 text-[9.5px] font-bold tabular transition-colors",
+                        unit.is_default_sale_unit
+                          ? "border-brand/40 bg-brand-soft text-brand-ink"
+                          : "border-border text-muted-foreground hover:border-brand/40 hover:text-foreground",
+                      )}
+                      title={`${unit.unit_name} · ${ugxPlain(unit.retail_price)}`}
+                    >
+                      {shortUnitLabel(unit)}
+                      <span className="ml-1 opacity-70">{ugxPlain(unit.retail_price)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           );
         })}
         {filtered.length === 0 && (

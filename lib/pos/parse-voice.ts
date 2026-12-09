@@ -12,16 +12,21 @@
  * confidence the line comes back with `product: null` and the UI asks the
  * cashier to pick — which is far safer at a counter than a wrong guess.
  */
-import type { Product } from "@/types/domain";
+import type { Product, ProductSellingUnit } from "@/types/domain";
 
-export type ParsedLine<T extends Product = Product> = {
+/** What the till knows about a product: its sellable packages. */
+export type SellableProduct = Product & { units?: ProductSellingUnit[]; sell_unit?: ProductSellingUnit | null };
+
+export type ParsedLine<T extends SellableProduct = SellableProduct> = {
   /** What the cashier said, kept for the confirmation sheet. */
   raw: string;
   phrase: string;
   quantity: number;
-  /** Explicit price spoken ("at 165000"), otherwise the product's shelf price. */
+  /** Explicit price spoken ("at 165000"), otherwise the chosen pack's price. */
   unitPrice: number | null;
   product: T | null;
+  /** The package that was spoken: "2 sacks" → the sack row of `product_units`. */
+  unit: ProductSellingUnit | null;
   /** 0–1; below 0.55 the UI asks for a manual pick. */
   confidence: number;
 };
@@ -79,6 +84,11 @@ const NOISE = new Set([
   "crates", "crate", "bottles", "bottle", "tabs", "tablets", "tablet",
   "litres", "litre", "liters", "liter", "ltr", "bars", "bar", "boxes", "box",
   "sachets", "sachet", "x", "times", "wa", "ya", "za",
+  // Pack words are read separately (see `resolveUnit`); leaving them in the
+  // product search dilutes it, and "three half kilos of sugar" then scores too
+  // low to match the sugar at all.
+  "kilo", "kilos", "half", "quarter", "dozen", "cartons", "carton", "crates",
+  "crate", "bottles", "bottle", "tabs", "tablet", "tablets", "single",
 ]);
 
 const SEPARATOR = /\b(?:and|na|ne|plus|with|pamoja)\b|[,;+]/g;
@@ -124,6 +134,115 @@ function quantities(text: string): { value: number; rest: string; explicit: bool
   return { value: 1, rest: text.trim(), explicit: false };
 }
 
+/* -------------------------------------------------------------------------- */
+/* Packages                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Words a counter uses for a package, mapped to the multiplier they imply.
+ * "sack" and "bag" are 50 kg in a Kikuubo shop; "half" and "quarter" describe a
+ * weight a small pack carries. Spoken size beats a generic word: "5 kg sack"
+ * must land on the 5 Kg rung, not on the 50 Kg one.
+ */
+const PACK_HINTS: { words: string[]; multiplier: number }[] = [
+  { words: ["sack", "sacks", "bag", "bags", "gunia"], multiplier: 50_000 },
+  { words: ["carton", "cartons", "box", "boxes"], multiplier: 100 },
+  { words: ["crate", "crates"], multiplier: 12 },
+  { words: ["packet", "packets", "pack", "packs", "sachet", "sachets"], multiplier: 10 },
+  { words: ["piece", "pieces", "pc", "pcs", "single", "emu"], multiplier: 1 },
+];
+
+const WEIGHT_WORD: { words: string[]; grams: number }[] = [
+  { words: ["quarter", "kuna", "robo"], grams: 250 },
+  { words: ["half", "nusu", "kitundu"], grams: 500 },
+];
+
+const UNIT_STOP_WORDS = new Set(["kg", "g", "ml", "l", "litre", "litres", "liter", "liters", "ltr"]);
+
+function unitTokens(name: string): string[] {
+  return name
+    .toLowerCase()
+    .replace(/[()×]/g, " ")
+    .split(/[^a-z0-9.]+/)
+    .map((token) => token.trim())
+    .filter((token) => token.length > 1 && !UNIT_STOP_WORDS.has(token));
+}
+
+/**
+ * Which package the customer asked for, if the phrase said one.
+ *
+ * Confidence is deliberately conservative: a spoken word must appear in the
+ * unit's own name ("Sack 50kg" heard as "sack") or match a size the name carries
+ * ("5 kg" → the 5 Kg rung). When nothing matches, the line keeps `unit: null`
+ * and the till uses the product's default pack — never a guess between two
+ * similar sizes.
+ */
+export function resolveUnit<T extends SellableProduct>(
+  product: T,
+  phrase: string,
+): ProductSellingUnit | null {
+  const units = product.units ?? [];
+  if (units.length === 0) return null;
+  if (units.length === 1) return units[0];
+
+  const text = ` ${phrase.toLowerCase().replace(/[^a-z0-9.]+/g, " ")} `;
+  const spokenSize = phrase.toLowerCase().match(/(\d+(?:\.\d+)?)\s*(kg|g|ml|l\b|litre|litres)/);
+
+  let best: { unit: ProductSellingUnit; score: number } | null = null;
+
+  for (const unit of units) {
+    const tokens = unitTokens(unit.unit_name);
+    let score = 0;
+
+    // The unit's own words: "sack" in "Sack 50kg", "kilo" in "Half Kg (500g)".
+    for (const token of tokens) {
+      if (token.length < 3 || /^\d/.test(token)) continue;
+      if (text.includes(` ${token} `) || text.includes(` ${token}s `)) score += 3;
+    }
+
+    // A number printed in the pack name: "10-Pack", "Crate (12)", "Sack 50kg".
+    // PACK_HINTS lets "sack" also be understood on a 50 000 multiplier.
+    const packNumber = unit.unit_name.match(/\b(\d+(?:\.\d+)?)\b/);
+    if (packNumber) {
+      const value = Number(packNumber[1]);
+      const sizeUnit = unit.unit_name.match(/(\d+(?:\.\d+)?)\s*(kg|g|ml|l)/i);
+      if (sizeUnit) {
+        const grams =
+          sizeUnit[2].toLowerCase() === "kg" ? value * 1_000 : value;
+        if (spokenSize) {
+          const spoken = Number(spokenSize[1]);
+          const spokenUnit = spokenSize[2].toLowerCase();
+          const spokenGrams = spokenUnit === "kg" ? spoken * 1_000 : spokenUnit === "l" || spokenUnit.startsWith("litre") ? spoken * 1_000 : spoken;
+          if (spokenGrams === grams) score += 5;
+        }
+      } else if (text.includes(` ${value} `) || text.includes(` ${value}-`)) {
+        score += 3;
+      }
+    }
+
+    // Generic pack words: "two sacks of sugar" on a unit whose name says sack.
+    for (const hint of PACK_HINTS) {
+      const said = hint.words.some((word) => text.includes(` ${word} `));
+      if (!said) continue;
+      if (unit.base_unit_multiplier === hint.multiplier) score += 2;
+      else {
+        const named = hint.words.some((word) => unit.unit_name.toLowerCase().includes(word.replace(/s$/, "")));
+        if (named) score += 2.5;
+      }
+    }
+
+    // "half kilo", "quarter" — a weight the pack name also carries.
+    for (const hint of WEIGHT_WORD) {
+      const said = hint.words.some((word) => text.includes(` ${word} `));
+      if (said && unit.base_unit_multiplier === hint.grams) score += 4;
+    }
+
+    if (score > 0 && (!best || score > best.score)) best = { unit, score };
+  }
+
+  return best && best.score >= 2.5 ? best.unit : null;
+}
+
 function matchProduct<T extends Product>(
   phrase: string,
   products: T[],
@@ -158,7 +277,7 @@ function matchProduct<T extends Product>(
   return { product: confidence >= 0.4 ? best.product : null, confidence };
 }
 
-export function parseVoiceOrder<T extends Product>(
+export function parseVoiceOrder<T extends SellableProduct>(
   transcript: string,
   products: T[],
 ): ParsedLine<T>[] {
@@ -210,6 +329,9 @@ export function parseVoiceOrder<T extends Product>(
         .trim();
 
       const { product, confidence } = matchProduct(phrase, products);
+      // The package is read from the words the customer actually used; a spoken
+      // price wins over the shelf price of that pack.
+      const unit = product ? resolveUnit(product, chunk) : null;
 
       return {
         raw,
@@ -217,8 +339,9 @@ export function parseVoiceOrder<T extends Product>(
         quantity: quantity > 0 ? quantity : 1,
         unitPrice,
         product,
+        unit,
         confidence,
-      } satisfies ParsedLine;
+      } satisfies ParsedLine<T>;
     })
     .filter((line) => line.phrase.length > 0 || line.product !== null);
 }

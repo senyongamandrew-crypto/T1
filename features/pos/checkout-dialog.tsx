@@ -122,6 +122,9 @@ export function CheckoutDialog({
         lines: lines.map((l) => ({
           product: l.product,
           quantity: l.quantity,
+          // The package the cashier put in the cart: a sack is 50 000 g off the
+          // shelf, and the sale line must say so on the receipt and the ledger.
+          unit: l.unit,
           unitPrice: l.unitPrice,
         })),
         tenders,
@@ -303,6 +306,11 @@ export function CheckoutDialog({
                       />
                     </div>
                   </div>
+                  {customerPhone && isValidUgandanPhone(customerPhone) && (
+                    <p className="rounded bg-card px-1.5 py-1 font-mono text-[10.5px] tabular text-foreground">
+                      +256 {customerPhone.replace(/[^\d]/g, "").replace(/^256/, "").replace(/^0/, "").slice(0, 9)}
+                    </p>
+                  )}
                   <p className="text-[10px] leading-snug text-muted-foreground">{t("pos.creditHint")}</p>
                 </div>
               )}
@@ -381,9 +389,14 @@ export function CheckoutDialog({
               escrowMode ? "border-info bg-info/10" : "bg-card hover:bg-muted/50",
             )}
           >
-            <span className="flex items-center gap-1.5 text-[11.5px] font-semibold">
-              <Lock className={cn("size-3.5", escrowMode ? "text-info" : "text-muted-foreground")} />
-              {t("pos.escrowMode")}
+            <span className="min-w-0 flex-1 pr-2">
+              <span className="flex items-center gap-1.5 text-[11.5px] font-semibold">
+                <Lock className={cn("size-3.5 shrink-0", escrowMode ? "text-info" : "text-muted-foreground")} />
+                {t("pos.escrowMode")}
+              </span>
+              <span className="mt-0.5 block text-[10px] leading-snug text-muted-foreground">
+                {t("pos.escrowModeHint")}
+              </span>
             </span>
             <span
               className={cn(
@@ -413,7 +426,7 @@ export function CheckoutDialog({
               ) : escrowMode ? (
                 <>
                   <Ticket className="size-4" />
-                  {t("pos.completeSale")}
+                  {t("pos.createPayLink")}
                 </>
               ) : (
                 t("pos.completeSale")
