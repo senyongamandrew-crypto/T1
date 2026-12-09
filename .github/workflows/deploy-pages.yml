@@ -34,21 +34,21 @@ jobs:
     name: Build the export
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
 
-      # Turns Pages on for the repo if it is not on yet (needs the `pages: write`
-      # permission above), and tells us the sub-path this repo is served from —
-      # `/T1` for a project site, empty for `<user>.github.io`.
+      # Reads the sub-path this repo is served from — `/T1` for a project site,
+      # empty for `<user>.github.io`. It cannot *create* the Pages site (that
+      # needs a repo admin, which the workflow token is not); if Pages is off it
+      # warns, and the build below still produces a checkable artifact. Enabling
+      # Pages is a one-time switch in Settings → Pages → Source: GitHub Actions.
       - name: Configure Pages
         id: pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
 
       - name: Install
         run: npm ci
