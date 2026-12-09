@@ -83,12 +83,48 @@ Notes for static hosts:
 
 * **Vercel / Netlify** deploy the default build with zero configuration; HTTPS
   and the `sw.js` headers are handled for you.
-* **GitHub Pages** works with `out/`, but a project site lives under a sub-path
-  (`/T1/`), which needs `basePath`/`assetPrefix` set to that prefix — otherwise
-  the service worker and the icons resolve to the domain root. A user/organisation
-  site (`<name>.github.io`) needs nothing.
+* **GitHub Pages** is wired up in this repo — see the next section.
 * The app is fully client-side, so no database, no server runtime and no secrets
   are required to serve it.
+
+### Deployed copy
+
+**https://senyongamandrew-crypto.github.io/T1/**
+
+`.github/workflows/deploy-pages.yml` publishes it on every push to `main`: type
+check → `check:all` → `HAX_BASE_PATH=/T1 npm run build:static` → upload `out/` →
+`actions/deploy-pages`. Nothing is committed back to the repo; the export is an
+artifact on the Pages CDN.
+
+That URL is a **project site**, so the app is mounted at `/T1/` rather than the
+domain root. That is what `HAX_BASE_PATH` is for — Next rewrites its own links
+and `_next/` assets, and these carry the prefix themselves through
+`lib/base-path.ts` (`withBasePath`):
+
+| Path | Root deploy | Pages deploy |
+| --- | --- | --- |
+| manifest `start_url` / `scope` | `/home` · `/` | `/T1/home` · `/T1/` |
+| manifest icons, shortcuts | `/icon-192.png` | `/T1/icon-192.png` |
+| `<link rel="manifest">` | `/manifest.webmanifest` | `/T1/manifest.webmanifest` |
+| service worker | `/sw.js`, scope `/` | `/T1/sw.js`, scope `/T1/` |
+| cached shell (`sw.js`) | `/home`, `/sell` … | derived at runtime from `self.registration.scope` |
+| receipt escrow link | `…/pay?b=…&o=…` | `…/T1/pay?b=…&o=…` |
+
+The service worker reads its base from the registration scope instead of a build
+constant, and it ignores paths outside that base — on `*.github.io` the origin is
+shared with every other project site, and a worker scoped to `/` would otherwise
+answer for a neighbour's page.
+
+Two notes about Pages specifically:
+
+* `out/.nojekyll` is created in CI. Without it Pages runs Jekyll, which discards
+  directories starting with `_` — i.e. every `_next/` asset. The site then loads
+  unstyled and the service worker never registers.
+* Only `main` deploys. Pushing to a branch runs nothing; open a PR, and the URL
+  updates the moment it merges.
+
+To deploy a **fork** under your own account, change `HAX_BASE_PATH` to your repo
+name in the workflow and enable Pages → *Source: GitHub Actions*.
 
 ---
 

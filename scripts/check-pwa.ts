@@ -43,13 +43,15 @@ section("The manifest");
 ok("the manifest exists", manifest.includes("MetadataRoute.Manifest"));
 ok("it is static, so a static host can serve it", /export const dynamic = "force-static"/.test(manifest));
 ok("it has a name and a short name", /name: "Hax/.test(manifest) && /short_name: "Hax"/.test(manifest));
-ok("start_url is inside the scope", /start_url: "\/home"/.test(manifest) && /scope: "\/"/.test(manifest));
+const startUrl = /start_url: (?:withBasePath\()?"([^"]+)"/.exec(manifest)?.[1];
+const scope = /scope: (?:withBasePath\()?"([^"]+)"/.exec(manifest)?.[1];
+ok("start_url is inside the scope", startUrl === "/home" && scope === "/", `${startUrl} ⊂ ${scope}`);
 ok("it opens standalone, not in a browser tab", /display: "standalone"/.test(manifest));
 ok("it declares a theme and a background colour", /theme_color: "#/.test(manifest) && /background_color: "#/.test(manifest));
 ok("it says the app is not in a store", /prefer_related_applications: false/.test(manifest));
 ok("it reuses the open window instead of stacking copies", /launch_handler: \{ client_mode: "navigate-existing" \}/.test(manifest));
 
-const iconEntries = [...manifest.matchAll(/\{ src: "([^"]+)", sizes: "([^"]+)", type: "([^"]+)"(?:, purpose: "([^"]+)")? \}/g)];
+const iconEntries = [...manifest.matchAll(/\{ src: (?:withBasePath\()?"([^"]+)"\), sizes: "([^"]+)", type: "([^"]+)"(?:, purpose: "([^"]+)")? \}/g)];
 ok("it lists an icon set", iconEntries.length >= 3, `${iconEntries.length} entries`);
 ok(
   "192 and 512 are both declared",
@@ -78,16 +80,17 @@ ok("an SVG icon is offered for the tab", exists("public/icon.svg"));
 section("The service worker");
 const sw = read("public/sw.js");
 ok("it caches an app shell", /SHELL_URLS/.test(sw) && /caches\.open\(SHELL_CACHE\)/.test(sw));
-for (const route of ["/home", "/sell", "/stock", "/ledgers", "/offline"]) {
-  ok(`the shell includes ${route}`, sw.includes(`"${route}"`));
+const shellRoutes: string[] = (/const SHELL_ROUTES = \[([^\]]+)\]/.exec(sw)?.[1] ?? "").match(/"[a-z-]+"/g) ?? [];
+for (const route of ['"home"', '"sell"', '"stock"', '"ledgers"', '"offline"']) {
+  ok(`the shell includes ${route.replace(/"/g, "/")}`, shellRoutes.includes(route));
 }
 ok("it caches the manifest and icons, so install works offline too", /manifest\.webmanifest/.test(sw) && /icon-512\.png/.test(sw));
-ok("navigations fall back to the shell, then /offline", /request\.mode === "navigate"/.test(sw) && /caches\.match\("\/offline"\)/.test(sw));
+ok("navigations fall back to the shell, then /offline", /request\.mode === "navigate"/.test(sw) && /caches\.match\(OFFLINE\)/.test(sw));
 ok("a version bump clears the old caches", /keys\.filter\(\(k\) => !k\.startsWith\(VERSION\)\)/.test(sw));
 
 const registrar = read("components/providers/sw-registrar.tsx");
 ok("the worker is registered in production only", /NODE_ENV !== "production"/.test(registrar));
-ok("it registers with a root scope", /serviceWorker\.register\("\/sw\.js", \{ scope: "\/" \}\)/.test(registrar));
+ok("it registers from the mount point, not the domain root", /register\(`\$\{BASE_PATH\}\/sw\.js`, \{ scope: `\$\{BASE_PATH\}\/` \}\)/.test(registrar));
 
 section("The install button");
 const prompt = read("components/pwa/install-prompt.tsx");
@@ -99,21 +102,36 @@ ok("dismissal is remembered", /localStorage\.setItem\(DISMISS_KEY/.test(prompt))
 ok("the strip is mounted in the shell", /<InstallPrompt \/>/.test(read("components/shell/app-shell.tsx")));
 ok("and the settings card explains it", /<InstallCard \/>/.test(read("features/settings/settings-screen.tsx")));
 
+section("It installs correctly on a sub-path host");
+const config = read("next.config.ts");
+const manifestSrc = read("app/manifest.ts");
+const layoutSrc = read("app/layout.tsx");
+const receipt = read("lib/pos/receipt.ts");
+ok("the build reads a mount point", /HAX_BASE_PATH/.test(config) && /basePath/.test(config));
+ok("the mount point reaches the browser bundle", /NEXT_PUBLIC_BASE_PATH/.test(config));
+ok("manifest start_url and scope are prefixed", /start_url: withBasePath\("\/home"\)/.test(manifestSrc) && /scope: withBasePath\("\/"\)/.test(manifestSrc));
+ok("manifest icons and shortcuts are prefixed", /src: withBasePath\("\/icon-192\.png"\)/.test(manifestSrc) && /url: withBasePath\("\/sell"\)/.test(manifestSrc));
+ok("the <link rel=manifest> is prefixed", /manifest: withBasePath\("\/manifest\.webmanifest"\)/.test(layoutSrc));
+ok("the service worker derives its base from the scope it was registered with", /new URL\(self\.registration\.scope\)\.pathname/.test(sw));
+ok("…and ignores paths outside the app on a shared origin", /BASE && !url\.pathname\.startsWith\(`\$\{BASE\}\/`\)/.test(sw));
+ok("printed receipt links carry the mount point", /withBasePath\("\/pay"\)/.test(receipt));
+
 section("No packaging detour");
 ok("no Capacitor project in the tree", !exists("android") && !exists("capacitor.config.ts"));
 const pkg = read("package.json");
 ok("no Capacitor or Cordova dependency", !/@capacitor|cordova/.test(pkg));
 ok("the static build target is named for hosting, not for APKs", /HAX_STATIC=1 next build/.test(pkg));
+ok("a Pages workflow deploys that build", exists(".github/workflows/deploy-pages.yml"));
 ok("there is a documented install path", exists("docs/PWA.md"));
 
 section("The page tells the platform it is an app");
 const layout = read("app/layout.tsx");
-ok("the manifest is linked", /manifest: "\/manifest\.webmanifest"/.test(layout));
+ok("the manifest is linked", /manifest: (?:withBasePath\()?"\/manifest\.webmanifest"/.test(layout));
 ok("iOS gets a standalone status bar", /appleWebApp: \{/.test(layout) && /statusBarStyle/.test(layout));
 ok("the theme colour follows the system theme", /themeColor: \[/.test(layout));
 
 console.log(
   `\n${failures === 0 ? "✅ pwa OK" : `❌ ${failures} failure${failures === 1 ? "" : "s"}`} — ` +
-    `1 manifest · ${iconEntries.length} icons · shell of ${(sw.match(/"\/(home|sell|stock|ledgers|growth|offline)"/g) ?? []).length} screens · install prompt wired`,
+    `1 manifest · ${iconEntries.length} icons · shell of ${shellRoutes.length} screens · base path aware · install prompt wired`,
 );
 if (failures > 0) process.exitCode = 1;

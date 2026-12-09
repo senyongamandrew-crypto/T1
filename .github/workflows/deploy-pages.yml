@@ -1,0 +1,75 @@
+# Publishes the PWA to GitHub Pages on every push to main.
+#
+# This is the *static* build (`HAX_STATIC=1`): Pages serves files, not a Node
+# server, so the export in `out/` is what ships. The app is entirely client-side
+# — its data lives in the phone's IndexedDB — so nothing is lost by that: the
+# same screens, service worker, manifest and install prompt, over HTTPS, at
+#
+#     https://senyongamandrew-crypto.github.io/T1/
+#
+# The `/T1` in that URL is why `HAX_BASE_PATH` exists: a project site is served
+# from a sub-path, so every absolute URL in the app, the manifest and the service
+# worker has to carry the prefix.
+name: Deploy PWA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Least privilege for Pages: read the repo, publish the artifact, mint the OIDC
+# token the deploy step exchanges for a short-lived Pages credential.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; a newer commit supersedes a running one.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build the export
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Type-check and guard
+        run: |
+          npx tsc --noEmit
+          npm run check:all
+
+      - name: Export the PWA under /T1
+        run: npm run build:static
+        env:
+          HAX_BASE_PATH: /T1
+
+      # Pages runs Jekyll by default, which drops paths starting with `_` — that
+      # is every `_next/` asset. This file switches it off.
+      - name: Disable Jekyll
+        run: touch out/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: out
+
+  deploy:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v4
