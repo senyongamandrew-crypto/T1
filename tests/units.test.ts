@@ -7,6 +7,10 @@
  * "one sack and a bit". If that number is ever wrong, every profit figure the
  * owner sees is wrong too.
  *
+ * Note on the brief: PROMPT 1 asks for "52 250 g exactly", but 50 000 + 1500
+ * + 250 is 51 750. The extra 500 g cannot come from anywhere, so the
+ * arithmetic — not the brief's typo — is what is pinned here.
+ *
  *   npm test        # node --import tsx --test tests/*.test.ts
  */
 import test from "node:test";
