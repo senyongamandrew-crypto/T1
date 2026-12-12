@@ -30,6 +30,16 @@ const section = (name: string) => console.log(`\n── ${name} ${"─".repeat(M
 const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), "utf8");
 const exists = (file: string) => fs.existsSync(path.join(process.cwd(), file));
 
+/** Every .tsx under a directory, so the anchor scan covers files added later. */
+function walk(dir: string, out: string[] = []): string[] {
+  for (const entry of fs.readdirSync(path.join(process.cwd(), dir), { withFileTypes: true })) {
+    const rel = path.join(dir, entry.name);
+    if (entry.isDirectory()) walk(rel, out);
+    else if (rel.endsWith(".tsx")) out.push(rel);
+  }
+  return out;
+}
+
 /** Width and height straight out of the PNG IHDR chunk. */
 function pngSize(file: string): { width: number; height: number } | null {
   const buffer = fs.readFileSync(path.join(process.cwd(), file));
@@ -115,6 +125,29 @@ ok("the <link rel=manifest> is prefixed", /manifest: withBasePath\("\/manifest\.
 ok("the service worker derives its base from the scope it was registered with", /new URL\(self\.registration\.scope\)\.pathname/.test(sw));
 ok("…and ignores paths outside the app on a shared origin", /BASE && !url\.pathname\.startsWith\(`\$\{BASE\}\/`\)/.test(sw));
 ok("printed receipt links carry the mount point", /withBasePath\("\/pay"\)/.test(receipt));
+
+// `next/link` and `router.push` rewrite their destination with the base path. A
+// raw `<a href="/x">` does not, and it lands on the domain root — on a Pages
+// project site that is a different app entirely. One escaped on the offline
+// page and was only visible by opening the deployed URL.
+const rawAnchors: string[] = [];
+const stripComments = (source: string) =>
+  source
+    .split("\n")
+    .filter((line) => {
+      const trimmed = line.trim();
+      return !trimmed.startsWith("//") && !trimmed.startsWith("*") && !trimmed.startsWith("/*");
+    })
+    .join("\n");
+for (const dir of ["app", "components", "features"]) {
+  for (const file of walk(dir)) {
+    const body = stripComments(fs.readFileSync(file, "utf8"));
+    for (const match of body.matchAll(/<a\b[^>]*?href="(\/[^"]*)"/gs)) {
+      rawAnchors.push(`${file} → ${match[1]}`);
+    }
+  }
+}
+ok("no raw <a href=\"/…\"> escapes the mount point", rawAnchors.length === 0, rawAnchors.join(", "));
 
 section("No packaging detour");
 ok("no Capacitor project in the tree", !exists("android") && !exists("capacitor.config.ts"));
