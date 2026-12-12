@@ -328,6 +328,31 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
         updated_at: at,
         sync_status: "pending",
       });
+      // The opening count needs a batch behind it. Without one the shelf says
+      // "20 kg of sugar" while the batch ledger says nothing, and the first sale
+      // of that sugar cannot name what it took — which is how a shop that had
+      // just finished setup met "no batch explains 1 base unit" at the counter.
+      const openingBatch: StockBatch = {
+        id: newId("bat"),
+        business_id: businessId,
+        branch_id: branchId,
+        product_id: id,
+        supplier_id: null,
+        batch_number: "OPENING",
+        expiry_date: null,
+        buying_cost_per_base_unit: Math.round((item.cost / packMultiplier) * 10_000) / 10_000,
+        initial_base_qty: qty,
+        remaining_base_qty: qty,
+        received_at: at.slice(0, 10),
+        note: "Starter catalogue · opening count",
+        sync_status: "pending",
+        version: 1,
+        created_at: at,
+        updated_at: at,
+        deleted_at: null,
+        last_device_id: input.deviceId,
+      };
+      batches.push(openingBatch);
       movements.push({
         id: newId("mov"),
         business_id: businessId,
@@ -336,7 +361,7 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
         movement_type: "opening_balance",
         quantity: qty,
         unit_cost: Math.round((item.cost / packMultiplier) * 10_000) / 10_000,
-        batch_id: batches[batches.length - 1]?.id ?? null,
+        batch_id: openingBatch.id,
         quantity_after: qty,
         reference_type: "manual",
         reference_id: null,

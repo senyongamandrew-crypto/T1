@@ -116,6 +116,8 @@ disagree about the shelf.
 | What is left of that delivery | `stock_batches.remaining_base_qty`, consumed FEFO |
 | Which fields a shop type is asked for | `category_templates.fields` (expiry, batch, size/colour, fractional weights) |
 | Who writes the ladder | `lib/db/catalog.ts` (`saveProduct`) — one transaction for product, units, opening batch, audit and outbox |
+| Who writes the *first* ladder | `lib/db/onboarding.ts` (`createBusiness`) — the starter catalogue writes an `OPENING` batch per stocked item; a shelf with no batch behind it made the first sale fail with "no batch explains" |
+| What happens when the shelf outlives its batches | `lib/inventory/stock.ts` (`planShelfTake → unexplained`) never blocks the sale; the till writes a `RECONSTRUCTED` batch so the ledger explains the shelf again |
 | Which ladder a shop starts on | `lib/inventory/presets.ts` (piece/packet/carton, grams/quarter/half/kg/sack, bottle/crate, custom) |
 | How a delivery becomes batches | `lib/inventory/intake.ts` (`intakeMath`, `spreadInvoiceTotal`) then `receiveStock()` |
 | Where the money in a batch is shown | `features/inventory/batch-health.tsx`, valued at `remaining_base_qty × buying_cost_per_base_unit` |

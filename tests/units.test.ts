@@ -30,7 +30,13 @@ import {
   unitPriceForQuantity,
   valueOfBaseUnits,
 } from "../lib/inventory/units.ts";
-import { planBatchConsumption, planShelfTake, fefoOrder, StockError } from "../lib/inventory/stock.ts";
+import {
+  planBatchConsumption,
+  planShelfTake,
+  reconstructedBatch,
+  fefoOrder,
+  StockError,
+} from "../lib/inventory/stock.ts";
 
 /** A 50 kg sack of posho: 50 000 base grams, bought for UGX 180 000. */
 const SACK = { name: "Sack 50kg", multiplier: 50_000, retail: 160_000 };
@@ -238,10 +244,49 @@ test("a shelf with more stock than its batches still sells, and says which batch
   assert.deepEqual(plan.takes, [{ batch_id: "bat-1", taken: BASKET_GRAMS }]);
 });
 
-test("the shelf refuses to go negative and refuses a sale no batch can explain", () => {
+test("a shelf whose batches are missing still sells, and admits what it cannot explain", () => {
+  // The bug a brand-new shop hit at the counter: a starter catalogue counted
+  // onto the shelf with no opening batch behind it. The shelf is the truth, so
+  // the sale stands — the shortfall is reported, not thrown.
+  const plan = planShelfTake({ quantityOnHand: 5, batches: [], baseQty: 1 });
+  assert.equal(plan.quantityAfter, 4);
+  assert.deepEqual(plan.takes, []);
+  assert.equal(plan.unexplained, 1, "one unit left the shelf with no batch to name it");
+
+  // Batches that exist but are empty are the same story.
+  const exhausted = planShelfTake({
+    quantityOnHand: 5,
+    batches: [{ id: "bat-empty", remaining_base_qty: 0, expiry_date: null, received_at: "2025-11-01" }],
+    baseQty: 2,
+  });
+  assert.equal(exhausted.quantityAfter, 3);
+  assert.deepEqual(exhausted.takes, []);
+  assert.equal(exhausted.unexplained, 2);
+
+  // The reconstruction the till writes for that shortfall explains the shelf.
+  const rebuilt = reconstructedBatch({
+    id: "bat-fixed",
+    business_id: "biz_1",
+    branch_id: "br_1",
+    product_id: "prd_1",
+    supplier_id: null,
+    shelfBefore: 5,
+    taken: 1,
+    costPerBaseUnit: 3.5,
+    at: "2026-12-12T09:00:00.000Z",
+    note: "Shelf count reconstructed at the till",
+  });
+  assert.equal(rebuilt.initial_base_qty, 5);
+  assert.equal(rebuilt.remaining_base_qty, 4);
+  assert.equal(rebuilt.batch_number, "RECONSTRUCTED");
+  assert.equal(rebuilt.sync_status, "pending");
+});
+
+test("the shelf refuses to go negative, however the batches look", () => {
   assert.throws(
     () => planShelfTake({ quantityOnHand: 1_000, batches: [], baseQty: 2_000 }),
     StockError,
+    "two thousand units cannot leave a shelf of one thousand",
   );
   assert.throws(
     () =>
