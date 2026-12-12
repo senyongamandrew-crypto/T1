@@ -27,7 +27,7 @@ import {
   toBaseUnits,
   UnitError,
 } from "@/lib/inventory/units";
-import { planShelfTake } from "@/lib/inventory/stock";
+import { planShelfTake, reconstructedBatch } from "@/lib/inventory/stock";
 import type { PaymentMethod, UserRole } from "@/lib/domain";
 import type {
   Expense,
@@ -594,6 +594,25 @@ export async function recordWastage(input: WastageInput): Promise<WastageResult>
       if (next !== undefined && next !== batch.remaining_base_qty) {
         batchWrites.push({ ...batch, remaining_base_qty: next });
       }
+    }
+    // Stock the shelf had but no batch explained — onboarded before opening
+    // batches were written. Write it down now, or the loss can never be valued
+    // against a batch and the drift compounds with every write-off.
+    if (plan.unexplained > 0) {
+      batchWrites.push(
+        reconstructedBatch({
+          id: newId("bat"),
+          business_id: ctx.business_id,
+          branch_id: ctx.branch_id,
+          product_id: line.product.id,
+          supplier_id: line.product.supplier_id ?? null,
+          shelfBefore: current,
+          taken: qty,
+          costPerBaseUnit: avgCostPerBase,
+          at,
+          note: "Shelf count reconstructed at write-off",
+        }),
+      );
     }
 
     movements.push(

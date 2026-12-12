@@ -17,7 +17,7 @@ import { newId } from "@/lib/utils";
 import { assertCanWrite } from "@/lib/platform/state";
 import { hashPin, maskPin } from "@/lib/pos/pin";
 import { toBaseUnits, unitPriceForQuantity } from "@/lib/inventory/units";
-import { planShelfTake } from "@/lib/inventory/stock";
+import { planShelfTake, reconstructedBatch } from "@/lib/inventory/stock";
 import type { PaymentMethod, UserRole } from "@/lib/domain";
 import type {
   CreditEntry,
@@ -379,6 +379,27 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
           if (next !== undefined && next !== batch.remaining_base_qty) {
             batchWrites.push({ ...batch, remaining_base_qty: next });
           }
+        }
+        // The shelf held stock no batch could name — a starter catalogue
+        // onboarded before opening batches were written, or a count typed in on
+        // another phone. The sale stands (the planner already allowed it); this
+        // writes the missing batch down so the ledger explains the shelf from
+        // here on instead of drifting for the rest of the shop's life.
+        if (plan.unexplained > 0) {
+          batchWrites.push(
+            reconstructedBatch({
+              id: newId("bat"),
+              business_id: ctx.business_id,
+              branch_id: ctx.branch_id,
+              product_id: productId,
+              supplier_id: product.supplier_id ?? null,
+              shelfBefore: current,
+              taken: baseQty,
+              costPerBaseUnit: level?.avg_cost_per_base_unit ?? 0,
+              at,
+              note: "Shelf count reconstructed at the till",
+            }),
+          );
         }
       }
 

@@ -158,10 +158,21 @@ async function main() {
   ok("small trader pays no output VAT", smallTrader.outputVat === 0 && smallTrader.inputVat === 0);
   ok("small trader is on presumptive tax", smallTrader.regime === "presumptive" || smallTrader.regime === "nil", smallTrader.regime);
   ok("the month's share is less than the year's tax", smallTrader.payableNow <= smallTrader.presumptive);
+  // The formula, not a vibe: a part-month is scaled by 365/periodDays, so the
+  // assertion has to move with the calendar. (It used to compare this against
+  // `split.gross * 6`, which quietly became false once the seeded month's
+  // takings passed UGX 7.5m — a check that expires is worse than no check.)
+  const periodDays = Math.max(1, Math.round((now.getTime() - monthStart.getTime()) / 86_400_000) + 1);
+  const derived = taxPosition({ vatRegistered: false, split, expenses, from: monthStart, to: now });
   ok(
-    "annualising a month of takings multiplies by about 12",
-    smallTrader.annualisedTurnover > split.gross * 6,
-    `month ${split.gross} → year ${smallTrader.annualisedTurnover}`,
+    "annualising a part-month scales the period up to a year",
+    derived.annualisedTurnover === Math.round((split.gross / periodDays) * 365),
+    `${periodDays} days · UGX ${split.gross.toLocaleString("en-UG")} → UGX ${derived.annualisedTurnover.toLocaleString("en-UG")}`,
+  );
+  ok(
+    "an annual figure from a 90-day run rate is taken as given, not re-derived",
+    smallTrader.annualisedTurnover === 45_000_000,
+    `UGX ${smallTrader.annualisedTurnover.toLocaleString("en-UG")}`,
   );
 
   /* ------------------------------------------------------- 6 · the score */
