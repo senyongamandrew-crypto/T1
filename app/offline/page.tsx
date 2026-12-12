@@ -14,6 +14,7 @@ import { CloudOff, WifiOff } from "lucide-react";
 import { LOCALE_COOKIE, translate } from "@/lib/i18n";
 import { loadDictionary, peekDictionary, type PartialDictionary } from "@/lib/i18n/dictionaries";
 import { DEFAULT_LOCALE, isLocaleCode, type LocaleCode } from "@/locales/languages";
+import { withBasePath } from "@/lib/base-path";
 
 function storedLocale(): LocaleCode {
   if (typeof window === "undefined") return DEFAULT_LOCALE;
@@ -70,7 +71,10 @@ export default function OfflinePage() {
         </p>
       </div>
       <a
-        href="/home"
+        // A raw `<a>` is the exception Next cannot rewrite: it needs the mount
+        // point by hand, or "Back to the shop" lands on the domain root — which
+        // on a Pages project site is a different app entirely.
+        href={withBasePath("/home")}
         className="inline-flex h-12 items-center gap-2 rounded-md bg-brand px-5 text-sm font-semibold text-brand-foreground"
       >
         <CloudOff className="size-4" />
