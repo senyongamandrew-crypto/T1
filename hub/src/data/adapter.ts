@@ -37,6 +37,8 @@ export interface HubAdapter {
   run(command: HubCommand): Promise<Applied & { data: HubData }>;
   /** Demo affordance: local only. */
   reset?: () => Promise<Snapshot>;
+  /** Present when an adapter can tell that its writes are not surviving. */
+  readonly storageBlocked?: boolean;
 }
 
 export type AdapterConfig =

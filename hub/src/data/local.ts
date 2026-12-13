@@ -48,15 +48,19 @@ function readJson<T>(key: string): T | null {
   }
 }
 
-function writeJson(key: string, value: unknown): void {
+/**
+ * Persisting is best-effort, and the reason is worth stating: a private window,
+ * a sandboxed iframe or a full disk refuses `setItem`. Throwing would make the
+ * Hub unusable in exactly the places a demo gets opened; pretending it saved
+ * would lose the operator's work. So the write failure is recorded, the change
+ * stays in memory for the tab, and the UI says so once.
+ */
+function writeJson(key: string, value: unknown): boolean {
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
-  } catch (error) {
-    // A full or blocked storage should be loud: the operator's change would be
-    // lost, and silently pretending otherwise is how data gets re-entered twice.
-    throw new HubError(
-      "This browser refused to save the change (storage full or blocked). Free some space or use a normal window, then try again.",
-    );
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -77,12 +81,22 @@ export class LocalAdapter implements HubAdapter {
   readonly label = "Local demo store — changes live in this browser";
 
   private data: HubData = seedData();
+  private blocked = false;
+
+  /** True when this browser refused to persist — the tab is memory-only. */
+  get storageBlocked(): boolean {
+    return this.blocked;
+  }
 
   async load(): Promise<Snapshot> {
     const stored = readJson<HubData>(STORE_KEY);
     this.data = stored ?? seedData();
     if (!stored) this.persist();
-    return { data: this.data, session: readJson<Session>(SESSION_KEY) };
+    const session = readJson<Session>(SESSION_KEY);
+    // A session key that is readable but not writable means the store is gone;
+    // do not pretend an operator is signed in when the tab cannot save anything.
+    if (!session && this.blocked) return { data: this.data, session: null };
+    return { data: this.data, session };
   }
 
   async signIn(pin: string): Promise<SignInResult> {
@@ -136,7 +150,7 @@ export class LocalAdapter implements HubAdapter {
       ].slice(0, MAX_AUDIT),
     };
 
-    writeJson(SESSION_KEY, session);
+    if (!writeJson(SESSION_KEY, session)) this.blocked = true;
     this.persist();
     return { session, data: this.data };
   }
@@ -200,7 +214,8 @@ export class LocalAdapter implements HubAdapter {
   }
 
   private persist(): void {
-    writeJson(STORE_KEY, this.data);
+    const ok = writeJson(STORE_KEY, this.data);
+    if (!ok) this.blocked = true;
   }
 }
 

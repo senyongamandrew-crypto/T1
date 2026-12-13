@@ -115,6 +115,11 @@ export class HubStore {
       const snapshot = await this.adapter.load();
       this.apply(snapshot);
       this.set({ status: snapshot.session ? "ready" : "signed_out", error: null });
+      if (this.adapter.storageBlocked) {
+        // Say it once, plainly. A demo that silently forgets is worse than one
+        // that admits it is holding everything in memory.
+        this.notify("info", "This browser is blocking local storage, so changes live in this tab only.");
+      }
     } catch (error) {
       this.set({
         status: "error",
