@@ -81,10 +81,17 @@ export type StaffSeed = {
   full_name: string;
   phone: string;
   role: UserRole;
+  /** Demo only — the seeder hashes this, it is never stored in clear. */
+  pin: string;
   pin_hint: string;
   is_active: boolean;
 };
 
+/**
+ * Demo PINs — printed in `docs/RBAC.md` and on the sign-in screen's hint line.
+ * A real shop sets its own; these exist so the PIN pad, the manager override and
+ * the audit trail can all be tried on the sample data.
+ */
 export const STAFF: StaffSeed[] = [
   {
     id: "usr_owner",
@@ -92,6 +99,7 @@ export const STAFF: StaffSeed[] = [
     full_name: "Ssemakula Andrew",
     phone: "+256772401882",
     role: "owner",
+    pin: "2468",
     pin_hint: "••••",
     is_active: true,
   },
@@ -101,6 +109,7 @@ export const STAFF: StaffSeed[] = [
     full_name: "Namuli Patricia",
     phone: "+256700233109",
     role: "manager",
+    pin: "1357",
     pin_hint: "••••",
     is_active: true,
   },
@@ -110,6 +119,7 @@ export const STAFF: StaffSeed[] = [
     full_name: "Okello Brian",
     phone: "+256782661004",
     role: "cashier",
+    pin: "4321",
     pin_hint: "••••",
     is_active: true,
   },
@@ -119,6 +129,27 @@ export const STAFF: StaffSeed[] = [
     full_name: "Nakimuli Joan",
     phone: "+256759118730",
     role: "cashier",
+    pin: "4321",
+    pin_hint: "••••",
+    is_active: true,
+  },
+  {
+    id: "usr_stock_abel",
+    branch_id: "br_kikuubo",
+    full_name: "Kato Abel",
+    phone: "+256701884566",
+    role: "stock_clerk",
+    pin: "5678",
+    pin_hint: "••••",
+    is_active: true,
+  },
+  {
+    id: "usr_auditor_sarah",
+    branch_id: null,
+    full_name: "Were Sarah",
+    phone: "+256774200118",
+    role: "auditor",
+    pin: "9012",
     pin_hint: "••••",
     is_active: true,
   },

@@ -121,7 +121,16 @@ async function main() {
   for (const store of ["platform_config", "business_subscriptions", "subscription_payments", "system_health_logs"]) {
     ok(`Dexie store ${store} is declared`, new RegExp(`\\n  ${store}:`).test(schema));
   }
-  ok("the schema version was bumped for them", /export const SCHEMA_VERSION = 8;/.test(schema));
+  // The platform stores arrived at v8. What matters now is that the constant is
+  // the single number the upgrade chain uses, not that it is still 8 — v9 added
+  // the bench and the float, and a second hard-coded 9 here would rot again.
+  const declared = Number(/export const SCHEMA_VERSION = (\d+);/.exec(schema)?.[1] ?? 0);
+  ok("the schema version was bumped for them", declared >= 8, `v${declared}`);
+  ok(
+    "…and the upgrade chain uses that constant, not a copy of it",
+    new RegExp(`this\\.version\\(${declared}\\)`).test(read("lib/db/index.ts")) &&
+      new RegExp(`STORES_V${declared}`).test(read("lib/db/index.ts")),
+  );
   ok("health logs are keyed by log_id, like Postgres", /system_health_logs:\s*\n?\s*"log_id,/.test(schema.replace(/\n\s*/g, " ")) || /"log_id, business_id/.test(schema));
 
   const guard = read("lib/db/pos.ts");
@@ -136,7 +145,7 @@ async function main() {
     ["lib/db/mutations.ts", 4],
     ["lib/db/ledgers.ts", 4],
     ["lib/db/inventory.ts", 5],
-    ["lib/db/settings.ts", 6],
+    ["lib/db/settings.ts", 7], // shape, business, branches, staff, prefs, theme, …
   ] as const;
   for (const [file, count] of guarded) {
     const hits = (read(file).match(/assertCanWrite\(/g) ?? []).length;

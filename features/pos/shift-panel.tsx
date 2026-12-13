@@ -70,7 +70,7 @@ function useBranchShift(businessId?: string, branchId?: string) {
 }
 
 export function ShiftPanel({ compact = false }: { compact?: boolean }) {
-  const { business, branch, staff, role } = useSession();
+  const { business, branch, staff, role, session, activeSession } = useSession();
   const { t } = useI18n();
   const fmt = useFormat();
   const state = useBranchShift(business?.id, branch?.id);
@@ -98,6 +98,8 @@ export function ShiftPanel({ compact = false }: { compact?: boolean }) {
         branch_id: branch.id,
         staff,
         role,
+        device_id: session?.device_id ?? null,
+        session_id: activeSession?.id ?? null,
         opening_float: DEFAULT_FLOAT,
       });
       toast.success(t("dash.shiftOpened"), { description: ugx(DEFAULT_FLOAT) });
@@ -117,6 +119,8 @@ export function ShiftPanel({ compact = false }: { compact?: boolean }) {
         branch_id: branch.id,
         staff,
         role,
+        device_id: session?.device_id ?? null,
+        session_id: activeSession?.id ?? null,
         shift: state.shift,
         expected_cash: state.expected,
         expected_mtn: 0,

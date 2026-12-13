@@ -13,6 +13,8 @@
  * even on the slowest phone we target.
  */
 import { getDb } from "./index";
+import { buildTaxPostings, loadTaxRules } from "./tax";
+import { basketPostings, lineTax } from "@/lib/tax/apply";
 import { newId } from "@/lib/utils";
 import { assertCanWrite } from "@/lib/platform/state";
 import { hashPin, maskPin } from "@/lib/pos/pin";
@@ -36,7 +38,20 @@ import type {
 } from "@/types/domain";
 
 type Staff = { id: string; full_name: string };
-export type PosCtx = { business_id: string; branch_id: string; staff: Staff; role: UserRole };
+export type PosCtx = {
+  business_id: string;
+  branch_id: string;
+  staff: Staff;
+  role: UserRole;
+  /** The session the sale happens in — stamped on the audit row. */
+  session_id?: string | null;
+  device_id?: string | null;
+  /**
+   * A manager who allowed this sale above the cashier's limits (a discount
+   * beyond the shop's threshold). Recorded on the audit row, never on the money.
+   */
+  approved_by?: { id: string; full_name: string } | null;
+};
 
 export type SaleLineInput = {
   product: Product;
@@ -48,7 +63,29 @@ export type SaleLineInput = {
   discount?: number;
 };
 
-export type TenderInput = { method: PaymentMethod; amount: number };
+export type TenderInput = {
+  method: PaymentMethod;
+  amount: number;
+  /**
+   * The proof the money moved: a MoMo/Airtel SMS transaction id, or the bank
+   * slip number. Cash needs none — the note is in the drawer. It is optional
+   * because a busy counter must never be blocked from taking a sale over a
+   * reference the customer will read out later; but when it is given it is
+   * stored, printed on the receipt and checked for re-use.
+   */
+  reference?: string | null;
+};
+
+/**
+ * A reference is short, human-read-aloud, and never whitespace: "1234567890",
+ * "MP240412.1832.A12345", "ABSA-887412". Anything longer than 40 characters is
+ * a copy-paste mistake, and empty becomes null.
+ */
+export function normalizeReference(input: string | null | undefined): string | null {
+  const raw = (input ?? "").trim().replace(/\s+/g, "").toUpperCase();
+  if (!raw) return null;
+  return raw.slice(0, 40);
+}
 
 export type EscrowInput = {
   buyer_name: string;
@@ -68,6 +105,10 @@ export type CheckoutInput = {
   note?: string | null;
   channel?: SaleChannel;
   escrow?: EscrowInput | null;
+  /** Pickup (default) or an in-house/rider delivery. */
+  fulfilment?: "pickup" | "delivery";
+  /** The rider or driver carrying it, when it left the shop. */
+  deliveredBy?: string | null;
   /** Park the sale instead of completing it (no stock, no money). */
   parked?: boolean;
 };
@@ -86,7 +127,7 @@ export type CompletedSale = {
 };
 
 export class PosError extends Error {
-  constructor(public code: "stock" | "invalid" | "payment", message: string) {
+  constructor(public code: "stock" | "invalid" | "payment" | "reference", message: string) {
     super(message);
     this.name = "PosError";
   }
@@ -143,6 +184,14 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     }
   }
 
+  // Tax rules, once per session (in-memory after the first read). The engine
+  // below is pure, so a 40-line cart costs a few microseconds — nothing on the
+  // checkout path touches IndexedDB for tax.
+  const taxRules = await loadTaxRules(ctx.business_id);
+  // The sale's own moment, fixed here rather than at write time: a rule window
+  // and a period report must agree with what the receipt says.
+  const at = nowIso();
+
   const priced = lines.map((line) => {
     const units = unitsByProduct.get(line.product.id) ?? [];
     const unit =
@@ -153,10 +202,9 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     const unitPrice = Math.round(line.unitPrice ?? fallbackPrice);
     const discount = Math.max(0, Math.round(line.discount ?? 0));
     const lineTotal = unitPrice * Math.round(line.quantity) - discount;
-    const tax =
-      line.product.tax_rate > 0
-        ? Math.round((lineTotal * line.product.tax_rate) / (100 + line.product.tax_rate))
-        : 0;
+    // Which rule (or the product's own rate, for a shop with no configuration)
+    // prices this line. The breakdown is snapshotted onto the sale item below.
+    const taxed = lineTax({ product: line.product, entered: lineTotal }, taxRules, at);
     const unitCost = unit ? line.product.cost_price / multiplier : line.product.cost_price;
     return {
       line,
@@ -167,19 +215,54 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       unitCost,
       discount,
       lineTotal,
-      tax,
+      taxed,
       cost: Math.round(baseQty * unitCost),
     };
   });
 
-  const subtotal = priced.reduce((s, p) => s + p.lineTotal, 0);
-  const taxTotal = priced.reduce((s, p) => s + p.tax, 0);
+  // The bill before any discount, then the discount, then what is actually owed.
+  // Keeping the three separate is what lets `CHECK (total = subtotal -
+  // discount_total)` hold and the receipt read the way a customer expects.
+  const discountTotal = priced.reduce((s, p) => s + p.discount, 0);
+  const subtotal = priced.reduce((s, p) => s + p.lineTotal + p.discount, 0);
+  const taxTotal = priced.reduce((s, p) => s + p.taxed.breakdown.tax, 0);
+  const taxNet = priced.reduce((s, p) => s + p.taxed.breakdown.net, 0);
   const costTotal = priced.reduce((s, p) => s + p.cost, 0);
-  const total = subtotal;
+  // Inclusive pricing (the Ugandan norm) makes this equal to `subtotal`; an
+  // exclusive rule adds its tax here, so the customer is charged what the
+  // invoice says rather than a figure that silently omits tax.
+  const total = priced.reduce((s, p) => s + p.taxed.breakdown.gross, 0);
 
   const clean = tenders
-    .map((t) => ({ method: t.method, amount: Math.round(t.amount) }))
+    .map((t) => ({
+      method: t.method,
+      amount: Math.round(t.amount),
+      reference: normalizeReference(t.reference),
+    }))
     .filter((t) => t.amount > 0);
+
+  // One mobile-money message cannot pay for two sales. If a reference already
+  // sits on another payment in this shop, the likely cause is a double tap on
+  // a phone that replayed the same SMS — and letting it through would show the
+  // owner money twice in the MoMo reconciliation.
+  const refs = clean.map((t) => t.reference).filter((r): r is string => Boolean(r));
+  if (refs.length > 0 && !input.parked) {
+    const clashes: string[] = [];
+    for (const ref of new Set(refs)) {
+      const existing = await db.payments
+        .where("business_id")
+        .equals(ctx.business_id)
+        .filter((p) => p.reference === ref && p.deleted_at === null)
+        .first();
+      if (existing) clashes.push(ref);
+    }
+    if (clashes.length > 0) {
+      throw new PosError(
+        "reference",
+        `${clashes.join(", ")} was already used on an earlier sale. Check the message before charging again.`,
+      );
+    }
+  }
 
   // The platform guardrail. A sale is a local write, so it survives a
   // maintenance window — but the money rails do not: MoMo/Airtel collection and
@@ -220,7 +303,6 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
   const change = Math.max(0, paidNow - (total - creditAmount));
 
   const saleId = newId("sale");
-  const at = nowIso();
   const seqKey = `receipt_seq:${branch.code}`;
   // Allocated inside the write transaction below, so two tills on the same
   // device can never mint the same receipt number.
@@ -247,8 +329,8 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     served_by_name: ctx.staff.full_name,
     channel: input.channel ?? "walk_in",
     status: input.parked ? "parked" : "completed",
-    subtotal: total,
-    discount_total: 0,
+    subtotal,
+    discount_total: discountTotal,
     tax_total: taxTotal,
     total,
     amount_paid: input.escrow ? 0 : amountPaid,
@@ -261,6 +343,9 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     voided_by: null,
     void_reason: null,
     device_id: null,
+    // Who has the goods. A counter sale is pickup; anything else has to say so.
+    fulfilment: input.fulfilment ?? "pickup",
+    delivered_by: input.fulfilment === "delivery" ? input.deliveredBy?.trim() || null : null,
     client_uuid: newId("cu"),
     sync_status: "pending",
     version: 1,
@@ -286,6 +371,14 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     discount: p.discount,
     line_total: p.lineTotal,
     is_voided: false,
+    // What this line was charged, frozen. A rate change tomorrow must not edit
+    // this receipt, and a refund must reverse exactly what was collected.
+    tax_class: p.taxed.breakdown.tax_class,
+    tax_rate: p.taxed.breakdown.rate,
+    tax_basis: p.taxed.breakdown.basis,
+    tax_amount: p.taxed.breakdown.tax,
+    net_amount: p.taxed.breakdown.net,
+    tax_rule_id: p.taxed.rule_id,
     sync_status: "pending",
     version: 1,
     created_at: at,
@@ -306,13 +399,17 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       direction: "in" as const,
       method: t.method,
       amount: t.amount,
-      reference: t.method === "cash" ? "cash" : null,
-      provider_tx_id: null,
+      reference: t.method === "cash" ? "cash" : t.reference,
+      // The same string, in the column the MoMo reconciler matches on. Cash has
+      // no transaction id; a bank slip does.
+      provider_tx_id: t.method === "cash" ? null : t.reference,
       momo_sender_name: null,
       momo_sender_phone: null,
       received_by: ctx.staff.id,
       received_by_name: ctx.staff.full_name,
       paid_at: at,
+      // Cash is settled the moment it is counted. A MoMo/Airtel/bank reference
+      // still has to be matched against the message or the statement.
       reconciled: t.method === "cash",
       momo_message_id: null,
       escrow_id: null,
@@ -335,6 +432,11 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     // total — not "the last line wins", which is how a shop loses a sack.
     const perProduct = new Map<string, number>();
     for (const p of priced) {
+      // A service — a haircut, a screen repair, an airtime top-up — has no shelf
+      // to lose anything from. `track_stock: false` is how a salon sells one in
+      // the same basket as the shampoo, without the till asking stock a question
+      // it cannot answer ("only 0 left").
+      if (!p.line.product.track_stock) continue;
       perProduct.set(p.line.product.id, (perProduct.get(p.line.product.id) ?? 0) + p.baseQty);
     }
 
@@ -417,6 +519,8 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     // shelf — the audit trail keeps the pack each customer actually asked for.
     const running = new Map<string, number>();
     for (const p of priced) {
+      // No movement for work: a stock ledger records stock.
+      if (!p.line.product.track_stock) continue;
       const productId = p.line.product.id;
       const before = running.get(productId) ?? levelsByProduct.get(productId)?.quantity ?? 0;
       const after = before - p.baseQty;
@@ -560,7 +664,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     sale_id: saleId,
     invoice_no: null,
     fiscal_code: null,
-    taxable_amount: total - taxTotal,
+    taxable_amount: taxNet,
     vat_amount: taxTotal,
     total,
     status: "pending",
@@ -576,6 +680,25 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     deleted_at: null,
     last_device_id: null,
   };
+
+  /**
+   * The tax ledger rows for this sale: one per class/rate, not one per item.
+   * Built before the transaction so the write is a single `bulkPut`, and skipped
+   * for a parked sale because held goods are not a taxable supply yet.
+   */
+  const taxPostings = input.parked
+    ? []
+    : buildTaxPostings({
+        business_id: ctx.business_id,
+        branch_id: ctx.branch_id,
+        source_type: "sale",
+        source_id: saleId,
+        at,
+        rows: basketPostings({
+          lines: priced.map((p) => ({ breakdown: p.taxed.breakdown, rule_id: p.taxed.rule_id })),
+        }),
+        note: null,
+      });
 
   const auditId = newId("aud");
   const outbox = (entity: string, entity_id: string, payload: unknown) => ({
@@ -597,7 +720,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     [
       db.sales, db.sale_items, db.payments, db.stock_levels, db.stock_batches, db.stock_movements,
       db.customers, db.customers_credit_ledger, db.escrow_transactions,
-      db.efris_tax_records, db.audit_logs, db.outbox, db.meta,
+      db.efris_tax_records, db.tax_postings, db.audit_logs, db.outbox, db.meta,
     ],
     async () => {
       receiptNo = await nextReceiptNo(seqKey, branch.code, branch.id);
@@ -620,6 +743,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       if (creditEntry) await db.customers_credit_ledger.put(creditEntry);
       if (escrow) await db.escrow_transactions.put(escrow);
       if (!input.parked) await db.efris_tax_records.put(efris);
+      if (taxPostings.length) await db.tax_postings.bulkPut(taxPostings);
 
       await db.audit_logs.put({
         id: auditId,
@@ -633,9 +757,21 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
         record_id: saleId,
         entity_label: `Receipt ${receiptNo} · ${total.toLocaleString()} UGX`,
         before: null,
-        after: { total, tenders: clean, credit: creditAmount, escrow: Boolean(escrow) },
+        after: {
+          total,
+          subtotal,
+          discount_total: discountTotal,
+          tenders: clean,
+          credit: creditAmount,
+          escrow: Boolean(escrow),
+          session_id: ctx.session_id ?? null,
+          approved_by: ctx.approved_by?.id ?? null,
+        },
         reason: input.parked ? "Sale held" : null,
-        device_id: null,
+        device_id: ctx.device_id ?? null,
+        session_id: ctx.session_id ?? null,
+        approved_by: ctx.approved_by?.id ?? null,
+        approved_by_name: ctx.approved_by?.full_name ?? null,
         ip: null,
         created_at: at,
         sync_status: "pending",
@@ -649,6 +785,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
         ...(creditEntry ? [outbox("customers_credit_ledger", creditEntry.id, creditEntry)] : []),
         ...(escrow ? [outbox("escrow_transactions", escrow.id, escrow)] : []),
         ...(input.parked ? [] : [outbox("efris_tax_records", efris.id, efris)]),
+        ...taxPostings.map((p) => outbox("tax_postings", p.id, p)),
         outbox("audit_logs", auditId, { table: "sales", record_id: saleId }),
       ]);
     },

@@ -13,7 +13,9 @@ import { getDb } from "./index";
 import { newId } from "@/lib/utils";
 import { assertCanWrite } from "@/lib/platform/state";
 import { normalizePhone } from "@/lib/format";
-import { PLAN_META, type UserRole } from "@/lib/domain";
+import { hashPin, saltFor } from "@/lib/auth/pin";
+import { BUSINESS_CATEGORIES, PLAN_META, type BusinessCategory, type UserRole } from "@/lib/domain";
+import { presetsFromModules, profileOf, resolveModules } from "@/lib/categories/registry";
 import type { AuditLog, Branch, Business, Device, OutboxOp, UserRoleRecord } from "@/types/domain";
 
 const nowIso = () => new Date().toISOString();
@@ -130,6 +132,68 @@ export async function updateBusiness(args: {
   return next;
 }
 
+/**
+ * Change what shape of business this is: its category, and the modules it runs.
+ *
+ * One call, not two, because the two halves have to agree. The category decides
+ * what is *allowed*; the modules decide what is *shown*; and the four legacy
+ * presets are re-derived from the result so the product form, the intake screen
+ * and the batch planner never read a stale answer.
+ *
+ * Essentials are re-derived rather than trusted from the input: a workshop that
+ * is switched to "retail" keeps its service tickets until the caller says
+ * otherwise, and a category can never end up missing the module it needs.
+ */
+export async function setBusinessShape(args: {
+  business: Business;
+  actor: UserRoleRecord;
+  category?: BusinessCategory;
+  addons?: string[];
+}): Promise<Business> {
+  assertCanWrite("settings");
+  const category = args.category ?? args.business.category;
+  if (!BUSINESS_CATEGORIES.includes(category)) {
+    throw new SettingsError("invalid", "settings.category");
+  }
+
+  const profile = profileOf(category);
+  const requested = args.addons ?? (args.business.settings.addons as string[] | undefined) ?? [];
+  const modules = resolveModules(category, { addons: requested });
+  // Stored without the essentials: they belong to the category, not the owner's
+  // choice, so switching back to a service category must not double them up.
+  const addons = modules.filter((id) => !profile.essentials.includes(id));
+  const presets = presetsFromModules(modules);
+
+  const db = getDb();
+  const at = nowIso();
+  const next: Business = {
+    ...args.business,
+    category,
+    settings: { ...args.business.settings, addons, presets },
+    updated_at: at,
+  };
+
+  await db.transaction("rw", [db.businesses, db.audit_logs, db.outbox], async () => {
+    await db.businesses.put(next);
+    await db.audit_logs.add(
+      auditRow({
+        business_id: next.id,
+        branch_id: null,
+        actor: args.actor,
+        action: "update",
+        table_name: "businesses",
+        record_id: next.id,
+        label: `Business shape · ${category} · ${modules.length} module${modules.length === 1 ? "" : "s"}`,
+        before: { category: args.business.category, presets: args.business.settings.presets ?? null },
+        after: { category, addons, presets },
+      }),
+    );
+    await db.outbox.add(outboxRow(next.id, "businesses", next.id, next));
+  });
+
+  return next;
+}
+
 /** Receipt footer — its own call because it is edited far more often. */
 export async function setReceiptFooter(args: {
   business: Business;
@@ -141,6 +205,35 @@ export async function setReceiptFooter(args: {
     actor: args.actor,
     patch: { settings: { ...args.business.settings, receipt_footer: args.footer } },
   });
+}
+
+/**
+ * Counter security: the two switches a shop sets once and forgets.
+ *
+ * Both are *optional* by design. A kiosk with one person behind it has no reason
+ * to lock itself out; a busy counter with six hands on one phone has every
+ * reason. The cap on a cashier's discount is money, not security, so it lives
+ * here too, next to the device switch it usually travels with.
+ */
+export async function setCounterSecurity(args: {
+  business: Business;
+  actor: UserRoleRecord;
+  shared_device?: boolean;
+  discount_limit?: number;
+  require_void_approval?: boolean;
+}): Promise<Business> {
+  const patch: Business["settings"] = { ...args.business.settings };
+  if (args.shared_device !== undefined) patch.shared_device = args.shared_device;
+  if (args.discount_limit !== undefined) {
+    if (!Number.isFinite(args.discount_limit) || args.discount_limit < 0) {
+      throw new SettingsError("invalid", "discount limit must be zero or more");
+    }
+    patch.discount_limit = Math.round(args.discount_limit);
+  }
+  if (args.require_void_approval !== undefined) {
+    patch.require_void_approval = args.require_void_approval;
+  }
+  return updateBusiness({ business: args.business, actor: args.actor, patch: { settings: patch } });
 }
 
 export type NewBranch = {
@@ -236,7 +329,13 @@ export type NewStaff = {
   branchId: string | null;
 };
 
-/** Adds a manager or cashier. The PIN is stored as a hint only in this demo. */
+/**
+ * Adds a manager, cashier, stock clerk or auditor.
+ *
+ * The PIN arrives in clear from the form and leaves as a salted, iterated hash —
+ * only its last two digits are kept readable, so the owner can say "your PIN
+ * ends in 21" without the app ever being able to print the PIN itself.
+ */
 export async function addStaff(args: {
   business: Business;
   staff: NewStaff;
@@ -255,15 +354,24 @@ export async function addStaff(args: {
   }
 
   const at = nowIso();
+  const id = newId("usr");
+  const hashed = hashPin(args.staff.pin, saltFor(id));
   const row: UserRoleRecord = {
-    id: newId("usr"),
+    id,
     business_id: args.business.id,
-    branch_id: args.staff.role === "cashier" ? args.staff.branchId : null,
+    branch_id: args.staff.branchId ?? null,
     user_id: newId("user"),
     full_name: args.staff.fullName.trim(),
     phone,
     role: args.staff.role,
+    pin_hash: hashed.hash,
+    pin_salt: hashed.salt,
+    pin_iterations: hashed.iterations,
+    pin_updated_at: at,
     pin_hint: args.staff.pin.slice(-2),
+    failed_pin_attempts: 0,
+    pin_locked_until: null,
+    permission_overrides: null,
     is_active: true,
     locale: args.business.settings.locale ?? null,
     last_seen_at: null,
@@ -282,7 +390,7 @@ export async function addStaff(args: {
         business_id: args.business.id,
         branch_id: row.branch_id,
         actor: args.actor,
-        action: "insert",
+        action: "staff_change",
         table_name: "users_roles",
         record_id: row.id,
         label: `Staff added · ${row.full_name} (${row.role})`,

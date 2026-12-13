@@ -58,10 +58,23 @@ async function main() {
   // "drained" means every merchant op landed — the health report is allowed to be
   // the one thing still waiting, and it must exist.
   const pendingRows = await db.outbox.where("status").equals("pending").toArray();
-  const after = pendingRows.filter((op) => op.entity !== "system_health_logs").length;
+  // Ordered replay means a conflict legitimately holds back the rest of its
+  // entity: the server refused a parent row, so pushing its children would
+  // create dangling records. "Drained" therefore means "nothing is waiting that
+  // could have gone" — every remaining merchant op must belong to an entity the
+  // queue is deliberately holding.
+  const stuckEntities = new Set(
+    (await db.outbox.where("status").anyOf("conflict", "failed").toArray()).map((op) => op.entity),
+  );
+  const heldBehindStuck = pendingRows.filter(
+    (op) => op.entity !== "system_health_logs" && stuckEntities.has(op.entity),
+  );
+  const after = pendingRows.filter(
+    (op) => op.entity !== "system_health_logs" && !stuckEntities.has(op.entity),
+  ).length;
   const healthQueued = pendingRows.some((op) => op.entity === "system_health_logs");
   const conflicts = await db.outbox.where("status").equals("conflict").count();
-  console.log("sync:", { before, summary, after, conflicts });
+  console.log("sync:", { before, summary, after, held: heldBehindStuck.length, conflicts });
 
   const row = await db.sales.get(sales[0].id);
   console.log("first sale sync_status after drain:", row?.sync_status);
@@ -70,6 +83,7 @@ async function main() {
   if (sales.length === 0) fails.push("no sales seeded");
   if (levels.length !== products.length) fails.push("stock levels missing for some products");
   if (after !== 0) fails.push("queue did not drain");
+  if (heldBehindStuck.length > 0 && conflicts === 0) fails.push("ops were held with no conflict to justify it");
   if (!healthQueued) fails.push("a conflict did not leave a health report");
   if (conflicts < 1) fails.push("seeded conflict was not preserved");
   if (compound !== sales.length) fails.push("compound index mismatch");

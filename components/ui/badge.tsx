@@ -21,6 +21,7 @@ const badgeVariants = cva(
         muted: "border-transparent bg-muted text-muted-foreground",
         mtn: "border-transparent bg-mtn/22 text-[#7a5a00] dark:text-mtn",
         airtel: "border-transparent bg-airtel/12 text-airtel",
+        bank: "border-transparent bg-bank/12 text-bank dark:bg-bank/20",
       },
       size: {
         default: "text-2xs",

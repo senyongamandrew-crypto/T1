@@ -28,7 +28,8 @@ import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
 import { useFormat } from "@/lib/i18n/format";
-import { ugx, ugxCompact, ugxPlain } from "@/lib/format";
+import type { TranslationKey } from "@/lib/i18n";
+import { ugx, ugxCompact, ugxPerUnit, ugxPlain } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { expiringLabel, formatDayShort } from "@/lib/inventory/labels";
 import { Input } from "@/components/ui/input";
@@ -55,6 +56,21 @@ const FILTERS: { key: Filter; icon: React.ElementType }[] = [
   { key: "out", icon: PackageMinus },
   { key: "expiring", icon: CalendarClock },
 ];
+
+/**
+ * How an order reads once it is no longer just "sent". Partial receipt is the
+ * normal state of a delivery in Uganda — the lorry brings what it has — so it gets
+ * its own label and tone rather than looking like a draft nobody sent.
+ */
+const PO_BADGE: Record<
+  "draft" | "partially_received" | "received" | "cancelled",
+  { key: TranslationKey; variant: "muted" | "warning" | "success" | "danger" }
+> = {
+  draft: { key: "inv.poDraft", variant: "muted" },
+  partially_received: { key: "inv.poPartial", variant: "warning" },
+  received: { key: "inv.poReceived", variant: "success" },
+  cancelled: { key: "inv.poCancelled", variant: "danger" },
+};
 
 export function StockScreen() {
   const { t } = useI18n();
@@ -353,18 +369,20 @@ export function StockScreen() {
                 </div>
                 <div className="shrink-0 text-right">
                   <p className="text-[12px] font-bold tabular">{ugxPlain(order.total)}</p>
-                  {order.status === "sent" ? (
+                  {order.status === "sent" || order.status === "partially_received" ? (
                     <button
                       type="button"
                       onClick={() => void closeOrder(order)}
                       className="inline-flex h-7 items-center gap-1 rounded-md border border-info/40 bg-info/10 px-1.5 text-[9.5px] font-bold uppercase tracking-wide text-info hover:bg-info/15"
                     >
                       <PackageCheck className="size-3" />
-                      {t("inv.markReceived")}
+                      {order.status === "partially_received" ? t("inv.poReceiveMore") : t("inv.markReceived")}
                     </button>
                   ) : (
-                    <Badge variant={order.status === "received" ? "success" : "muted"} size="sm">
-                      {order.status === "received" ? t("inv.poReceived") : t("inv.poDraft")}
+                    <Badge variant={PO_BADGE[order.status].variant}
+                      size="sm"
+                    >
+                      {t(PO_BADGE[order.status].key)}
                     </Badge>
                   )}
                 </div>
@@ -471,7 +489,7 @@ function StockRow({
           <div className="w-24 text-right">
             <p
               className="text-[11.5px] font-semibold tabular"
-              title={`${ugxPlain(row.avg_cost)} ${t("inv.perBaseUnit", { unit: row.product.base_unit })}`}
+              title={ugxPerUnit(row.avg_cost, row.product.base_unit)}
             >
               {costVisible ? ugxPlain(row.avg_cost_pack) : "•••"}
             </p>
@@ -562,7 +580,7 @@ function StockRow({
           {t("inv.buying")}{" "}
           <b
             className="tabular text-foreground"
-            title={`${ugxPlain(row.avg_cost)} ${t("inv.perBaseUnit", { unit: row.product.base_unit })}`}
+            title={ugxPerUnit(row.avg_cost, row.product.base_unit)}
           >
             {costVisible ? ugxPlain(row.avg_cost_pack) : "•••"}
           </b>

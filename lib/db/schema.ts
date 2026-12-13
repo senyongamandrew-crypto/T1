@@ -17,8 +17,19 @@ export const DB_NAME = "hax_v1";
  * (Dexie cannot rename a store in place, so the copy needs both alive).
  * v8 adds the platform mirrors — config, subscription, payments, health — so a
  * shop with no network still knows whether it may trade.
+ * v9 adds the service shapes: `service_tickets` (a chair, a workbench) and
+ * `float_shifts` (an agent's float). Purely additive — no store changes shape,
+ * so a phone upgrade keeps every row it had.
+ * v10 adds `supplier_invoices`. v11 adds the tax pair — `tax_rules` (what the
+ * rate was, for what, between which dates) and `tax_postings` (the ledger rows a
+ * sale or purchase wrote). Both additive; no existing store changes shape, so a
+ * phone upgrade keeps every row it had.
+ * v12 adds `staff_sessions` — who was signed in on which device, from when to
+ * when. Additive again: a phone on v11 gains the store with every row intact,
+ * and the session record starts with the first person who signs in after the
+ * upgrade.
  */
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 12;
 
 /** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
 export const STORES = {
@@ -60,6 +71,44 @@ export const STORES = {
   tax_obligations: "id, business_id, kind, due_date, status",
   shifts:
     "id, business_id, branch_id, status, opened_at, opened_by, [branch_id+opened_at]",
+  /** v9: jobs on a bench — braids, a repair, a passport photo. */
+  service_tickets:
+    "id, business_id, branch_id, stage, customer_phone, assigned_to, opened_at, [business_id+stage], [branch_id+opened_at]",
+  /**
+   * v10: what the shop owes a supplier.
+   *
+   * A delivery on account is a debt with a due date and a balance that moves
+   * down in parts — not an expense, because nothing left the till.
+   */
+  supplier_invoices:
+    "id, business_id, branch_id, supplier_id, status, due_date, po_id, received_at, [business_id+status], [business_id+due_date]",
+  /**
+   * v11: the tax configuration, one rule per scope per window.
+   *
+   * Indexed by scope so the resolver can pull "every product rule" in one read,
+   * and by `[business_id+effective_from]` so "which rule was live on this date"
+   * is a range scan rather than a full table read on a slow phone.
+   */
+  tax_rules:
+    "id, business_id, scope, scope_id, tax_class, effective_from, is_active, [business_id+scope], [business_id+effective_from]",
+  /**
+   * v11: the tax ledger. One row per class/rate per transaction, never per item,
+   * so a 40-line sale writes at most a handful of rows.
+   */
+  tax_postings:
+    "id, business_id, branch_id, source_type, source_id, direction, posted_at, period, rule_id, [business_id+period], [business_id+posted_at], [branch_id+posted_at], [source_type+source_id]",
+  /**
+   * v12: one row per person per stretch of time on a device.
+   *
+   * Indexed by device so "is anyone signed in here?" is one read, and by staff so
+   * "what did this cashier do today?" is a range scan. The table is append-only
+   * in practice: a session ends (ended_at set), it is never deleted.
+   */
+  staff_sessions:
+    "id, business_id, branch_id, staff_id, device_id, started_at, ended_at, [business_id+started_at], [staff_id+started_at], [device_id+started_at]",
+  /** v9: an agent's float, from opening count to cash-up. */
+  float_shifts:
+    "id, business_id, branch_id, status, opened_at, [branch_id+opened_at], [business_id+status]",
   /** Client-only: the write-ahead queue that drains to Postgres. */
   outbox: "id, business_id, entity, entity_id, status, created_at, [status+created_at]",
   /** Platform mirrors: read-mostly, owned by the server. See 0010_platform.sql. */
@@ -123,13 +172,55 @@ export const SYNCABLE_TABLES: TableName[] = [
   "expenses",
   "momo_parsed_messages",
   "efris_tax_records",
+  "tax_rules",
+  "tax_postings",
+  "staff_sessions",
   "escrow_transactions",
   "shifts",
+  "service_tickets",
+  "float_shifts",
   "audit_logs",
 ];
 
 /** v8: the platform mirrors, additive only — no store changes shape. */
 export const STORES_V8 = { ...STORES } as Record<string, string | null>;
+
+/**
+ * v9: service tickets and float shifts.
+ *
+ * Kept as its own name (rather than reading `STORES` directly) so a future store
+ * rename cannot silently rewrite what this version meant — the same reason v5-v8
+ * each froze their shape.
+ */
+export const STORES_V9: Record<string, string | null> = Object.fromEntries(
+  // v9 had no payables store. Dropping the key from this snapshot is what keeps
+  // the v9 → v10 upgrade a single, predictable step.
+  Object.entries(STORES).filter(([store]) => store !== "supplier_invoices"),
+);
+
+/**
+ * v10: supplier invoices (payables). Additive — no existing store changes.
+ *
+ * `STORES_V9` above is a *snapshot* of the schema as it was at v9: it must not
+ * grow the new store, or an old database would be upgraded twice.
+ *
+ * Frozen the same way once v11 arrived: a v10 phone must not be handed the tax
+ * stores a version early.
+ */
+export const STORES_V10: Record<string, string | null> = Object.fromEntries(
+  Object.entries(STORES).filter(
+    ([store]) => store !== "tax_rules" && store !== "tax_postings",
+  ),
+);
+
+/** v11: tax rules and tax postings. Additive — no existing store changes. */
+export const STORES_V11: Record<string, string | null> = Object.fromEntries(
+  // Frozen once v12 arrived: a v11 phone must not be handed the session store.
+  Object.entries(STORES).filter(([store]) => store !== "staff_sessions"),
+);
+
+/** v12: staff sessions (access control + shift accountability). Additive. */
+export const STORES_V12 = { ...STORES } as Record<string, string | null>;
 
 export function buildStores(db: Dexie) {
   return STORES;

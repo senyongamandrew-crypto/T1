@@ -115,6 +115,12 @@ export const TEMPLATE_FOR_CATEGORY: Record<BusinessCategory, CategoryTemplate["c
   hardware: "hardware_building",
   boutique: "boutique_apparel",
   wholesale: "wholesale_beverages",
+  // Service shapes start from the closest goods template: an agent and a salon
+  // both still count consumables, and the module registry decides the rest.
+  salon: "general_retail",
+  workshop: "general_retail",
+  momo_agent: "general_retail",
+  hybrid: "general_retail",
 };
 
 export function templateFor(code: CategoryTemplate["code"]): CategoryTemplate {

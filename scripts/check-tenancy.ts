@@ -101,6 +101,10 @@ async function main() {
     "customers",
     "tax_obligations",
     "momo_parsed_messages",
+    // A tax rule is the business's registration, not a branch's: the rate a
+    // Kamwokya till charges is the same one the Kikuubo till charges, and URA is
+    // owed on the business, not on the counter.
+    "tax_rules",
   ]);
 
   const missingBusiness: string[] = [];
@@ -254,10 +258,19 @@ async function main() {
   const navPerms = [...navSrc.matchAll(/permission:\s*"([a-z.]+)"/g)].map((m) => m[1]);
   check("nav items declare permissions", navPerms.length >= 5, navPerms.join(", "));
   check("every nav permission exists", navPerms.every((p) => permSet.has(p)));
+  // Both shells go through `visibleNav`, which ANDs the permission with the
+  // shop's modules: a cashier without `sale.create` loses the till, and a kiosk
+  // that runs no bench never sees one. Neither shell filters on its own.
+  const navShells = ["components/shell/side-nav.tsx", "components/shell/bottom-nav.tsx"];
   check(
     "the nav is filtered by permission, not greyed out",
-    read("components/shell/bottom-nav.tsx").includes("NAV_ITEMS.filter((item) => can(item.permission))") &&
-      read("components/shell/side-nav.tsx").includes("NAV_ITEMS.filter((item) => can(item.permission))"),
+    navShells.every((f) => read(f).includes("visibleNav(")) &&
+      /visibleNav\([\s\S]{0,200}?can\(item\.permission\)/.test(navSrc) &&
+      !navShells.some((f) => /NAV_ITEMS\.filter/.test(read(f))),
+  );
+  check(
+    "…and a module the shop does not run hides its entry",
+    /item\.modules\s*\|\|\s*item\.modules\.some\(hasModule\)/.test(navSrc),
   );
 
   console.log("\n── SQL enforcement ─────────────────────────────────────────────");
@@ -277,7 +290,13 @@ async function main() {
   check("RLS is not just enabled, it is used", (migrations.match(/create policy /g) ?? []).length > tables.length);
 
   const tenancy = read("supabase/migrations/0008_tenancy.sql");
-  check("the tenancy migration adds the 7 categories", tenancy.includes("business_category as enum") && tenancy.includes("agro_inputs"));
+  // 0008 declared the original seven; 0012 adds the four service shapes. The
+  // guard only needs to know the enum exists and the first set is intact — the
+  // values themselves are checked against the client union in check-categories.
+  check(
+    "the tenancy migration declares the category enum",
+    tenancy.includes("business_category as enum") && tenancy.includes("agro_inputs"),
+  );
   check("the tenancy migration adds plans", tenancy.includes("plan_code") && tenancy.includes("plan_status"));
   check("the tenancy migration enforces branch limits", tenancy.includes("enforce_branch_limit"));
   check("the tenancy migration guards every insert with the tenant id", tenancy.includes("guard_business_id"));

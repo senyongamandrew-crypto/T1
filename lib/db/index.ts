@@ -33,8 +33,26 @@ import type {
   PlatformConfig,
   SubscriptionPayment,
   SystemHealthLog,
+  ServiceTicket,
+  FloatShift,
+  StaffSession,
+  SupplierInvoice,
+  TaxPosting,
+  TaxRule,
 } from "@/types/domain";
-import { DB_NAME, SCHEMA_VERSION, STORES, STORES_V5, STORES_V6, STORES_V7, STORES_V8 } from "./schema";
+import {
+  DB_NAME,
+  SCHEMA_VERSION,
+  STORES,
+  STORES_V5,
+  STORES_V6,
+  STORES_V7,
+  STORES_V8,
+  STORES_V9,
+  STORES_V10,
+  STORES_V11,
+  STORES_V12,
+} from "./schema";
 
 export class HaxDatabase extends Dexie {
   businesses!: Table<Business, string>;
@@ -62,6 +80,14 @@ export class HaxDatabase extends Dexie {
   purchase_orders!: Table<PurchaseOrder, string>;
   tax_obligations!: Table<TaxObligation, string>;
   shifts!: Table<Shift, string>;
+  /** v9: jobs and floats — see schema.ts. */
+  service_tickets!: Table<ServiceTicket, string>;
+  float_shifts!: Table<FloatShift, string>;
+  /** v10: what the shop owes suppliers. */
+  supplier_invoices!: Table<SupplierInvoice, string>;
+  tax_rules!: Table<TaxRule, string>;
+  tax_postings!: Table<TaxPosting, string>;
+  staff_sessions!: Table<StaffSession, string>;
   outbox!: Table<OutboxOp, string>;
   /** Server-owned platform mirrors (0010_platform.sql). */
   platform_config!: Table<PlatformConfig, string>;
@@ -109,6 +135,23 @@ export class HaxDatabase extends Dexie {
     // v8 is additive: four platform mirrors, no existing store touched, so an
     // upgrade cannot lose a shop's rows.
     this.version(8).stores(STORES_V8);
+    // v9 is additive in the same way: two new stores for the service shapes.
+    // No upgrade function, because there is nothing to transform — a shop that
+    // never uses them simply has two empty tables.
+    this.version(9).stores(STORES_V9);
+    // v10 is additive: supplier invoices (the shop's payables). Again no
+    // upgrade function — a shop that pays cash on delivery simply never writes
+    // a row.
+    this.version(10).stores(STORES_V10);
+    // v11 is additive: the tax pair. No upgrade function. Existing sales keep
+    // the tax they were charged (sale_items already carry the snapshot columns),
+    // and a shop that never opens the tax tab simply has two empty tables — the
+    // engine falls back to standard 18% inclusive when no rule matches.
+    this.version(11).stores(STORES_V11);
+    // v12 is additive too: the staff session log. A shop that never enables the
+    // shared-device PIN lock still writes one session per sign-in, because the
+    // audit trail and the shift both point at it.
+    this.version(12).stores(STORES_V12);
   }
 }
 

@@ -78,7 +78,27 @@ export type DrainSummary = {
   synced: number;
   conflicts: number;
   failed: number;
+  /** Ops held back because this entity's earlier op has not landed yet. */
+  blocked: number;
+  /** Ops not yet due for another attempt (exponential backoff). */
+  waiting: number;
 };
+
+/**
+ * How long to wait before retrying an op that failed `attempts` times.
+ *
+ * A shop on a flaky 3G link does not need a tight retry loop — it needs the
+ * queue to stop hammering a tower that is down, and to try again soon enough
+ * that a till closed at 9pm is synced before the owner goes to bed. Doubling from
+ * 15s, capped at 10 minutes, with a little jitter so a hundred phones coming back
+ * online do not all push in the same second.
+ */
+export function backoffMs(attempts: number, random: () => number = Math.random): number {
+  const base = 15_000;
+  const cap = 10 * 60_000;
+  const exp = Math.min(cap, base * 2 ** Math.max(0, attempts - 1));
+  return Math.round(exp * (0.85 + random() * 0.3));
+}
 
 /**
  * Drains the queue oldest-first. A failed op is recorded and skipped so one
@@ -133,22 +153,64 @@ async function recordQueueFailure(
   });
 }
 
+/**
+ * After this many failed attempts an op stops retrying by itself and is marked
+ * `failed` for a human to look at. The row stays in the queue either way: a shop
+ * never loses a receipt because a payload was rejected.
+ */
+export const MAX_AUTO_ATTEMPTS = 6;
+
+/**
+ * Push the queue, oldest first, without letting a child overtake its parent.
+ *
+ * Two rules, both learned from a shop that lost a day's receipts:
+ *
+ *   1. **Order per entity.** If the op that created a sale has not landed, the
+ *      payment row that points at it must not be pushed — the server would store
+ *      a payment for a sale it has never seen. So the first failure for an entity
+ *      holds back every later op for that entity in this pass; other entities
+ *      keep moving.
+ *   2. **Backoff per op.** A failed op gets `next_attempt_at` and is skipped
+ *      until then, so a dead tower is not retried on every screen focus.
+ */
 export async function drainQueue(
   onProgress?: (remaining: number) => void,
+  /** Clock override, for tests and for replaying a queue as of a past moment. */
+  nowMs = Date.now(),
 ): Promise<DrainSummary> {
   const db = getDb();
-  const summary: DrainSummary = { attempted: 0, synced: 0, conflicts: 0, failed: 0 };
+  const summary: DrainSummary = { attempted: 0, synced: 0, conflicts: 0, failed: 0, blocked: 0, waiting: 0 };
   const pending = await db.outbox.where("status").equals("pending").sortBy("created_at");
   onProgress?.(pending.length);
 
-  for (const op of pending) {
+  /** Entities whose earlier op failed in this pass; their children wait. */
+  const held = new Set<string>();
+
+  for (const [index, op] of pending.entries()) {
+    // Not due yet: leave it in the queue, but do not pretend it was attempted.
+    const due = op.next_attempt_at ? new Date(op.next_attempt_at).getTime() : 0;
+    if (due > nowMs) {
+      summary.waiting += 1;
+      continue;
+    }
+    if (held.has(op.entity)) {
+      summary.blocked += 1;
+      onProgress?.(pending.length - index - 1);
+      continue;
+    }
     summary.attempted += 1;
     const result = await transport.push(op);
     const now = new Date().toISOString();
 
     if (result.ok) {
       await db.transaction("rw", [...db.tables, db.outbox], async () => {
-        await db.outbox.update(op.id, { status: "synced", synced_at: now, attempts: op.attempts + 1, last_error: null });
+        await db.outbox.update(op.id, {
+          status: "synced",
+          synced_at: now,
+          attempts: op.attempts + 1,
+          last_error: null,
+          next_attempt_at: null,
+        });
         // mark the mirrored row synced (table names map 1:1)
         const table = (db as unknown as Record<string, { update: (k: string, v: object) => Promise<number> }>)[op.entity];
         if (table && "update" in table) {
@@ -169,15 +231,25 @@ export async function drainQueue(
         }
       });
       summary.conflicts += 1;
+      // A conflict is a human decision, not a transient failure: no backoff, the
+      // op stays visible until someone resolves it. Its children still wait.
+      held.add(op.entity);
       await recordQueueFailure(op, "conflict", result.error);
     } else {
+      const attempts = op.attempts + 1;
+      const giveUp = attempts >= MAX_AUTO_ATTEMPTS;
+      // A dropped bar of signal is not a defect: the op stays pending and is
+      // retried on the backoff clock. Only an op that keeps failing (a payload
+      // the server will never accept) is parked as `failed` for a human.
       await db.outbox.update(op.id, {
-        status: "failed",
-        attempts: op.attempts + 1,
+        status: giveUp ? "failed" : "pending",
+        attempts,
         last_error: result.error,
+        next_attempt_at: giveUp ? null : new Date(nowMs + backoffMs(attempts)).toISOString(),
       });
       summary.failed += 1;
-      await recordQueueFailure(op, "failed", result.error);
+      held.add(op.entity);
+      await recordQueueFailure(op, giveUp ? "failed" : "conflict", result.error);
     }
     onProgress?.(pending.length - summary.attempted);
   }
@@ -195,7 +267,20 @@ export async function retryOp(opId: string) {
   const db = getDb();
   const op = await db.outbox.get(opId);
   if (!op) return;
-  await db.outbox.update(opId, { status: "pending", last_error: null });
+  // A manual retry means the human knows something the backoff does not: the
+  // signal came back, or the shopkeeper has decided to push again now.
+  await db.outbox.update(opId, { status: "pending", last_error: null, next_attempt_at: null });
+}
+
+/** Put every failed op back in the queue — the "I'm back online" button. */
+export async function retryAllFailed(): Promise<number> {
+  const db = getDb();
+  const failed = await db.outbox.where("status").equals("failed").toArray();
+  if (failed.length === 0) return 0;
+  await db.outbox.bulkPut(
+    failed.map((op) => ({ ...op, status: "pending" as const, last_error: null, next_attempt_at: null })),
+  );
+  return failed.length;
 }
 
 export async function discardConflict(opId: string) {

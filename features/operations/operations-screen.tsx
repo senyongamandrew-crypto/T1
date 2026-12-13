@@ -1,0 +1,88 @@
+"use client";
+
+/**
+ * Operations — the screen a goods-only shop never sees.
+ *
+ * A salon, a workshop and an agent share a shape: work that arrives before the
+ * money does. That shape is a module, not a category, so a hybrid shop (a
+ * hardware dealer who also wires houses) gets both panels and a kiosk gets
+ * neither. The tabs are built from the modules the business actually runs —
+ * there is no "you have not enabled this" upsell at the counter.
+ */
+import * as React from "react";
+import Link from "next/link";
+import { Sparkles } from "lucide-react";
+import { PageHeader } from "@/components/shell/app-header";
+import { EmptyState } from "@/components/shared/bits";
+import { Button } from "@/components/ui/button";
+import { useI18n } from "@/lib/i18n/provider";
+import { useModules } from "@/lib/hooks/use-modules";
+import { cn } from "@/lib/utils";
+import { FloatPanel } from "./float-panel";
+import { TicketsPanel } from "./tickets-panel";
+
+type Tab = "tickets" | "float";
+
+export function OperationsScreen() {
+  const { t } = useI18n();
+  const { has, category } = useModules();
+
+  const ticketsOn = has("service_tickets");
+  const floatOn = has("float_shifts");
+  const tabs: Tab[] = React.useMemo(
+    () => [...(ticketsOn ? (["tickets"] as Tab[]) : []), ...(floatOn ? (["float"] as Tab[]) : [])],
+    [ticketsOn, floatOn],
+  );
+  const [tab, setTab] = React.useState<Tab>(ticketsOn ? "tickets" : "float");
+  const active = tabs.includes(tab) ? tab : tabs[0];
+
+  if (tabs.length === 0) {
+    return (
+      <div className="space-y-3.5">
+        <PageHeader title={t("ops.title")} subtitle={t("ops.subtitle")} />
+        <section className="hax-card">
+          <EmptyState
+            icon={Sparkles}
+            title={t("ops.noModules")}
+            description={t("ops.noModulesHint")}
+            action={
+              <Button asChild size="sm" variant="outline" className="mt-2">
+                <Link href="/settings">{t("ops.openSettings")}</Link>
+              </Button>
+            }
+          />
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3.5">
+      <PageHeader
+        title={t("ops.title")}
+        subtitle={`${category.emoji} ${t(category.labelKey)}`}
+      />
+
+      {tabs.length > 1 ? (
+        <div className="flex gap-1 rounded-lg bg-muted p-1" role="tablist" aria-label={t("ops.title")}>
+          {tabs.map((key) => (
+            <button
+              key={key}
+              role="tab"
+              aria-selected={active === key}
+              onClick={() => setTab(key)}
+              className={cn(
+                "min-h-[38px] flex-1 rounded-md px-3 text-[12.5px] font-semibold transition-colors",
+                active === key ? "bg-card text-foreground shadow-[inset_0_-2px_0_0_hsl(var(--brand))]" : "text-muted-foreground",
+              )}
+            >
+              {key === "tickets" ? t("ops.tabTickets") : t("ops.tabFloat")}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {active === "tickets" ? <TicketsPanel /> : <FloatPanel />}
+    </div>
+  );
+}

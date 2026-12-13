@@ -10,6 +10,7 @@ import type {
   EscrowStatus,
   ExpenseCategory,
   MomoMessageStatus,
+  Permission,
   MomoProvider,
   PaymentMethod,
   SaleStatus,
@@ -18,6 +19,7 @@ import type {
   TaxKind,
   UserRole,
 } from "@/lib/domain";
+import type { TaxBasis, TaxClass, TaxScope } from "@/lib/tax/engine";
 
 /** Every mutable, syncable row carries this block. */
 export type SyncColumns = {
@@ -34,10 +36,14 @@ export type SyncColumns = {
 };
 
 /**
- * The seven categories the onboarding wizard offers. The category is not just a
- * label: it decides which product features are switched on (expiry and batches
- * for a pharmacy, sizes and colours for a boutique, bulk-to-unit pricing for a
- * wholesaler) and which starter catalogue is offered.
+ * The **eleven** categories a shop can be. The category is not just a label: it
+ * decides which modules the counter runs (`lib/categories/registry.ts`) — expiry
+ * and batches for a pharmacy, sizes and colours for a boutique, tickets for a
+ * salon, the float for an agent — and which starter catalogue onboarding seeds.
+ *
+ * This is the only declaration of the union. Everything else — the registry, the
+ * onboarding grid, the settings card, the SQL enum — reads from here, because a
+ * second copy drifts the first time a category is added.
  */
 export const BUSINESS_CATEGORIES = [
   "retail",
@@ -47,6 +53,12 @@ export const BUSINESS_CATEGORIES = [
   "wholesale",
   "agro_inputs",
   "food_beverage",
+  /** Service shapes: a chair, a workbench, a float. See lib/categories/registry.ts. */
+  "salon",
+  "workshop",
+  "momo_agent",
+  /** Goods *and* services — the owner picks the modules. */
+  "hybrid",
 ] as const;
 export type BusinessCategory = (typeof BUSINESS_CATEGORIES)[number];
 /** Historical name for the same union — one column, one meaning. */
@@ -78,8 +90,26 @@ export type BusinessSettings = {
     variants: boolean;
     bulk_to_unit: boolean;
   };
+  /**
+   * Feature modules the owner switched on, on top of their category's
+   * essentials. Unknown ids are ignored on read (`resolveModules`), so an older
+   * build opening a newer settings blob simply shows fewer panels.
+   */
+  addons?: string[];
   /** True once the wizard has been completed (or explicitly skipped). */
   onboarding_complete?: boolean;
+  /**
+   * How much a cashier may knock off a bill without asking, in whole shillings.
+   * Anything above needs a manager's PIN (see `discountDecision`).
+   */
+  discount_limit?: number;
+  /**
+   * Is the counter phone shared? On means it locks behind the PIN pad whenever
+   * nobody is signed in, and every handover is a recorded session.
+   */
+  shared_device?: boolean;
+  /** Ask a manager before a void, even for a cashier who normally may void. */
+  require_void_approval?: boolean;
   /** Free-text notes the owner keeps on the business. */
   [key: string]: unknown;
 };
@@ -139,8 +169,26 @@ export type UserRoleRecord = SyncColumns & {
   full_name: string;
   phone: string;
   role: UserRole;
-  /** Demo-only: real builds store an argon2 hash server-side and never sync it. */
+  /** Last two digits, for the owner's "PIN ••21". Never the PIN itself. */
   pin_hint: string | null;
+  /**
+   * Salted, iterated SHA-256 of the four-digit PIN (`lib/auth/pin.ts`).
+   * Null means "no PIN set yet" — the person can be signed in on a shared
+   * device only by switching to them from an unlocked screen.
+   */
+  pin_hash?: string | null;
+  pin_salt?: string | null;
+  pin_iterations?: number | null;
+  pin_updated_at?: string | null;
+  /** Wrong PIN attempts since the last success, and the resulting lock. */
+  failed_pin_attempts?: number;
+  pin_locked_until?: string | null;
+  /**
+   * Per-person exceptions to the role matrix: what they may do beyond it, and
+   * what they may not do despite it. Applied by `lib/rbac.ts`; a revocation
+   * always wins.
+   */
+  permission_overrides?: { granted: Permission[]; revoked: Permission[] } | null;
   is_active: boolean;
   /**
    * This person's chosen UI language (a code from locales/languages.ts).
@@ -277,9 +325,21 @@ export type Sale = SyncColumns & {
   voided_by: string | null;
   void_reason: string | null;
   device_id: string | null;
+  /**
+   * Who has the goods. A kiosk sale is `pickup` by definition and never asks;
+   * a hardware depot that sends iron sheets on a boda records `delivery` and the
+   * rider, so "it left the shop" is a fact with a name on it. Optional because
+   * every sale written before this existed is a pickup.
+   */
+  fulfilment?: SaleFulfilment;
+  /** The rider, driver or shop assistant carrying it. */
+  delivered_by?: string | null;
   /** Idempotency key: two devices retrying the same sale create one row. */
   client_uuid: string;
 };
+
+export const SALE_FULFILMENTS = ["pickup", "delivery"] as const;
+export type SaleFulfilment = (typeof SALE_FULFILMENTS)[number];
 
 export type SaleItem = SyncColumns & {
   id: string;
@@ -302,6 +362,22 @@ export type SaleItem = SyncColumns & {
   discount: number;
   line_total: number;
   is_voided: boolean;
+  /**
+   * The tax actually applied to this line, snapshotted at the moment of sale.
+   *
+   * These are not derived later from the product or the rule table. A receipt
+   * from March must still report March's rate after the rate changes in July, and
+   * a rule edited in September must not rewrite August's return. The snapshot is
+   * the immutable record; the rule is only how it was chosen.
+   */
+  tax_class?: TaxClass;
+  tax_rate?: number;
+  tax_basis?: TaxBasis;
+  /** Tax inside (or on top of) `line_total`. */
+  tax_amount?: number;
+  /** `line_total` minus `tax_amount` — the turnover this line contributes. */
+  net_amount?: number;
+  tax_rule_id?: string | null;
 };
 
 export type PaymentDirection = "in" | "out";
@@ -459,6 +535,15 @@ export type AuditLog = {
   after: Record<string, unknown> | null;
   reason: string | null;
   device_id: string | null;
+  /**
+   * The staff session the action happened in. A device id says "this phone";
+   * the session says "this person, from 09:12 until 17:40". Optional so rows
+   * written before sessions existed still read correctly.
+   */
+  session_id?: string | null;
+  /** The manager who approved it with their PIN, when approval was required. */
+  approved_by?: string | null;
+  approved_by_name?: string | null;
   ip: string | null;
   created_at: string;
   sync_status: SyncStatus;
@@ -512,6 +597,126 @@ export type Shift = SyncColumns & {
   variance_reason: string | null;
   status: ShiftStatus;
   closed_by_role: UserRole | null;
+  /** The staff session the drawer was opened in — who was accountable for it. */
+  session_id?: string | null;
+  opened_session_id?: string | null;
+  closed_session_id?: string | null;
+  note: string | null;
+};
+
+/* --------------------------------------------------------------- sessions */
+
+/**
+ * One person, signed in, on one device, for a stretch of time.
+ *
+ * A shift is the drawer's session; this is the *person's*. They are separate on
+ * purpose: a manager can approve an override without taking over the till, and a
+ * cashier can hand the device to a colleague mid-day without closing the drawer
+ * (the shift stays open, the session changes, and the audit trail says who was
+ * signed in for every sale in between).
+ */
+export type StaffSession = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  staff_id: string;
+  staff_name: string;
+  role: UserRole;
+  device_id: string | null;
+  /** pin = typed their own PIN; switch = chosen from an unlocked screen; auto = restored. */
+  started_by: "pin" | "switch" | "auto";
+  started_at: string;
+  ended_at: string | null;
+  /**
+   * Why it ended. `inactive` is the shop deactivating the person mid-shift (an
+   * ex-employee must not finish the sale they were on); `timeout` is the counter
+   * phone locking itself after a stretch of no activity.
+   */
+  ended_reason: "switched" | "signed_out" | "inactive" | "closed" | "timeout" | null;
+  /** Set when this session was opened by a manager's approval, not by the person. */
+  approved_by: string | null;
+  note: string | null;
+};
+
+/* ------------------------------------------------------------------ services */
+
+/**
+ * Where a job is, from the customer handing it over to the customer leaving with
+ * it. `waiting_parts` is its own stage rather than a note, because "come back
+ * Thursday" is the single most common thing a workshop says.
+ */
+export const TICKET_STAGES = [
+  "queued",
+  "in_progress",
+  "waiting_parts",
+  "ready",
+  "collected",
+  "cancelled",
+] as const;
+export type TicketStage = (typeof TICKET_STAGES)[number];
+
+/** Stages after which a ticket is done and stops appearing on the bench. */
+export const CLOSED_TICKET_STAGES: readonly TicketStage[] = ["collected", "cancelled"];
+
+/**
+ * One job at the counter: a braiding appointment, a phone on the bench, a
+ * passport photo. Written offline like everything else, and never deleted —
+ * `cancelled` is a stage, not a removal, so the shop keeps the paper trail.
+ */
+export type ServiceTicket = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  /** Shop-facing reference: T-0001, per branch, never reused. */
+  ticket_no: string;
+  customer_name: string;
+  customer_phone: string | null;
+  /** What the customer is buying: "Knotless braids", "Screen replacement". */
+  service_name: string;
+  /** Diagnostics, instructions, what the customer asked for. */
+  description: string | null;
+  /** What was handed over (a phone, a dress, a laptop). Null for a service. */
+  item_description: string | null;
+  /** Stylist, technician or whoever the chair belongs to. */
+  assigned_to: string | null;
+  stage: TicketStage;
+  /** What the shop expects to charge; the sale settles the truth. */
+  estimated_total: number;
+  /** Paid at intake, so a no-show is not a total loss. */
+  deposit_paid: number;
+  /** Promised collection time, as the customer was told it. */
+  due_at: string | null;
+  opened_at: string;
+  closed_at: string | null;
+  opened_by: string;
+  opened_by_name: string;
+  note: string | null;
+};
+
+/**
+ * A mobile-money agent's shift: the float they started with, the commission
+ * they earned, the cash they pushed back to the owner, and what was actually
+ * counted at hand-over. `variance` is `counted − expected`; a short shift is
+ * recorded, never smoothed over.
+ */
+export type FloatShift = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  status: "open" | "closed";
+  opening_float: number;
+  commissions: number;
+  withdrawals: number;
+  /** Null until the shift is counted and closed. */
+  closing_count: number | null;
+  /** Null until closed: counted − (opening + commissions − withdrawals). */
+  variance: number | null;
+  opened_by: string;
+  opened_by_name: string;
+  opened_at: string;
+  closed_by: string | null;
+  closed_by_name: string | null;
+  closed_at: string | null;
   note: string | null;
 };
 
@@ -661,8 +866,20 @@ export type CategoryTemplate = {
 export type PurchaseOrderChannel = "whatsapp" | "ussd" | "sms" | "manual";
 export const PO_CHANNELS: PurchaseOrderChannel[] = ["whatsapp", "ussd", "sms", "manual"];
 
-export type PurchaseOrderStatus = "draft" | "sent" | "received" | "cancelled";
-export const PO_STATUSES: PurchaseOrderStatus[] = ["draft", "sent", "received", "cancelled"];
+export type PurchaseOrderStatus =
+  | "draft"
+  | "sent"
+  /** Some of the order arrived; the rest is still owed. */
+  | "partially_received"
+  | "received"
+  | "cancelled";
+export const PO_STATUSES: PurchaseOrderStatus[] = [
+  "draft",
+  "sent",
+  "partially_received",
+  "received",
+  "cancelled",
+];
 
 export type PurchaseOrderItem = {
   product_id: string;
@@ -682,6 +899,118 @@ export type PurchaseOrderItem = {
   quantity: number;
   /** Expected buying price per PACKAGE; the supplier may confirm a different one. */
   unit_cost: number;
+  /**
+   * Packages that have actually arrived, across all deliveries against this
+   * order. Absent on orders placed before partial deliveries existed, which is
+   * the same as zero for an order that is still open.
+   */
+  quantity_received?: number;
+};
+
+/** How transport is spread across the lines of one delivery. */
+export const TRANSPORT_BASES = ["value", "quantity", "manual"] as const;
+export type TransportBasis = (typeof TRANSPORT_BASES)[number];
+
+export const SUPPLIER_INVOICE_STATUSES = ["open", "part_paid", "paid", "void"] as const;
+export type SupplierInvoiceStatus = (typeof SUPPLIER_INVOICE_STATUSES)[number];
+
+/**
+ * What the shop owes one supplier for one delivery.
+ *
+ * It is deliberately not an `Expense`: an expense is money that left the till,
+ * and a delivery on account is money that has not. The two meet when a payment
+ * is recorded against the invoice.
+ */
+export type SupplierInvoice = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  supplier_id: string | null;
+  supplier_name: string;
+  /** The supplier's invoice number — what they quote on the phone. */
+  invoice_no: string | null;
+  /** The note the goods physically arrived with. */
+  delivery_note_no: string | null;
+  /** The purchase order this delivery answers, when there was one. */
+  po_id: string | null;
+  /** Goods only, before transport. */
+  subtotal: number;
+  transport_cost: number;
+  transport_basis: TransportBasis;
+  total: number;
+  amount_paid: number;
+  status: SupplierInvoiceStatus;
+  /** Null when it was settled at the gate. */
+  due_date: string | null;
+  received_at: string;
+  received_by: string;
+  received_by_name: string;
+  note: string | null;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Tax                                                                         */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One rule, for one thing, for one window of time.
+ *
+ * A shop usually needs three: a business-wide default (standard 18% inclusive),
+ * a category override (agro-inputs zero-rated, medicines exempt), and the
+ * occasional product exception. Windows are what make the configuration safe to
+ * change: a new rule starts on a date, the old one ends the day before, and no
+ * historical sale is rewritten because of it.
+ */
+export type TaxRule = SyncColumns & {
+  id: string;
+  business_id: string;
+  /** What the owner calls it: "VAT 18% — shelf prices include it". */
+  name: string;
+  scope: TaxScope;
+  /** null for a business-wide rule; category id or product id otherwise. */
+  scope_id: string | null;
+  tax_class: TaxClass;
+  /** Percent (18 for standard VAT). Ignored for zero-rated/exempt. */
+  rate: number;
+  basis: TaxBasis;
+  effective_from: string;
+  effective_to: string | null;
+  is_active: boolean;
+  note: string | null;
+};
+
+export const TAX_SOURCE_TYPES = ["sale", "refund", "purchase", "expense", "adjustment"] as const;
+export type TaxSourceType = (typeof TAX_SOURCE_TYPES)[number];
+
+/**
+ * A ledger row for tax: one per rate/class per transaction, not one per item.
+ *
+ * Sales write `output`, eligible purchases and expenses write `input`. Refunds
+ * write the same rows with a flipped sign, so the period nets out with no
+ * separate reversal document and no chance of a credit being applied twice.
+ */
+export type TaxPosting = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  /** When the tax event happened (the sale's own timestamp for a sale). */
+  posted_at: string;
+  /** YYYY-MM in the shop's local month, denormalised for period queries. */
+  period: string;
+  source_type: TaxSourceType;
+  source_id: string;
+  direction: "output" | "input";
+  tax_class: TaxClass;
+  rate: number;
+  basis: TaxBasis;
+  /** Turnover excluding tax (negative on a refund). */
+  net: number;
+  /** The tax itself (negative on a refund). */
+  tax: number;
+  /** What the customer paid, tax included (negative on a refund). */
+  gross: number;
+  rule_id: string | null;
+  note: string | null;
 };
 
 export type PurchaseOrder = {
@@ -725,6 +1054,11 @@ export type OutboxOp = {
   last_error: string | null;
   created_at: string;
   synced_at: string | null;
+  /**
+   * Earliest time this op may be pushed again, after a failure. Absent on rows
+   * written before backoff existed, which reads as "due now".
+   */
+  next_attempt_at?: string | null;
 };
 
 export type MetaRow = { key: string; value: unknown; updated_at: string };

@@ -70,7 +70,7 @@ server returns the existing sale instead of charging twice.
 
 | Table | Key columns | Notes |
 | --- | --- | --- |
-| `businesses` | `name`, `tin`, `category`, `currency`, `district`, `logo_emoji`, `logo_url`, `plan`, `plan_status`, `trial_ends_at`, `owner_user_id`, `efris_device_id`, `settings jsonb` | `tin` is validated as 10 digits; `category` is one of the 7 onboarding categories (0008 replaced `business_type`) |
+| `businesses` | `name`, `tin`, `category`, `currency`, `district`, `logo_emoji`, `logo_url`, `plan`, `plan_status`, `trial_ends_at`, `owner_user_id`, `efris_device_id`, `settings jsonb` | `tin` is validated as 10 digits; `category` is one of the **11** categories (`0012` added salon, workshop, momo_agent, hybrid); `settings.addons` lists the modules the shop runs — see [`CATEGORIES.md`](./CATEGORIES.md) |
 | `branches` | `business_id`, `code`, `is_default`, `opens_at`, `closes_at` | unique `(business_id, code)`; a partial unique index allows only one default branch |
 | `users_roles` | `business_id`, `branch_id`, `user_id`, `role`, `pin_hash`, `pin_hint`, `locale`, `is_active` | unique `(business_id, user_id)`; `branch_id = NULL` means all branches |
 | `subscriptions` | `business_id`, `plan`, `status`, `amount_ugx`, `starts_at`, `current_period_end` | append-only (0008); a trigger keeps `businesses.plan` / `plan_status` / `trial_ends_at` in step |
@@ -133,7 +133,7 @@ motivates all of it — one sack + three half-kilos + one quarter-kilo is exactl
 | Table | Notes |
 | --- | --- |
 | `sales` | `receipt_no` unique per business; `CHECK (total = subtotal - discount_total)`; void requires `voided_at` + `void_reason`; `client_uuid` unique |
-| `sale_items` | **snapshots** `product_name`, `unit_price`, `unit_cost` — a later price change never rewrites history; `CHECK (line_total = quantity * unit_price - discount)` |
+| `sale_items` | **snapshots** `product_name`, `unit_price`, `unit_cost` — a later price change never rewrites history; `CHECK (line_total = quantity * unit_price - discount)`. Since 0014 it also snapshots the tax it was charged: `tax_class`, `tax_rate`, `tax_basis`, `tax_amount`, `net_amount`, `tax_rule_id`, with `CHECK (line_total = net_amount + tax_amount)` relaxed only for an exclusive line |
 | `payments` | one row per movement of money; `direction in/out`; MoMo/Airtel rows must carry `provider_tx_id`, unique per business |
 | `expenses` | operating costs, `category` enum, optional supplier link |
 | `customers_credit_ledger` | **signed** `amount` (+ debt, − repayment) with `balance_after`; `CHECK` enforces sign per entry type; `entry_type` ∈ credit_sale, repayment, adjustment, writeoff |
@@ -150,6 +150,8 @@ Ebanja (customer credit) is a ledger, never a "balance field". The balance is
 | `efris_tax_records` | one per sale; `invoice_no` + `accepted_at` required when `status = 'accepted'`; stores the fiscal QR payload |
 | `tax_obligations` | VAT, presumptive, PAYE, KCCA — due dates drive the Growth tab |
 | `products.vat_class` | `standard` / `zero_rated` / `exempt`; a `CHECK` keeps `standard` at a rate above zero. Derived from `tax_rate` only once, at backfill |
+| `tax_rules` | the configuration (see below): `scope` (business/category/product) + `scope_id`, `tax_class`, `rate`, `basis`, and an effective window. One open-ended rule per scope; a rate change closes the old window rather than editing it |
+| `tax_postings` | the tax ledger: one row per class/rate per direction per document. `direction` (output/input), `net`/`tax`/`gross` with `CHECK (gross = net + tax)`, `period` (`YYYY-MM`, local), `source_type`/`source_id`. Refunds are the same rows with a flipped sign |
 | `momo_parsed_messages` | `match_kind` (sale / kukopa / personal — the `kukopa` value is kept for backward compatibility and means ebanja), `matched_sale_id`, `matched_customer_id`, `reviewed_by`; unique on `(business_id, transaction_id)` |
 | `escrow_transactions` | money held until delivery; `order_ref` (HX-4K7Q2), `release_code_hash` = sha256(order_ref + ':' + pin), `pin_attempts`, `confirmed_by`, courier, dispute reason |
 
@@ -162,6 +164,83 @@ Ebanja (customer credit) is a ledger, never a "balance field". The balance is
 | `devices` | which phones sync, when they last did |
 | `sync_operations` | server-side inbox: unique `(business_id, client_op_id)` makes replay idempotent |
 | `document_sequences` | per-branch receipt counter; **no RLS policies at all**, only `fn_next_receipt_no()` (SECURITY DEFINER) can advance it, so receipt numbers cannot be forged |
+
+### Bench & float — `0012_categories.sql`
+
+Two tables, because these are records with money and promises attached rather
+than display choices. The modules themselves live in `businesses.settings.addons`
+on purpose: turning a panel off must never destroy the rows it wrote.
+
+| Table | Key columns | Notes |
+| --- | --- | --- |
+| `service_tickets` | `ticket_no`, `customer_name`, `customer_phone`, `service_name`, `item_description`, `assigned_to`, `stage`, `estimated_total`, `deposit_paid`, `due_at`, `opened_at`, `closed_at`, `opened_by`, `opened_by_name` | `ticket_no` unique per branch (`T-0001`); `stage` in `queued / in_progress / waiting_parts / ready / collected / cancelled`, forward only on the client; `closed_means_stamped` ties "finished" to a `closed_at`; `deposit_paid <= estimated_total` — a deposit is recorded, never taken |
+| `float_shifts` | `status`, `opening_float`, `commissions`, `withdrawals`, `closing_count`, `variance`, `opened_by*`, `closed_by*`, `opened_at`, `closed_at` | one open shift per branch (partial unique index); `float_closed_means_counted` requires a count *and* a variance to close; a short shift keeps its sign |
+
+Both carry the standard sync block (`sync_status`, `version`, `updated_at`,
+`deleted_at`, `last_device_id`), mirror `public.is_member(business_id)` in RLS,
+and are mirrored into IndexedDB as Dexie **v9** stores of the same names, so the
+bench and the float work with no signal.
+
+### Payables — `0013_local_commerce.sql`
+
+A delivery on account is a debt, not an expense: nothing left the till. The table
+carries the supplier's own invoice number, the delivery-note number it arrived
+with, the transport that was allocated into the goods, and a balance that moves
+down in parts.
+
+| Table | Key columns | Notes |
+| --- | --- | --- |
+| `supplier_invoices` | `supplier_id`, `supplier_name`, `invoice_no`, `delivery_note_no`, `po_id`, `subtotal`, `transport_cost`, `transport_basis`, `total`, `amount_paid`, `status`, `due_date`, `received_at`, `received_by`, `received_by_name` | `status` is `open / part_paid / paid / void` and is derived from `amount_paid` vs `total`, never set by hand; `paid_never_exceeds_total` refuses an over-payment at the database too |
+
+Mirrored into IndexedDB as Dexie **v10**. `purchase_orders.items` gained
+`quantity_received` per line and `purchase_orders.status` gained
+`partially_received`, which is what a 12-of-20-sack delivery looks like.
+
+`payments.reference` is now the proof that money moved for the three rails where a
+third party holds it (MTN, Airtel, bank), and `payment_method` gained
+`bank_transfer` in the same migration.
+
+### Tax — `0014_tax.sql`
+
+Tax stopped being a column on a product and became a record with a history. Two
+tables, plus the snapshot columns on `sale_items`:
+
+| Table | Key columns | Notes |
+| --- | --- | --- |
+| `tax_rules` | `scope`, `scope_id`, `tax_class`, `rate`, `basis`, `effective_from`, `effective_to`, `is_active` | `scope` is `business/category/product`; a non-business scope must carry `scope_id` and a business rule must not. `CHECK (effective_to >= effective_from)`. A partial unique index allows **one open-ended live rule per scope**, which is what makes "the rate today" a single answer |
+| `tax_postings` | `posted_at`, `period`, `source_type`, `source_id`, `direction`, `tax_class`, `rate`, `basis`, `net`, `tax`, `gross`, `rule_id` | `CHECK (gross = net + tax)`; unique on `(source_type, source_id, direction, tax_class, rate, basis)` so a replayed write cannot double-post; `period` is the local `YYYY-MM` the report indexes on |
+
+Both are RLS-scoped to the tenant (`is_member(business_id)`), and both are mirrored
+into IndexedDB as Dexie **v11** stores of the same names. The v10 snapshot stays
+frozen, so a phone on v10 is upgraded exactly once.
+
+The design decisions — inclusive vs exclusive arithmetic, why zero-rated and
+exempt are different boxes, what happens to a refund of a March sale in July, and
+the full edge-case table — are in [`TAX.md`](./TAX.md).
+
+### Access control — `0015_rbac.sql`
+
+Access control stopped being a `role` column with three values.
+
+| Table / column | Notes |
+| --- | --- |
+| `enum user_role` | gains `stock_clerk` (receives and counts, never sells) and `auditor` (reads cost, profit and the trail, writes nothing) |
+| `users_roles.pin_salt`, `pin_iterations`, `pin_updated_at` | the PIN is a hex SHA-256 iterated 6,000 times over a per-person salt (`length(pin_hash) = 64` is enforced); the last two digits live in the client's `pin_hint` and nowhere else |
+| `users_roles.failed_pin_attempts`, `pin_locked_until` | five wrong tries lock **that person** for five minutes — per person, not per device |
+| `users_roles.permission_overrides` | `{"granted": [...], "revoked": [...]}` applied on top of the role matrix by `lib/rbac.ts`; a `CHECK` refuses a non-object or a non-array member |
+| `staff_sessions` | `staff_id`, `staff_name`, `role` (both denormalised), `device_id`, `started_by` (`pin`/`switch`/`auto`), `started_at`, `ended_at`, `ended_reason`, `approved_by`. A **partial unique index** allows one open session per device; there is deliberately no delete policy |
+| `audit_logs.session_id`, `approved_by`, `approved_by_name` | which session the action happened in, and which manager's PIN allowed it; `fn_immutable()` still refuses UPDATE and DELETE |
+| `shifts.opened_session_id`, `closed_session_id`, `session_id` | a shift handed over between two people shows both names |
+| `sales.approved_by`, `approved_by_name`, `session_id` | a discount above the limit is reported with the authority that allowed it |
+
+Mirrored into IndexedDB as Dexie **v12** (`staff_sessions`); `STORES_V11` stays
+frozen so a phone on v11 upgrades exactly once. `businesses.settings` gains three
+typed keys — `shared_device`, `discount_limit`, `require_void_approval` — all
+optional, all off or at their default until a shop turns them on.
+
+The policy behind the schema — why a stock clerk exists, how the lockout is
+counted, and which permissions a manager may approve with a PIN — is in
+[`RBAC.md`](./RBAC.md).
 
 ### Platform governance — `0010_platform.sql`
 
@@ -176,8 +255,8 @@ read through platform helpers only (see [`PLATFORM.md`](./PLATFORM.md)).
 | `system_health_logs` | `log_id`, `business_id` (null = platform-wide), `app_version`, `severity` (`warning`/`critical`), `error_summary`, `error_detail` JSONB, `resolved_at`/`resolved_by`/`resolution_note`. Never deleted |
 | `platform_config` | single row (`check (id = 'platform')`): `maintenance_mode`, `maintenance_message`, `maintenance_ends_at`, `min_supported_app_version`, `announcement_banner`, `support_phone` |
 
-Mirrored into IndexedDB as Dexie v8 stores of the same names, so the guardrail
-works offline. `trigger business_subscriptions_sync` keeps `businesses.plan`
+Mirrored into IndexedDB as Dexie v8 stores of the same names (v9 adds the bench
+and the float, v10 the payables), so the guardrail works offline. `trigger business_subscriptions_sync` keeps `businesses.plan`
 (`free_starter→starter`, `pro_shop→growth`, `enterprise_branch→pro`) in step with
 the tier, because the branch-limit trigger and the settings Plan card read the
 legacy columns.
@@ -193,7 +272,7 @@ legacy columns.
 `efris_status` · `escrow_status` · `tax_kind` · `tax_status` · `audit_action` ·
 `outbox_status` · `vat_class` · `platform_role` · `subscription_tier` ·
 `subscription_state` · `billing_cycle` · `billing_method` · `payment_state` ·
-`health_severity`
+`health_severity` · `business_category` (11 values as of `0012`) · `payment_method` (gained `bank_transfer` in `0013`)
 
 The same lists exist in `lib/domain.ts`; the UI reads labels from
 `PAYMENT_META`, `ROLE_META`, `EXPENSE_LABELS`, `STOCK_MOVEMENT_LABELS`.
@@ -327,7 +406,7 @@ device/user (`text`, nullable); a `NULL` means "follow the device".
 
 | Object | Purpose |
 | --- | --- |
-| `enum business_category` | the 7 categories the onboarding wizard offers |
+| `enum business_category` | the 11 categories; `0012` added salon, workshop, momo_agent, hybrid (see [`CATEGORIES.md`](./CATEGORIES.md)) |
 | `enum plan_code`, `enum plan_status` | `starter / growth / pro`, `trial / active / past_due / cancelled` |
 | `public.plan_branch_limit(plan)` | 1 / 5 / unlimited |
 | `trigger branches_plan_limit` | refuses a branch over the plan cap, whatever the client thinks |

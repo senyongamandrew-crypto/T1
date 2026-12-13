@@ -9,11 +9,12 @@
  *   - A handful of today's rows are still "pending" / "conflict" to exercise
  *     the offline sync badge.
  */
+import { hashPin, saltFor } from "@/lib/auth/pin";
 import type {
-  AuditLog, Branch, Business, Category, CreditEntry, Customer, Device,
+  AuditLog, Branch, StaffSession, Business, Category, CreditEntry, Customer, Device,
   EfrisRecord, EscrowTransaction, Expense, MomoMessage, OutboxOp, Payment,
   Product, ProductSellingUnit, PurchaseOrder, Sale, SaleItem, Shift,
-  StockBatch, StockLevel, StockMovement, Supplier, TaxObligation,
+  StockBatch, StockLevel, StockMovement, Supplier, TaxObligation, TaxPosting,
   CategoryTemplate, UserRoleRecord, BusinessSubscription, PlatformConfig,
   SubscriptionPayment, SystemHealthLog,
 } from "@/types/domain";
@@ -112,7 +113,9 @@ export type SeedBundle = {
   audit_logs: AuditLog[];
   devices: Device[];
   tax_obligations: TaxObligation[];
+  tax_postings: TaxPosting[];
   shifts: Shift[];
+  staff_sessions: StaffSession[];
   suppliers: Supplier[];
   purchase_orders: PurchaseOrder[];
   outbox: OutboxOp[];
@@ -130,6 +133,8 @@ const STAFF_BY_ROLE: Record<UserRole, StaffRef> = {
   owner: { id: "usr_owner", name: "Ssemakula Andrew", phone: "+256772401882" },
   manager: { id: "usr_manager", name: "Namuli Patricia", phone: "+256700233109" },
   cashier: { id: "usr_cashier_brian", name: "Okello Brian", phone: "+256782661004" },
+  stock_clerk: { id: "usr_stock_abel", name: "Kato Abel", phone: "+256701884566" },
+  auditor: { id: "usr_auditor_sarah", name: "Were Sarah", phone: "+256774200118" },
 };
 
 const CASHIER_BY_BRANCH: Record<string, StaffRef> = {
@@ -164,15 +169,104 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     deleted_at: null,
   }));
 
-  const users_roles: UserRoleRecord[] = STAFF.map((s, i) => ({
-    ...s,
-    business_id: BUSINESS_ID,
-    user_id: s.id,
-    // Everyone starts on the language the shop defaulted to.
-    locale: "en",
-    last_seen_at: iso(at(now, 0, 8 + i)),
-    ...syncCols(iso(at(now, 300, 9))),
-  }));
+  const users_roles: UserRoleRecord[] = STAFF.map((s, i) => {
+    // The seeded PIN is hashed exactly the way a real one is — salted per staff
+    // row, iterated — so the demo never contains a plaintext or a fake hash.
+    const { pin, ...rest } = s;
+    const hashed = hashPin(pin, saltFor(s.id));
+    return {
+      ...rest,
+      business_id: BUSINESS_ID,
+      user_id: s.id,
+      pin_hash: hashed.hash,
+      pin_salt: hashed.salt,
+      pin_iterations: hashed.iterations,
+      pin_updated_at: iso(at(now, 300, 9)),
+      pin_hint: pin.slice(-2),
+      failed_pin_attempts: 0,
+      pin_locked_until: null,
+      permission_overrides: null,
+      // Everyone starts on the language the shop defaulted to.
+      locale: "en",
+      last_seen_at: iso(at(now, 0, 8 + i)),
+      ...syncCols(iso(at(now, 300, 9))),
+    };
+  });
+
+  /**
+   * Today's sessions: the two cashiers each opened the counter, the stock clerk
+   * took a delivery, and the manager is still signed in on the main device. One
+   * audit trail, one drawer, one name — which is the whole point of the table.
+   */
+  const staff_sessions: StaffSession[] = [
+    {
+      id: "sess_owner_today",
+      business_id: BUSINESS_ID,
+      branch_id: "br_kikuubo",
+      staff_id: "usr_owner",
+      staff_name: "Ssemakula Andrew",
+      role: "owner",
+      device_id: DEVICE_IDS.main,
+      started_by: "pin",
+      started_at: iso(at(now, 0, 8)),
+      // Still signed in: the owner opened the shop on the main phone and is on
+      // the counter now, so the demo boots as the owner rather than as whoever
+      // held it last.
+      ended_at: null,
+      ended_reason: null,
+      approved_by: null,
+      note: null,
+      ...syncCols(iso(at(now, 0, 8))),
+    },
+    {
+      id: "sess_manager_today",
+      business_id: BUSINESS_ID,
+      branch_id: "br_kikuubo",
+      staff_id: "usr_manager",
+      staff_name: "Namuli Patricia",
+      role: "manager",
+      device_id: DEVICE_IDS.main,
+      started_by: "pin",
+      started_at: iso(at(now, 0, 8.1)),
+      ended_at: iso(at(now, 0, 10.5)),
+      ended_reason: "switched",
+      approved_by: null,
+      note: "Covered the counter while the owner sorted the supplier",
+      ...syncCols(iso(at(now, 0, 10.5))),
+    },
+    {
+      id: "sess_cashier_today",
+      business_id: BUSINESS_ID,
+      branch_id: "br_kikuubo",
+      staff_id: "usr_cashier_brian",
+      staff_name: "Okello Brian",
+      role: "cashier",
+      device_id: DEVICE_IDS.manager,
+      started_by: "pin",
+      started_at: iso(at(now, 0, 8.2)),
+      ended_at: iso(at(now, 0, 13.4)),
+      ended_reason: "signed_out",
+      approved_by: null,
+      note: "Handed the phone to the stock clerk for the cement delivery",
+      ...syncCols(iso(at(now, 0, 13.4))),
+    },
+    {
+      id: "sess_stock_today",
+      business_id: BUSINESS_ID,
+      branch_id: "br_kikuubo",
+      staff_id: "usr_stock_abel",
+      staff_name: "Kato Abel",
+      role: "stock_clerk",
+      device_id: DEVICE_IDS.manager,
+      started_by: "pin",
+      started_at: iso(at(now, 0, 13.4)),
+      ended_at: null,
+      ended_reason: null,
+      approved_by: null,
+      note: "Receiving the morning cement delivery",
+      ...syncCols(iso(at(now, 0, 13.4))),
+    },
+  ];
 
   const categories: Category[] = CATEGORIES.map((c, i) => ({
     ...c,
@@ -215,6 +309,8 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
   /* ------------------------------------------------------------------ sales */
   const sales: Sale[] = [];
   const saleItems: SaleItem[] = [];
+  /** One row per class/rate per sale — the ledger the tax report reads. */
+  const taxPostings: TaxPosting[] = [];
   const payments: Payment[] = [];
   const creditEntries: CreditEntry[] = [];
   const receiptCounters: Record<string, number> = { KKB: 118, NKW: 46, WDG: 3 };
@@ -282,6 +378,9 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
         let subtotal = 0;
         let costTotal = 0;
         let taxTotal = 0;
+        // Tax aggregated per class/rate for this sale, exactly as the till does
+        // it: one ledger row per rate, never one per sachet.
+        const taxBuckets = new Map<string, { tax_class: "standard" | "zero_rated" | "exempt"; rate: number; net: number; tax: number; gross: number }>();
 
         for (const [productId, qty] of chosen) {
           const p = PRODUCTS.find((x) => x.id === productId)!;
@@ -290,7 +389,21 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
           const lineCost = p.cost_price * qty;
           subtotal += lineTotal;
           costTotal += lineCost;
-          taxTotal += Math.round((lineTotal * p.tax_rate) / (100 + p.tax_rate));
+          // The same class the product row carries (see the catalogue build above):
+          // an exempt SKU must not be booked as a standard-rated 0% sale.
+          const lineClass = (p.vat_class ?? (EXEMPT_SKUS.has(p.sku) ? "exempt" : "standard")) as
+            | "standard"
+            | "zero_rated"
+            | "exempt";
+          const lineTax = lineClass === "standard" ? Math.round((lineTotal * p.tax_rate) / (100 + p.tax_rate)) : 0;
+          const lineRate = lineClass === "standard" ? p.tax_rate : 0;
+          taxTotal += lineTax;
+          const bucketKey = `${lineClass}|${lineRate}`;
+          const bucket = taxBuckets.get(bucketKey) ?? { tax_class: lineClass, rate: lineRate, net: 0, tax: 0, gross: 0 };
+          bucket.net += lineTotal - lineTax;
+          bucket.tax += lineTax;
+          bucket.gross += lineTotal;
+          taxBuckets.set(bucketKey, bucket);
           const itemAt = iso(saleAt);
           saleItems.push({
             id: `si_${saleId}_${p.id}`,
@@ -308,7 +421,38 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
             discount,
             line_total: lineTotal,
             is_voided: false,
+            // The snapshot a receipt prints and a return is computed from.
+            tax_class: lineClass,
+            tax_rate: lineRate,
+            tax_basis: "inclusive" as const,
+            tax_amount: lineTax,
+            net_amount: lineTotal - lineTax,
+            tax_rule_id: null,
             ...syncCols(itemAt),
+          });
+        }
+
+        // The demo's tax ledger: same arithmetic as the till writes, so the
+        // report the owner opens on day one reconciles with the receipts behind it.
+        for (const bucket of taxBuckets.values()) {
+          taxPostings.push({
+            id: `txp_${saleId}_${bucket.tax_class}_${bucket.rate}`,
+            business_id: BUSINESS_ID,
+            branch_id: branch.id,
+            posted_at: iso(saleAt),
+            period: iso(saleAt).slice(0, 7),
+            source_type: "sale",
+            source_id: saleId,
+            direction: "output",
+            tax_class: bucket.tax_class,
+            rate: bucket.rate,
+            basis: "inclusive",
+            net: bucket.net,
+            tax: bucket.tax,
+            gross: bucket.gross,
+            rule_id: null,
+            note: null,
+            ...syncCols(iso(saleAt)),
           });
         }
 
@@ -437,6 +581,23 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     sale.void_reason = idx === 0 ? "Customer changed mind before leaving" : "Wrong price keyed at counter";
     sale.updated_at = iso(when);
     sale.sync_status = "synced";
+
+    // A void reverses the tax it posted, the same way a refund does at the till:
+    // the same rows, the sign flipped, so the period nets out.
+    for (const posting of taxPostings.filter((row) => row.source_id === sale.id)) {
+      taxPostings.push({
+        ...posting,
+        id: `${posting.id}_void`,
+        posted_at: iso(when),
+        period: iso(when).slice(0, 7),
+        source_type: "refund",
+        net: -posting.net,
+        tax: -posting.tax,
+        gross: -posting.gross,
+        note: sale.void_reason,
+        ...syncCols(iso(when)),
+      });
+    }
   }
 
   // Two held (parked) sales from this morning
@@ -1323,7 +1484,8 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     customers_credit_ledger: creditEntries, expenses,
     momo_parsed_messages: momoMessages, efris_tax_records: efris,
     escrow_transactions: escrow, audit_logs: audit, devices,
-    tax_obligations: taxObligations, shifts, outbox,
+    tax_obligations: taxObligations, tax_postings: taxPostings, shifts,
+    staff_sessions, outbox,
     suppliers, purchase_orders: purchaseOrders,
     platform_config: [platformConfig],
     business_subscriptions: [subscription],

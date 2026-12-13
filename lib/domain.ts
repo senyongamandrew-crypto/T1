@@ -6,24 +6,30 @@
 
 import type { TranslationKey } from "@/lib/i18n";
 
-export const USER_ROLES = ["owner", "manager", "cashier"] as const;
+/**
+ * The five shapes of person who touches a shop's records.
+ *
+ * Two of them were added when access control grew up: a **stock clerk** who is
+ * accountable for the shelf but must not be able to sell it or see the margin on
+ * it, and an **auditor** who may read everything and change nothing. They are not
+ * "manager with a bit less" — the point of each is the permission it *lacks*.
+ */
+export const USER_ROLES = ["owner", "manager", "cashier", "stock_clerk", "auditor"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
+/** Roles that may run the shop rather than only serve at the counter. */
+export const MANAGER_ROLES: UserRole[] = ["owner", "manager"];
+
 /**
- * Business categories. The category is a configuration switch, not a label:
- * `lib/onboarding/categories.ts` maps each one to the product features it turns
- * on (expiry, batches, variants, bulk-to-unit) and to its starter catalogue.
+ * Business categories.
+ *
+ * Re-exported from `types/domain.ts`, which owns the union because the union is
+ * a column type. It used to be declared twice — once for the UI here, once for
+ * the rows there — and adding a category to only one of them produced a chip the
+ * wizard could render and the database could not store. One definition now:
+ * `types/domain.ts`, interpreted by `lib/categories/registry.ts`.
  */
-export const BUSINESS_CATEGORIES = [
-  "retail",
-  "pharmacy",
-  "hardware",
-  "boutique",
-  "wholesale",
-  "agro_inputs",
-  "food_beverage",
-] as const;
-export type BusinessCategory = (typeof BUSINESS_CATEGORIES)[number];
+export { BUSINESS_CATEGORIES, type BusinessCategory } from "@/types/domain";
 
 export const PLANS = ["starter", "growth", "pro"] as const;
 export type PlanCode = (typeof PLANS)[number];
@@ -43,6 +49,8 @@ export const PAYMENT_METHODS = [
   "cash",
   "mtn_momo",
   "airtel_money",
+  /** Bank transfer — Absa, Stanbic, Centenary, DFCU: a real settlement, slow to confirm. */
+  "bank_transfer",
   "credit",
   "escrow",
 ] as const;
@@ -142,6 +150,16 @@ export const AUDIT_ACTIONS = [
   /* URA-facing actions: a lender may ask, so they must be provable. */
   "vat_registration",
   "efris_submitted",
+  /* Tax configuration: what rate applied to what, and who decided it. */
+  "tax_rule_change",
+  /* Access control: who signed in, who was refused, who approved what. */
+  "pin_login",
+  "pin_failed",
+  "session_start",
+  "session_end",
+  "approval",
+  "staff_change",
+  "permission_override",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -160,19 +178,31 @@ export type TaxKind = (typeof TAX_KINDS)[number];
  */
 export const PAYMENT_META: Record<
   PaymentMethod,
-  { tone: "mtn" | "airtel" | "cash" | "credit" | "escrow" }
+  { tone: "mtn" | "airtel" | "cash" | "bank" | "credit" | "escrow" }
 > = {
   cash: { tone: "cash" },
   mtn_momo: { tone: "mtn" },
   airtel_money: { tone: "airtel" },
+  bank_transfer: { tone: "bank" },
   credit: { tone: "credit" },
   escrow: { tone: "escrow" },
 };
+
+/**
+ * Rails where the customer's money passes through someone else's ledger before
+ * it reaches the shop, so the proof is a reference number, not a hand.
+ * Cash needs none; a MoMo SMS ID or an Absa slip number does.
+ */
+export const REFERENCED_METHODS = ["mtn_momo", "airtel_money", "bank_transfer"] as const;
+export type ReferencedMethod = (typeof REFERENCED_METHODS)[number];
+export const isReferencedMethod = (method: PaymentMethod): method is ReferencedMethod =>
+  (REFERENCED_METHODS as readonly string[]).includes(method);
 
 export const PAYMENT_LABEL_KEY: Record<PaymentMethod, TranslationKey> = {
   cash: "pay.cash",
   mtn_momo: "pay.mtn",
   airtel_money: "pay.airtel",
+  bank_transfer: "pay.bank",
   credit: "pay.credit",
   escrow: "pay.escrow",
 };
@@ -181,6 +211,7 @@ export const PAYMENT_SHORT_KEY: Record<PaymentMethod, TranslationKey> = {
   cash: "pay.cashShort",
   mtn_momo: "pay.mtnShort",
   airtel_money: "pay.airtelShort",
+  bank_transfer: "pay.bankShort",
   credit: "pay.creditShort",
   escrow: "pay.escrowShort",
 };
@@ -189,6 +220,7 @@ export const PAYMENT_RAIL_KEY: Record<PaymentMethod, TranslationKey> = {
   cash: "pay.cashRail",
   mtn_momo: "pay.mtnRail",
   airtel_money: "pay.airtelRail",
+  bank_transfer: "pay.bankRail",
   credit: "pay.creditShort",
   escrow: "pay.escrowShort",
 };
@@ -220,19 +252,29 @@ export const MOVEMENT_LABEL_KEY: Record<StockMovementType, TranslationKey> = {
 
 export const ROLE_LABEL_KEY: Record<UserRole, TranslationKey> = {
   owner: "role.owner",
-  manager: "role.manager",
+  manager: "role.storeManager",
   cashier: "role.cashier",
+  stock_clerk: "role.stockClerk",
+  auditor: "role.auditor",
 };
 
 /**
  * Role copy lives in the dictionary, not here — a cashier reading Luganda
  * should read what their role can do in Luganda.
  */
-export const ROLE_META: Record<UserRole, { labelKey: TranslationKey; descKey: TranslationKey }> = {
-  owner: { labelKey: "role.owner", descKey: "role.ownerDesc" },
-  manager: { labelKey: "role.manager", descKey: "role.managerDesc" },
-  cashier: { labelKey: "role.cashier", descKey: "role.cashierDesc" },
+export const ROLE_META: Record<UserRole, { labelKey: TranslationKey; descKey: TranslationKey; shortKey: TranslationKey }> = {
+  owner: { labelKey: "role.owner", descKey: "role.ownerDesc", shortKey: "role.ownerShort" },
+  manager: { labelKey: "role.storeManager", descKey: "role.managerDesc", shortKey: "role.managerShort" },
+  cashier: { labelKey: "role.cashier", descKey: "role.cashierDesc", shortKey: "role.cashierShort" },
+  stock_clerk: { labelKey: "role.stockClerk", descKey: "role.stockClerkDesc", shortKey: "role.stockClerkShort" },
+  auditor: { labelKey: "role.auditor", descKey: "role.auditorDesc", shortKey: "role.auditorShort" },
 };
+
+/**
+ * A shift is opened and closed by a person, on a device, in a session. This is
+ * the shape of that session — declared here because the audit row, the shift row
+ * and the UI badge all point at it.
+ */
 
 /* -------------------------------------------------------------------------- */
 /* Permissions — mirrors lib/rbac.ts and the Postgres RLS policies            */
@@ -248,8 +290,12 @@ export const PERMISSIONS = [
   "product.delete",
   "product.view",
   "product.view_cost",
+  /** Changing a shelf price. Separate from editing the product on purpose. */
+  "product.price_edit",
   "stock.view",
   "stock.adjust",
+  /** Taking a delivery in, landed — different from counting the shelf. */
+  "stock.receive",
   "stock.transfer",
   "shift.open",
   "shift.close",
@@ -259,6 +305,8 @@ export const PERMISSIONS = [
   "credit.view",
   "credit.writeoff",
   "tax.view",
+  "tax.configure",
+  "tax.export",
   "expense.create",
   "expense.view",
   "momo.reconcile",
@@ -272,12 +320,132 @@ export const PERMISSIONS = [
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
+
+/**
+ * The sentence the settings screen shows for each permission, as literals.
+ *
+ * Written out rather than built from the id (`perm.${id}`) because the i18n audit
+ * only sees literals, and a permission whose label nobody can find is a tick box
+ * with no explanation next to it.
+ */
+export const PERMISSION_LABELS: Record<Permission, TranslationKey> = {
+  "sale.create": "perm.sale.create",
+  "sale.discount": "perm.sale.discount",
+  "sale.void": "perm.sale.void",
+  "sale.view_history": "perm.sale.view_history",
+  "product.create": "perm.product.create",
+  "product.edit": "perm.product.edit",
+  "product.delete": "perm.product.delete",
+  "product.view": "perm.product.view",
+  "product.view_cost": "perm.product.view_cost",
+  "product.price_edit": "perm.product.price_edit",
+  "stock.view": "perm.stock.view",
+  "stock.adjust": "perm.stock.adjust",
+  "stock.receive": "perm.stock.receive",
+  "stock.transfer": "perm.stock.transfer",
+  "shift.open": "perm.shift.open",
+  "shift.close": "perm.shift.close",
+  "supplier.order": "perm.supplier.order",
+  "customer.create": "perm.customer.create",
+  "credit.give": "perm.credit.give",
+  "credit.view": "perm.credit.view",
+  "credit.writeoff": "perm.credit.writeoff",
+  "tax.view": "perm.tax.view",
+  "tax.configure": "perm.tax.configure",
+  "tax.export": "perm.tax.export",
+  "expense.create": "perm.expense.create",
+  "expense.view": "perm.expense.view",
+  "momo.reconcile": "perm.momo.reconcile",
+  "efris.submit": "perm.efris.submit",
+  "escrow.release": "perm.escrow.release",
+  "report.profit": "perm.report.profit",
+  "report.view": "perm.report.view",
+  "staff.manage": "perm.staff.manage",
+  "settings.manage": "perm.settings.manage",
+  "audit.view": "perm.audit.view",
+};
+
+/**
+ * The permission matrix as a person reads it — grouped by the job it belongs to,
+ * not by the order the table happens to define.
+ *
+ * The settings screen renders these groups as toggles and `scripts/check-rbac.ts`
+ * asserts that every permission appears exactly once, so a new permission cannot
+ * be added to the matrix and then quietly go missing from the screen where the
+ * owner hands it out.
+ */
+export const PERMISSION_GROUPS: { key: string; labelKey: TranslationKey; permissions: Permission[] }[] = [
+  {
+    key: "selling",
+    labelKey: "perm.group.selling",
+    permissions: ["sale.create", "sale.discount", "sale.void", "sale.view_history"],
+  },
+  {
+    key: "stock",
+    labelKey: "perm.group.stock",
+    permissions: [
+      "product.view",
+      "product.view_cost",
+      "product.create",
+      "product.edit",
+      "product.delete",
+      "product.price_edit",
+      "stock.view",
+      "stock.adjust",
+      "stock.receive",
+      "stock.transfer",
+      "supplier.order",
+    ],
+  },
+  {
+    key: "money",
+    labelKey: "perm.group.money",
+    permissions: [
+      "credit.give",
+      "credit.view",
+      "credit.writeoff",
+      "expense.create",
+      "expense.view",
+      "shift.open",
+      "shift.close",
+      "momo.reconcile",
+      "efris.submit",
+      "escrow.release",
+    ],
+  },
+  {
+    key: "reports",
+    labelKey: "perm.group.reports",
+    permissions: ["report.view", "report.profit", "tax.view", "tax.configure", "tax.export"],
+  },
+  {
+    key: "people",
+    labelKey: "perm.group.people",
+    permissions: ["customer.create", "staff.manage", "settings.manage", "audit.view"],
+  },
+];
+
+/**
+ * The permission matrix — the single source of truth for what a role may do.
+ *
+ * Read it as the columns of the table in `docs/RBAC.md`. The rules that keep it
+ * honest are asserted by `scripts/check-rbac.ts`, not by hope:
+ *
+ *   · the owner holds every permission (there is always someone who can fix it);
+ *   · nobody but the owner holds `staff.manage` or `settings.manage`;
+ *   · the auditor holds **no** permission that writes, at all;
+ *   · the cashier's set is a strict subset of the manager's.
+ *
+ * Per-staff overrides (`users_roles.permission_overrides`) are applied on top of
+ * this matrix by `lib/rbac.ts` — never instead of it.
+ */
 export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
   owner: [...PERMISSIONS],
   /**
-   * A manager runs the shop floor: stock, ebanja debtors, expenses, cash-up and
-   * MoMo. What stays with the owner is money that leaves the business or names
-   * on the payroll — profit margin, tax tools, staff and settings.
+   * A store manager runs the shop floor: stock, deliveries, ebanja debtors,
+   * expenses, discounts, voids, cash-up and MoMo. What stays with the owner is
+   * money that leaves the business or names on the payroll — profit margin, the
+   * tax return, staff and settings.
    */
   manager: [
     "sale.create",
@@ -286,10 +454,12 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "sale.view_history",
     "product.create",
     "product.edit",
+    "product.price_edit",
     "product.view",
     "product.view_cost",
     "stock.view",
     "stock.adjust",
+    "stock.receive",
     "stock.transfer",
     "shift.open",
     "shift.close",
@@ -306,7 +476,11 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "report.view",
     "audit.view",
   ],
-  /** A cashier sells, looks stock up and closes their own shift. Nothing else. */
+  /**
+   * A cashier sells, looks stock up and closes their own shift. No cost prices,
+   * no voids, no discounts above the shop's limit — those need a manager's PIN,
+   * not a hidden button.
+   */
   cashier: [
     "sale.create",
     "sale.view_history",
@@ -318,7 +492,92 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "credit.give",
     "escrow.release",
   ],
+  /**
+   * A stock clerk is accountable for what is on the shelf: receiving deliveries,
+   * counting, transferring between branches, and fixing the catalogue. They
+   * cannot sell, and they do not see what the shop paid for the goods they count
+   * unless the owner grants it explicitly.
+   */
+  stock_clerk: [
+    "product.create",
+    "product.edit",
+    "product.view",
+    "stock.view",
+    "stock.adjust",
+    "stock.receive",
+    "stock.transfer",
+    "supplier.order",
+    "report.view",
+  ],
+  /**
+   * An auditor (an accountant, a lender's field officer, the owner's spouse) may
+   * read the books — including margin and the tax return — and may not change a
+   * single row. `audit.view` is theirs; every write permission is absent.
+   */
+  auditor: [
+    "product.view",
+    "product.view_cost",
+    "stock.view",
+    "credit.view",
+    "expense.view",
+    "tax.view",
+    "report.profit",
+    "report.view",
+    "sale.view_history",
+    "audit.view",
+  ],
 };
+
+/**
+ * Permissions that change money or records. The auditor must hold none of them,
+ * and `check-rbac` asserts exactly that.
+ */
+export const WRITE_PERMISSIONS: Permission[] = [
+  "sale.create",
+  "sale.discount",
+  "sale.void",
+  "product.create",
+  "product.edit",
+  "product.delete",
+  "product.price_edit",
+  "stock.adjust",
+  "stock.receive",
+  "stock.transfer",
+  "shift.open",
+  "shift.close",
+  "supplier.order",
+  "customer.create",
+  "credit.give",
+  "credit.writeoff",
+  "tax.configure",
+  "expense.create",
+  "momo.reconcile",
+  "efris.submit",
+  "escrow.release",
+  "staff.manage",
+  "settings.manage",
+];
+
+/**
+ * The permissions a manager may be asked to approve with their PIN when someone
+ * else lacks them. These are the counter emergencies — not "log in as me".
+ */
+export const OVERRIDABLE_PERMISSIONS: Permission[] = [
+  "sale.void",
+  "sale.discount",
+  "product.price_edit",
+  "stock.adjust",
+  "credit.writeoff",
+  "expense.create",
+];
+
+/**
+ * Defaults for the two policies a shop sets once: what a cashier may discount
+ * without asking, and whether the counter device locks behind a PIN. Stored in
+ * `businesses.settings`, read through `lib/rbac.ts`.
+ */
+export const DEFAULT_DISCOUNT_LIMIT = 2_000;
+export const DEFAULT_SHARED_DEVICE = false;
 
 /** Module-level access used to grey-out navigation instead of 404-ing. */
 export const TAB_ACCESS: Record<string, Permission> = {

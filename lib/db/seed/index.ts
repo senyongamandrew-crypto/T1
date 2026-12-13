@@ -5,7 +5,7 @@ import { getDb, getMeta, setMeta } from "../index";
 import { buildSeed, DEVICE_IDS } from "./build";
 
 /** Bump when the demo dataset changes shape so returning devices re-seed. */
-export const SEED_VERSION = 12;
+export const SEED_VERSION = 14;
 
 export const SESSION_META_KEY = "session";
 export const SEED_META_KEY = "seed_version";
@@ -24,6 +24,8 @@ const ROLE_USER: Record<UserRole, string> = {
   owner: "usr_owner",
   manager: "usr_manager",
   cashier: "usr_cashier_brian",
+  stock_clerk: "usr_stock_abel",
+  auditor: "usr_auditor_sarah",
 };
 
 export function defaultSession(role: UserRole = "owner"): DemoSession {
@@ -107,6 +109,8 @@ export async function seedDatabase(force = false): Promise<{ seeded: boolean }> 
       await db.audit_logs.bulkPut(bundle.audit_logs);
       await db.devices.bulkPut(bundle.devices);
       await db.tax_obligations.bulkPut(bundle.tax_obligations);
+      await db.tax_postings.bulkPut(bundle.tax_postings);
+      await db.staff_sessions.bulkPut(bundle.staff_sessions);
       await db.suppliers.bulkPut(bundle.suppliers);
       await db.purchase_orders.bulkPut(bundle.purchase_orders);
       await db.shifts.bulkPut(bundle.shifts);

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ScanLine, ShoppingBag, ShoppingCart, WifiOff } from "lucide-react";
+import { ScanLine, ShoppingBag, ShoppingCart, Ticket, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { usePlatform } from "@/components/providers/platform-provider";
@@ -27,12 +27,17 @@ import { VoiceEntryDialog } from "./voice-entry";
 import { CheckoutDialog } from "./checkout-dialog";
 import { ReceiptDialog } from "./receipt-dialog";
 import { EscrowQueue, EscrowShareDialog } from "./escrow";
+import { PinLockScreen, StaffSwitchBar } from "./staff-switch";
+import { ManagerOverrideDialog } from "@/components/rbac/manager-override-dialog";
+import { DEFAULT_DISCOUNT_LIMIT } from "@/lib/domain";
+import { discountDecision } from "@/lib/rbac";
+import type { Approval } from "@/lib/db/staff";
 import { ShiftPanel } from "./shift-panel";
 import type { PosProduct } from "./use-pos-data";
 
 export function PosScreen() {
   const { t } = useI18n();
-  const { business, branch, can } = useSession();
+  const { business, branch, can, role, staff, activeSession, pinLocked } = useSession();
   const { access } = usePlatform();
   /**
    * Maintenance window: this screen is only reachable through the emergency
@@ -59,7 +64,52 @@ export function PosScreen() {
     escrow: EscrowTransaction;
   } | null>(null);
 
-  const totals = cartTotals(lines);
+  /**
+   * Discounts. The cashier sets a whole-shilling amount; whether it may go
+   * through without asking is a policy decision (`discountDecision`), not a UI
+   * one — above the shop's limit the phone goes to a manager, whose PIN is
+   * written into the audit trail next to the cashier's name.
+   */
+  const [discount, setDiscount] = React.useState(0);
+  const [discountOpen, setDiscountOpen] = React.useState(false);
+  const [discountDraft, setDiscountDraft] = React.useState("");
+  const [approval, setApproval] = React.useState<Approval | null>(null);
+  const [overrideOpen, setOverrideOpen] = React.useState(false);
+  const [pendingDiscount, setPendingDiscount] = React.useState(0);
+
+  const totals = cartTotals(lines, discount);
+  const discountLimit =
+    typeof business?.settings?.discount_limit === "number"
+      ? business.settings.discount_limit
+      : DEFAULT_DISCOUNT_LIMIT;
+
+  /** Clear everything that was authorised for a cart that no longer exists. */
+  const resetDiscount = () => {
+    setDiscount(0);
+    setApproval(null);
+    setPendingDiscount(0);
+  };
+
+  function applyDiscount(amount: number) {
+    const decision = discountDecision({
+      role,
+      overrides: staff?.permission_overrides ?? null,
+      amount,
+      limit: discountLimit,
+    });
+    if (decision === "needs_approval") {
+      setPendingDiscount(amount);
+      setOverrideOpen(true);
+      return;
+    }
+    if (decision === "denied") {
+      toast.error(t("deny.sale.discount"));
+      return;
+    }
+    setDiscount(amount);
+    setApproval(null);
+    setDiscountOpen(false);
+  }
 
   /**
    * Add packages to the cart. The stock guard is in base units across every
@@ -157,6 +207,24 @@ export function PosScreen() {
 
   if (!data) return <PosSkeleton />;
 
+  /**
+   * A shared phone with nobody signed in shows the lock, not the till. It is a
+   * separate return, not an overlay: a blur over a cart is still a cart, and the
+   * last customer's prices should not be readable by whoever picks the phone up.
+   */
+  if (pinLocked && !activeSession) {
+    return (
+      <div className="space-y-3 pb-24 lg:pb-0">
+        <div className="flex items-end justify-between gap-3">
+          <h1 className="truncate font-display text-[22px] font-bold leading-tight tracking-tight">
+            {t("pos.title")}
+          </h1>
+        </div>
+        <PinLockScreen />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3 pb-24 lg:pb-0">
       {/* header ------------------------------------------------------------ */}
@@ -174,6 +242,9 @@ export function PosScreen() {
           {t("pos.offlineReady")}
         </span>
       </div>
+
+      {/* Who is at the till — and the one-tap handover. */}
+      <StaffSwitchBar compact />
 
       {/* A cashier has no dashboard, so the drawer lives on the till. */}
       {!can("report.view") ? <ShiftPanel compact /> : null}
@@ -211,7 +282,16 @@ export function PosScreen() {
               onDec={dec}
               onRemove={remove}
               onCharge={() => setCheckoutOpen(true)}
-              onClear={() => setLines([])}
+              onClear={() => {
+                setLines([]);
+                resetDiscount();
+              }}
+              discount={totals.discount}
+              onDiscount={() => {
+                setDiscountDraft(discount ? String(discount) : "");
+                setDiscountOpen(true);
+              }}
+              onRemoveDiscount={() => resetDiscount()}
               className="min-h-0 flex-1"
             />
           </div>
@@ -270,7 +350,15 @@ export function PosScreen() {
             onClear={() => {
               setLines([]);
               setCartOpen(false);
+              resetDiscount();
             }}
+            discount={totals.discount}
+            onDiscount={() => {
+              setCartOpen(false);
+              setDiscountDraft(discount ? String(discount) : "");
+              setDiscountOpen(true);
+            }}
+            onRemoveDiscount={() => resetDiscount()}
           />
         </DialogContent>
       </Dialog>
@@ -327,7 +415,12 @@ export function PosScreen() {
         open={checkoutOpen}
         onOpenChange={setCheckoutOpen}
         lines={lines}
-        onComplete={handleComplete}
+        discount={totals.discount}
+        approval={approval ? { id: approval.approved_by, full_name: approval.approved_by_name } : null}
+        onComplete={(result, escrowMeta) => {
+          handleComplete(result, escrowMeta);
+          resetDiscount();
+        }}
         moneyRailsBlocked={moneyRailsBlocked}
       />
 
@@ -347,6 +440,79 @@ export function PosScreen() {
         onDone={() => {
           setEscrowShare(null);
           setReceiptOpen(true);
+        }}
+      />
+
+      {/* discount sheet ------------------------------------------------------ */}
+      <Dialog open={discountOpen} onOpenChange={setDiscountOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Ticket className="size-4" />
+              {t("pos.discountTitle")}
+            </DialogTitle>
+            <DialogDescription>
+              {t("pos.discountHint", { limit: ugx(discountLimit) })}
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            value={discountDraft}
+            onChange={(e) => setDiscountDraft(e.target.value.replace(/[^\d]/g, ""))}
+            inputMode="numeric"
+            autoFocus
+            placeholder="0"
+            className="h-12 text-center font-display text-[22px] font-bold tabular"
+          />
+          <div className="flex flex-wrap gap-1.5">
+            {[1_000, 2_000, 5_000, 10_000].map((amount) => (
+              <button
+                key={amount}
+                type="button"
+                onClick={() => setDiscountDraft(String(amount + (Number(discountDraft) || 0)))}
+                className="rounded-md border px-2 py-1 text-[11px] font-semibold tabular hover:border-foreground/40"
+              >
+                +{ugx(amount)}
+              </button>
+            ))}
+          </div>
+          {approval && (
+            <p className="text-[11px] font-semibold text-success">
+              {t("pos.discountApproved", { name: approval.approved_by_name })}
+            </p>
+          )}
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setDiscountOpen(false)} className="flex-1">
+              {t("common.cancel")}
+            </Button>
+            <Button
+              className="flex-1"
+              onClick={() => {
+                const amount = Number(discountDraft) || 0;
+                if (amount > totals.subtotal) {
+                  toast.error(t("pos.discountTooBig"));
+                  return;
+                }
+                applyDiscount(amount);
+                setDiscountOpen(false);
+              }}
+            >
+              {t("pos.applyDiscount")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <ManagerOverrideDialog
+        open={overrideOpen}
+        onOpenChange={setOverrideOpen}
+        permission="sale.discount"
+        title={t("pos.discountTitle")}
+        detail={`${ugx(pendingDiscount)} / ${ugx(totals.subtotal)}`}
+        reason="discount above limit"
+        onApproved={(result) => {
+          setApproval(result);
+          setDiscount(pendingDiscount);
+          toast.success(t("pos.discountApproved", { name: result.approved_by_name }));
         }}
       />
 

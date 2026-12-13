@@ -279,13 +279,19 @@ function Keypad({
 function WhatsAppChat({ data }: { data: GrowthData }) {
   const { t } = useI18n();
   const { branch, staff, role } = useSession();
+  /**
+   * The bot speaks two menus — owner and staff. The newer roles read the same
+   * staff menu a cashier does: a stock clerk can check stock, an auditor can see
+   * what the shop owes, and neither can move money from WhatsApp.
+   */
+  const botRole = role === "owner" ? "owner" : role === "manager" ? "manager" : "cashier";
   const [text, setText] = React.useState("");
   const [bubbles, setBubbles] = React.useState<Bubble[]>(() => [
     {
       id: bubbleId++,
       from: "bot",
-      lines: whatsappReply(data.ussd, "hi", role).lines,
-      options: whatsappReply(data.ussd, "hi", role).options,
+      lines: whatsappReply(data.ussd, "hi", botRole).lines,
+      options: whatsappReply(data.ussd, "hi", botRole).options,
     },
   ]);
   const endRef = React.useRef<HTMLDivElement>(null);
@@ -297,7 +303,7 @@ function WhatsAppChat({ data }: { data: GrowthData }) {
   async function send(value: string) {
     const typed = value.trim();
     if (!typed) return;
-    const reply = whatsappReply(data.ussd, typed, role);
+    const reply = whatsappReply(data.ussd, typed, botRole);
     setBubbles((b) => [
       ...b,
       { id: bubbleId++, from: "user", lines: [typed] },

@@ -32,8 +32,11 @@ import { cn } from "@/lib/utils";
 import { COST_SCALE, calculateWeightedCost } from "@/lib/inventory/units";
 import { intakeMath, reconcileLineCosts } from "@/lib/inventory/intake";
 import { CatalogError, createSupplier } from "@/lib/db/catalog";
-import { InventoryError, receiveStock } from "@/lib/db/inventory";
+import { InventoryError } from "@/lib/db/inventory";
+import { PayablesError, receiveDelivery } from "@/lib/db/purchasing";
+import type { TransportBasis } from "@/lib/inventory/landed";
 import type { Product, ProductSellingUnit } from "@/types/domain";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -58,7 +61,9 @@ type Line = {
 };
 
 const newKey = () => `l_${Math.random().toString(36).slice(2, 9)}`;
-const METHOD_ORDER = ["cash", "mtn_momo", "airtel_money"] as const;
+// Paying a supplier from the counter: the note, the two wallets, or a bank slip
+// when the depot banks with Absa/Stanbic.
+const METHOD_ORDER = ["cash", "mtn_momo", "airtel_money", "bank_transfer"] as const;
 
 export function IntakeSheet({
   open,
@@ -81,6 +86,17 @@ export function IntakeSheet({
   const [note, setNote] = React.useState("");
   const [invoiceTotal, setInvoiceTotal] = React.useState("");
   const [paid, setPaid] = React.useState(false);
+  /**
+   * Did this supplier charge VAT? Off by default. A shop may reclaim input tax
+   * only where it holds the document, so this is a decision the owner makes per
+   * delivery — never something the app infers from the total.
+   */
+  const [vatCharged, setVatCharged] = React.useState(false);
+  // Transport is part of what the goods cost, so it is asked for on the delivery
+  // itself — not added later as an expense nobody ties back to these batches.
+  const [transport, setTransport] = React.useState("");
+  const [transportBasis, setTransportBasis] = React.useState<TransportBasis>("value");
+  const [termsDays, setTermsDays] = React.useState("14");
   const [method, setMethod] = React.useState<(typeof METHOD_ORDER)[number]>("cash");
   const [busy, setBusy] = React.useState(false);
   const [newSupplierOpen, setNewSupplierOpen] = React.useState(false);
@@ -120,6 +136,7 @@ export function IntakeSheet({
     setNote("");
     setInvoiceTotal("");
     setPaid(false);
+    setVatCharged(false);
     setMethod("cash");
     setBusy(false);
     setNewSupplierOpen(false);
@@ -279,13 +296,17 @@ export function IntakeSheet({
     }
     setBusy(true);
     try {
-      const result = await receiveStock({
+      const result = await receiveDelivery({
         ctx: { business_id: business.id, branch_id: branch.id, staff, role },
         supplierId,
-        invoiceRef: invoice || null,
+        invoiceNo: invoice || null,
         note: note || null,
+        transportCost: Math.max(0, Math.round(Number(transport.replace(/[^\d]/g, "")) || 0)),
+        transportBasis,
+        termsDays: paid ? null : Number(termsDays) || null,
         paid,
         method,
+        vatCharged,
         lines: lines.map((line) => ({
           product: line.product,
           quantity: Math.max(1, Math.round(line.quantity)),
@@ -299,7 +320,9 @@ export function IntakeSheet({
         })),
       });
       toast.success(t("inv.intakeSaved", { grn: result.receiptNo, units: result.itemsReceived }), {
-        description: `${ugx(result.totalCost)} · ${t("inv.intakeSavedHint")}`,
+        description: `${ugx(result.total)} · ${
+          paid ? t("inv.intakeSavedHint") : t("inv.savedOnAccount", { days: Number(termsDays) || 0 })
+        }`,
       });
       onOpenChange(false);
     } catch (err) {
@@ -625,6 +648,44 @@ export function IntakeSheet({
             </p>
           </div>
 
+          {/* transport ------------------------------------------------- */}
+          <div className="rounded-lg border p-2.5">
+            <Label htmlFor="intake-transport" className="text-[12.5px]">
+              {t("inv.transport")}
+            </Label>
+            <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
+              {t("inv.transportHint")}
+            </p>
+            <div className="mt-1.5 flex items-center gap-1.5">
+              <Input
+                id="intake-transport"
+                inputMode="numeric"
+                value={transport}
+                onChange={(e) => setTransport(e.target.value)}
+                placeholder="0"
+                className="tabular"
+              />
+              <div className="flex shrink-0 gap-1">
+                {(["value", "quantity"] as const).map((basis) => (
+                  <button
+                    key={basis}
+                    type="button"
+                    onClick={() => setTransportBasis(basis)}
+                    aria-pressed={transportBasis === basis}
+                    className={cn(
+                      "h-10 rounded-md border px-2 text-[10px] font-bold uppercase tracking-wide",
+                      transportBasis === basis
+                        ? "border-foreground bg-foreground text-background"
+                        : "bg-card",
+                    )}
+                  >
+                    {basis === "value" ? t("inv.transportByValue") : t("inv.transportByQty")}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
           {/* payment --------------------------------------------------- */}
           <div className="rounded-lg border p-2.5">
             <div className="flex items-center justify-between gap-3">
@@ -638,6 +699,15 @@ export function IntakeSheet({
               </div>
               <Switch id="intake-paid" checked={paid} onCheckedChange={setPaid} />
             </div>
+            <div className="mt-2 flex items-center justify-between gap-3 border-t pt-2">
+              <div className="min-w-0">
+                <Label htmlFor="intake-vat" className="text-[12.5px]">
+                  {t("inv.vatCharged")}
+                </Label>
+                <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">{t("inv.vatChargedHint")}</p>
+              </div>
+              <Switch id="intake-vat" checked={vatCharged} onCheckedChange={setVatCharged} />
+            </div>
             <label className="mt-2 block">
               <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
                 {t("inv.note")}
@@ -648,6 +718,24 @@ export function IntakeSheet({
                 placeholder={t("inv.notePlaceholder")}
               />
             </label>
+            {!paid && (
+              <label className="mt-2 block">
+                <span className="mb-1 flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                    {t("inv.terms")}
+                  </span>
+                  <Badge variant="warning">{t("inv.onAccount")}</Badge>
+                </span>
+                <Input
+                  inputMode="numeric"
+                  value={termsDays}
+                  onChange={(e) => setTermsDays(e.target.value)}
+                  placeholder="14"
+                  className="tabular"
+                />
+                <span className="mt-0.5 block text-[10px] text-muted-foreground">{t("inv.termsHint")}</span>
+              </label>
+            )}
             {paid && (
               <div className="mt-2 flex gap-1.5">
                 {METHOD_ORDER.map((m) => (
@@ -674,7 +762,9 @@ export function IntakeSheet({
             <p className="text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
               {t("inv.deliveryCost")}
             </p>
-            <p className="font-display text-[16px] font-bold tabular">{ugx(invoiceValue)}</p>
+            <p className="font-display text-[16px] font-bold tabular">
+              {ugx(invoiceValue + Math.max(0, Math.round(Number(transport.replace(/[^\d]/g, "")) || 0)))}
+            </p>
             <p className="truncate text-[10px] text-muted-foreground">
               {totalUnits.toLocaleString("en-UG")} {t("inv.baseUnits")}
               {supplier ? ` · ${supplier.name}` : ""}

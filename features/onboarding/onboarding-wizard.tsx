@@ -29,7 +29,7 @@ import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/lib/i18n/provider";
 import { useSession } from "@/components/providers/session-provider";
 import { LanguagePicker } from "@/components/shell/language-picker";
-import { CATEGORY_LIST, profileOf, type Presets, type StarterItem } from "@/lib/onboarding/categories";
+import { CATEGORY_LIST, presetsFromModules, profileOf, type Presets, type StarterItem } from "@/lib/onboarding/categories";
 import { createBusiness, type OnboardingStaff } from "@/lib/db/onboarding";
 import { normalizePhone, prettyPhone, ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -81,7 +81,7 @@ export function OnboardingWizard({ firstRun }: { firstRun: boolean }) {
       collectionMethod: "mtn_momo",
       collectionNumber: "",
       merchantCode: "",
-      presets: { ...profile.presets },
+      presets: presetsFromModules(profile.essentials),
       stockMode: "catalog",
       items: profile.starter.map((i) => ({ ...i })),
       staff: [],
@@ -98,7 +98,7 @@ export function OnboardingWizard({ firstRun }: { firstRun: boolean }) {
       ...d,
       category,
       logoEmoji: d.logoUrl ? d.logoEmoji : profile.emoji,
-      presets: { ...profile.presets },
+      presets: presetsFromModules(profile.essentials),
       items: profile.starter.map((i) => ({ ...i })),
     }));
   }

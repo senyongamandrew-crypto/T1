@@ -113,10 +113,12 @@ async function main() {
 
     const entries = Object.keys(parsed).length;
     const lang = LANGUAGE_BY_CODE[code];
+    // A complete pack derives its count from the reference pack, so the only
+    // way it can lie is by declaring a stale number; a draft must declare one.
     ok(
       `${code}: registry key count is truthful`,
-      lang.keys === entries,
-      `registry ${lang.keys} · file ${entries}`,
+      lang.status === "complete" ? lang.keys === undefined || lang.keys === entries : lang.keys === entries,
+      lang.keys === undefined ? `derived · ${entries} keys` : `registry ${lang.keys} · file ${entries}`,
     );
 
     const realCoverage = Math.floor((entries / REFERENCE_KEYS.length) * 100);
@@ -362,7 +364,7 @@ async function main() {
     "an incomplete pack cannot be adopted silently",
     pickerSrc.includes('next.status !== "complete"') && pickerSrc.includes("lang.incompleteTitle"),
   );
-  const incomplete = LANGUAGES.filter((l) => l.keys !== REFERENCE_KEYS.length);
+  const incomplete = LANGUAGES.filter((l) => (l.keys ?? REFERENCE_KEYS.length) !== REFERENCE_KEYS.length);
   ok(
     "only complete packs are offered as a switch",
     incomplete.every((l) => l.status !== "complete"),

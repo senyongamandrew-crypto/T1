@@ -9,7 +9,8 @@
  * TO ADD A LANGUAGE
  *   1. drop `locales/<code>.json` in (only the keys you can translate — the
  *      rest falls back to English),
- *   2. add one entry below with the key count `scripts/check-i18n.ts` prints,
+ *   2. add one entry below with the key count `scripts/check-i18n.ts` prints
+ *      (omit it if you translated the whole pack — see `keys` below),
  *   3. that is the whole change. No component, no page, no bundle edit.
  *
  * The registry itself must stay tiny: it is the only part of the i18n system
@@ -72,8 +73,13 @@ export type Language = {
    */
   speech: string | null;
   status: PackStatus;
-  /** Keys translated. Asserted against the JSON by scripts/check-i18n.ts. */
-  keys: number;
+  /**
+   * Keys translated, declared for **draft** packs so the picker can show real
+   * coverage before the file is downloaded. A complete pack omits it: 100% is
+   * whatever the reference pack holds today, and a hard-coded number there goes
+   * stale the first time a key is added (it did, at 1361).
+   */
+  keys?: number;
   /** One line shown under the name in the picker. */
   note?: string;
 };
@@ -102,7 +108,6 @@ export const LANGUAGES: Language[] = [
     intl: "en-UG",
     speech: "en-UG",
     status: "complete",
-    keys: 1245,
     note: "Reference language — every missing phrase falls back here.",
   },
   {
@@ -115,7 +120,6 @@ export const LANGUAGES: Language[] = [
     intl: "lg-UG",
     speech: null,
     status: "complete",
-    keys: 1245,
     note: "Full pack, written in shop-floor Luganda.",
   },
   {

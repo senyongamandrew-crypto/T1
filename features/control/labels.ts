@@ -1,4 +1,5 @@
-import type { BusinessCategory, HealthSeverity, PlanCode, SubscriptionState, SubscriptionTier } from "@/types/domain";
+import { BUSINESS_CATEGORIES, type BusinessCategory, type HealthSeverity, type PlanCode, type SubscriptionState, type SubscriptionTier } from "@/types/domain";
+import { categoryLabelKey } from "@/lib/categories/registry";
 import type { TranslationKey } from "@/lib/i18n";
 
 /** Shared vocabulary for the console — one place, so the tabs cannot disagree. */
@@ -39,15 +40,16 @@ export const SEVERITY_TONE: Record<HealthSeverity, "danger" | "warning"> = {
   warning: "warning",
 };
 
-export const CATEGORY_KEY: Record<BusinessCategory, TranslationKey> = {
-  retail: "bizcat.retail",
-  pharmacy: "bizcat.pharmacy",
-  hardware: "bizcat.hardware",
-  boutique: "bizcat.boutique",
-  wholesale: "bizcat.wholesale",
-  agro_inputs: "bizcat.agro_inputs",
-  food_beverage: "bizcat.food_beverage",
-};
+/**
+ * Category → label key, derived from the registry rather than retyped.
+ *
+ * The console used to hold its own seven-entry map, which meant a new category
+ * shipped with a blank chip in the founder's console and a translated chip in
+ * the shop. `categoryLabelKey` is the single naming rule.
+ */
+export const CATEGORY_KEY: Record<BusinessCategory, TranslationKey> = Object.fromEntries(
+  BUSINESS_CATEGORIES.map((code) => [code, categoryLabelKey(code)]),
+) as Record<BusinessCategory, TranslationKey>;
 
 export const ACTION_KEY: Record<string, TranslationKey> = {
   trial_extended: "control.action.trialExtended",

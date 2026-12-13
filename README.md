@@ -61,16 +61,18 @@ psql "$DATABASE_URL" -f supabase/seed.sql
 | 10-language registry (EN · LG · SW · XOG · NYN · CGG · TTJ · ACH · LGG · KDI), searchable, persisted; a language becomes selectable only when its pack covers every screen | **Working** |
 | Offline sync badge, queue drawer, conflict state | **Working** (simulated transport) |
 | Role switching + permission gating (Owner/Manager/Cashier) | **Working** |
-| **Self-service onboarding** — 4-step wizard, 7 categories, starter catalogue, staff PIN | **Working** |
+| **Self-service onboarding** — 4-step wizard, 11 categories, per-category starter catalogue, staff PIN | **Working** |
 | **Multi-tenancy** — several businesses per phone, per-tenant branding, plan limits | **Working** |
 | Sample data: 3 branches, 30 products, 30 days of trading (opt-in) | **Working** |
 | PostgreSQL schema + RLS + triggers | **Written and parse-verified** |
-| **Module 1 · Sell** — package-aware cart, voice entry, split tender, escrow pay link, receipts | **Working** |
-| **Module 2 · Stock** — master list, product & packaging builder, bulk intake, batch health, wastage, pack-level supplier orders (WhatsApp / SMS) | **Working** |
+| **Module 1 · Sell** — package-aware cart, voice entry, split tender across cash / MTN / Airtel / **bank slip** / customer tab, transaction references, pickup vs delivery, escrow pay link, receipts | **Working** |
+| **Module 2 · Stock** — master list, product & packaging builder, bulk intake with **transport landed into batch cost**, **on-account deliveries with terms**, **partial deliveries against an order**, batch health, wastage, pack-level supplier orders (WhatsApp / SMS) | **Working** |
 | **Multi-unit shelf** — sacks, half-kilos and cartons on one product; tiered wholesale prices; supplier batches with expiry | **Working** (builder, till, stock and orders all read the ladder) |
-| **Module 3 · Ledgers** — ebanja (credit) reminders/repayments, MoMo reconciler, expenses | **Working** |
+| **Module 3 · Ledgers** — ebanja (credit) reminders/repayments, MoMo reconciler, expenses, **supplier tab** (what the shop owes, due dates, part payments) | **Working** |
 | **Module 4 · Growth** — capital score + offer, URA/EFRIS centre, `*284#` & WhatsApp bot | **Working** |
-| **Settings** — business profile, branches, staff PINs, receipt footer, plan, devices (revoke), language & theme | **Working** |
+| **Business shape** — 11 categories × 9 feature modules: essentials locked, add-ons toggled, nav and screens adapt; a kiosk never sees a bench, a salon always does | **Working** |
+| **Module 5 · Operations** — service tickets (intake → stages → collected) and the agent's float (opening count, commissions, hand-over variance) | **Working** |
+| **Settings** — business profile, business shape, branches, staff PINs, receipt footer, plan, devices (revoke), language & theme | **Working** |
 | **Platform guardrail** — subscription lifecycle (trial / active / past due / suspended), maintenance window, announcement banner, SMS-credit balance, renewal by MoMo, crash & sync-conflict reporting | **Working** (console in the next module) |
 
 ### Your shop, not ours
@@ -394,6 +396,33 @@ the Hax icon on the home screen, where it opens full-screen and works with no
 network — the till, stock and ebanja books already live in the phone's storage.
 The manifest, the service worker, the icons and the install strip are covered by
 `npm run check:pwa`; the how-to is in [`docs/PWA.md`](./PWA.md).
+
+Categories are no longer seven presets: a shop's category decides which modules it
+runs, and the modules decide which panels, fields and screens appear. The whole
+contract — eleven shapes, nine modules, the bench, the float, and how to add a
+twelfth category — is in [`docs/CATEGORIES.md`](./docs/CATEGORIES.md).
+
+The money side — UGX precision rules, the five rails and their references, how
+the offline queue keeps its order and backs off, and how a delivery on account
+becomes a payable with transport in its cost — is in
+[`docs/LOCAL_COMMERCE.md`](./docs/LOCAL_COMMERCE.md).
+
+Tax is a module of its own: configurable rules per business, category and product
+with effective dates; tax computed at the till on sales, reversed on refunds and
+claimed on eligible purchases; and a period report (daily, weekly, monthly or
+custom) exported as CSV or printed — built from the tax ledger the till wrote,
+never re-estimated. Inclusive vs exclusive pricing, zero-rated vs exempt, and the
+whole edge-case table are in [`docs/TAX.md`](./docs/TAX.md).
+
+Access control is five roles, not two: owner, store manager, cashier, stock clerk
+and auditor, plus per-person exceptions on top of the role. A four-digit PIN —
+salted, iterated, never stored in clear, locked after five wrong tries — moves the
+shared counter phone from one person to the next, and every session, sale, void,
+drawer movement and stock adjustment records who was holding it. A cashier who
+tries a discount above the shop's limit gets a manager's PIN prompt, not a dead
+button; the approval names both people. The trail is append-only on the phone and
+in Postgres. The matrix, the lockout maths, the optional shared-device switch and
+the demo PINs are in [`docs/RBAC.md`](./docs/RBAC.md).
 
 The founder's room is `/control-center` — noindex, unlinked, its own database
 (`hax_control`), its own session, and a gate re-checked on every query: platform

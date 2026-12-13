@@ -1,0 +1,511 @@
+"use client";
+
+/**
+ * Team & access — the screen where the owner hands out what a person may do.
+ *
+ * Three ideas, in the order they appear:
+ *
+ *   1. **A role** is the starting point, not the whole story. A shop with one
+ *      trusted cashier who also receives the evening delivery does not need a new
+ *      job title; they need two extra ticks on one person.
+ *   2. **Overrides are exceptions**, shown against what the role already gives.
+ *      The matrix reads "tick = allowed, empty = not", and the little dot beside
+ *      a row says whether the tick came from the role or from this person.
+ *   3. **A PIN belongs to the person.** The owner sets it in person, never sees
+ *      it again, and the last two digits are the only thing the shop can read.
+ */
+import * as React from "react";
+import Link from "next/link";
+import { useLiveQuery } from "dexie-react-hooks";
+import {
+  Check, Clock, KeyRound, Plus, ShieldCheck, ShieldMinus, Users,
+} from "lucide-react";
+import { toast } from "sonner";
+import { useSession } from "@/components/providers/session-provider";
+import { useI18n } from "@/lib/i18n/provider";
+import { getDb } from "@/lib/db";
+import { listStaff, recentSessions, setStaffActive, setStaffPin, updateStaffAccess, overridesOf } from "@/lib/db/staff";
+import {
+  PERMISSION_GROUPS, PERMISSION_LABELS, ROLE_META, USER_ROLES, type Permission, type UserRole,
+} from "@/lib/domain";
+import { describeAccess, effectivePermissions, sanitiseOverrides, type PermissionOverrides } from "@/lib/rbac";
+import { prettyPhone } from "@/lib/format";
+import { cn, initialsOf } from "@/lib/utils";
+import { PageHeader } from "@/components/shell/app-header";
+import { RoleBadge } from "@/components/shell/role-badge";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input, Label } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { AddStaffForm } from "@/features/settings/settings-forms";
+import type { TranslationKey } from "@/lib/i18n";
+import type { StaffSession, UserRoleRecord } from "@/types/domain";
+
+/** How a session started, and how it ended — as literals the i18n audit can see. */
+const STARTED_BY: Record<StaffSession["started_by"], TranslationKey> = {
+  pin: "team.sessionPin",
+  switch: "team.sessionSwitched",
+  auto: "team.sessionAuto",
+};
+
+const ENDED_BY: Record<NonNullable<StaffSession["ended_reason"]>, TranslationKey> = {
+  signed_out: "team.sessionSignedOut",
+  switched: "team.sessionSwitched",
+  inactive: "team.sessionInactive",
+  closed: "team.sessionClosed",
+  timeout: "team.sessionTimeout",
+};
+
+function useTeam(businessId?: string) {
+  return useLiveQuery(async () => (businessId ? listStaff(businessId) : []), [businessId]);
+}
+
+function useOpenSessions(businessId?: string) {
+  return useLiveQuery(async () => {
+    if (!businessId) return [] as StaffSession[];
+    const rows = await getDb().staff_sessions.where("business_id").equals(businessId).toArray();
+    return rows.filter((s) => s.ended_at === null);
+  }, [businessId]);
+}
+
+export function TeamScreen() {
+  const { t } = useI18n();
+  const { business, branch, staff, role, can, refresh, session, activeSession } = useSession();
+  const team = useTeam(business?.id) ?? [];
+  const openSessions = useOpenSessions(business?.id) ?? [];
+  const sessions = useLiveQuery(
+    async () => (business?.id ? recentSessions(business.id, 8) : []),
+    [business?.id],
+  );
+  const [editing, setEditing] = React.useState<UserRoleRecord | null>(null);
+  const [pinning, setPinning] = React.useState<UserRoleRecord | null>(null);
+  const [adding, setAdding] = React.useState(false);
+  const canManage = can("staff.manage");
+
+  const ctx = business && staff
+    ? {
+        business_id: business.id,
+        branch_id: branch?.id ?? "",
+        staff: { id: staff.id, full_name: staff.full_name },
+        role,
+        device_id: session?.device_id ?? null,
+        session_id: activeSession?.id ?? null,
+      }
+    : null;
+
+  const byId = new Map(team.map((person) => [person.id, person]));
+
+  return (
+    <div className="space-y-3.5">
+      <PageHeader
+        title={t("team.title")}
+        subtitle={t("team.subtitle", {
+          count: team.length,
+          roles: new Set(team.map((u) => u.role)).size,
+        })}
+      />
+
+      <section className="hax-card overflow-hidden">
+        <header className="flex items-center justify-between border-b px-3.5 py-2.5">
+          <h2 className="flex items-center gap-2 font-display text-[13px] font-bold">
+            <Users className="size-4 text-muted-foreground" />
+            {t("settings.staff")}
+          </h2>
+          {canManage ? (
+            <Button variant="ghost" size="sm" onClick={() => setAdding((v) => !v)}>
+              <Plus className="size-3.5" /> {t("team.addStaff")}
+            </Button>
+          ) : (
+            <span className="text-[10px] font-semibold text-muted-foreground">{t("settings.ownerOnly")}</span>
+          )}
+        </header>
+
+        <ul className="divide-y">
+          {team.map((person) => {
+            const open = openSessions.find((s) => s.staff_id === person.id);
+            const overrides = overridesOf(person);
+            return (
+              <li key={person.id} className="flex flex-wrap items-center gap-2.5 px-3.5 py-2.5">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted font-display text-[11px] font-bold">
+                  {initialsOf(person.full_name)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-[12.5px] font-semibold">{person.full_name}</span>
+                    {person.is_active === false && <Badge variant="muted" size="sm">{t("team.inactive")}</Badge>}
+                    {open && <Badge variant="success" size="sm">{t("team.openSession", { time: short(open.started_at) })}</Badge>}
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] text-muted-foreground">
+                    <span className="tabular">{prettyPhone(person.phone)}</span>
+                    <span className="size-[3px] rounded-full bg-border" />
+                    <span>{describeAccess(person.role, overrides, t)}</span>
+                    <span className="size-[3px] rounded-full bg-border" />
+                    <span className="inline-flex items-center gap-1">
+                      <KeyRound className="size-2.5" />
+                      {person.pin_hash
+                        ? t("team.pinHint", { hint: person.pin_hint ?? "••" })
+                        : t("team.noPin")}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1">
+                  <RoleBadge role={person.role} label={t(`role.${person.role}` as "role.owner")} />
+                  {canManage && person.role !== "owner" && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 px-2 text-[10.5px]"
+                      onClick={() => setPinning(person)}
+                    >
+                      {t("team.pin")}
+                    </Button>
+                  )}
+                  {canManage && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2 text-[10.5px]"
+                      onClick={() => setEditing(person)}
+                    >
+                      <ShieldCheck className="size-3" />
+                      {t("team.edit")}
+                    </Button>
+                  )}
+                  {canManage && person.role !== "owner" && (
+                    <Switch
+                      checked={person.is_active !== false}
+                      aria-label={person.is_active === false ? t("team.activate") : t("team.deactivate")}
+                      onCheckedChange={async (next) => {
+                        if (!ctx) return;
+                        try {
+                          await setStaffActive({ ctx, staffId: person.id, active: next });
+                          await refresh();
+                          toast.success(next ? t("team.activate") : t("team.deactivate"), { description: person.full_name });
+                        } catch (err) {
+                          toast.error(err instanceof Error ? err.message : t("err.permission"));
+                        }
+                      }}
+                    />
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+
+        {adding && <AddStaffForm onDone={() => setAdding(false)} />}
+
+        <div className="flex items-center justify-between gap-2 border-t bg-muted/30 px-3.5 py-2">
+          <Link href="/audit" className="text-[10.5px] font-semibold text-brand-ink hover:underline">
+            {t("team.auditLink")}
+          </Link>
+          <span className="text-[10px] text-muted-foreground">
+            {USER_ROLES.length} roles · {PERMISSION_GROUPS.reduce((n, g) => n + g.permissions.length, 0)} permissions
+          </span>
+        </div>
+      </section>
+
+      {/* Recent shifts ------------------------------------------------------ */}
+      <section className="hax-card overflow-hidden">
+        <header className="flex items-center justify-between border-b px-3.5 py-2.5">
+          <h2 className="flex items-center gap-2 font-display text-[13px] font-bold">
+            <Clock className="size-4 text-muted-foreground" />
+            {t("team.sessions")}
+          </h2>
+          <Badge variant="muted">{(sessions ?? []).length}</Badge>
+        </header>
+        {(sessions ?? []).length === 0 ? (
+          <p className="px-3.5 py-4 text-[11.5px] text-muted-foreground">{t("team.sessionsEmpty")}</p>
+        ) : (
+          <ul className="divide-y">
+            {(sessions ?? []).map((s) => (
+              <li key={s.id} className="flex items-center gap-2 px-3.5 py-2">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[12px] font-semibold">
+                    {byId.get(s.staff_id)?.full_name ?? s.staff_name}
+                  </span>
+                  <span className="block truncate text-[10px] text-muted-foreground">
+                    {t(`role.${s.role}` as "role.owner")} · {short(s.started_at)}
+                    {s.ended_at ? ` → ${short(s.ended_at)}` : ""}
+                    {s.note ? ` · ${s.note}` : ""}
+                  </span>
+                </span>
+                <Badge variant={s.ended_at === null ? "success" : "muted"} size="sm">
+                  {s.ended_at === null ? t("team.sessionOpen") : t(ENDED_BY[s.ended_reason ?? "signed_out"])}
+                </Badge>
+                <span className="ml-1 shrink-0 text-[9.5px] uppercase tracking-wide text-muted-foreground">
+                  {t(STARTED_BY[s.started_by])}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <AccessDialog
+        person={editing}
+        onClose={() => setEditing(null)}
+        onSave={async (nextRole, overrides) => {
+          if (!ctx || !editing) return;
+          try {
+            await updateStaffAccess({ ctx, staffId: editing.id, role: nextRole, overrides });
+            await refresh();
+            toast.success(t("team.accessSaved"), { description: editing.full_name });
+            setEditing(null);
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : t("err.permission"));
+          }
+        }}
+      />
+
+      <PinResetDialog
+        person={pinning}
+        onClose={() => setPinning(null)}
+        onSave={async (pin) => {
+          if (!ctx || !pinning) return;
+          try {
+            await setStaffPin({ ctx, staffId: pinning.id, pin });
+            await refresh();
+            toast.success(
+              pinning.pin_hash ? t("team.pinReset", { name: pinning.full_name }) : t("team.pinSet", { name: pinning.full_name }),
+              { description: `••${pin.slice(-2)}` },
+            );
+            setPinning(null);
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : t("err.permission"));
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+const short = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+
+
+/**
+ * The permission matrix for one person.
+ *
+ * A tick means "may"; a tick with a dot means "may, because of the role"; a tick
+ * with a star means "may, because the owner said so". Unticking something the role
+ * grants writes a revocation, which is how you stop one cashier voiding sales
+ * without inventing a sixth role.
+ */
+function AccessDialog({
+  person,
+  onClose,
+  onSave,
+}: {
+  person: UserRoleRecord | null;
+  onClose: () => void;
+  onSave: (role: UserRole, overrides: PermissionOverrides | null) => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const [role, setRole] = React.useState<UserRole>(person?.role ?? "cashier");
+  const [granted, setGranted] = React.useState<Set<Permission>>(new Set());
+  const [revoked, setRevoked] = React.useState<Set<Permission>>(new Set());
+  const [busy, setBusy] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!person) return;
+    const o = overridesOf(person);
+    setRole(person.role);
+    setGranted(new Set(o?.granted ?? []));
+    setRevoked(new Set(o?.revoked ?? []));
+  }, [person?.id]);
+
+  if (!person) return null;
+
+  const base = effectivePermissions(role);
+  const effective = new Set([...base].filter((p) => !revoked.has(p)).concat([...granted]));
+
+  const toggle = (permission: Permission) => {
+    const inRole = base.has(permission);
+    const isOn = effective.has(permission);
+    if (isOn) {
+      // Turning something off: revoke it. If it was an extra, just drop the grant.
+      setGranted((g) => {
+        const next = new Set(g);
+        next.delete(permission);
+        return next;
+      });
+      if (inRole) setRevoked((r) => new Set(r).add(permission));
+    } else {
+      setRevoked((r) => {
+        const next = new Set(r);
+        next.delete(permission);
+        return next;
+      });
+      if (!inRole) setGranted((g) => new Set(g).add(permission));
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => (!open ? onClose() : null)}>
+      <DialogContent className="max-h-[85dvh] max-w-lg overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <ShieldCheck className="size-4" />
+            {t("team.editTitle", { name: person.full_name })}
+          </DialogTitle>
+          <DialogDescription>{t("team.overridesHint")}</DialogDescription>
+        </DialogHeader>
+
+        <div>
+          <Label htmlFor="team-role">{t("team.roleLabel")}</Label>
+          <div className="mt-1 grid grid-cols-2 gap-1.5">
+            {USER_ROLES.map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setRole(r)}
+                className={cn(
+                  "rounded-lg border p-2 text-left transition-colors",
+                  r === role ? "border-foreground bg-muted" : "hover:border-foreground/40",
+                )}
+              >
+                <span className="flex items-center gap-1 text-[11.5px] font-bold">
+                  {r === role ? <Check className="size-3" /> : null}
+                  {t(`role.${r}` as "role.owner")}
+                </span>
+                <span className="mt-0.5 line-clamp-2 block text-[9.5px] leading-snug text-muted-foreground">
+                  {t(ROLE_META[r].descKey)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          {PERMISSION_GROUPS.map((group) => (
+            <div key={group.key}>
+              <div className="hax-eyebrow mb-1">{t(group.labelKey)}</div>
+              <ul className="divide-y rounded-lg border">
+                {group.permissions.map((permission) => {
+                  const on = effective.has(permission);
+                  const extra = granted.has(permission);
+                  const removed = revoked.has(permission) && base.has(permission);
+                  return (
+                    <li key={permission} className="flex items-center gap-2 px-2 py-1.5">
+                      <button
+                        type="button"
+                        onClick={() => toggle(permission)}
+                        aria-pressed={on}
+                        className={cn(
+                          "flex size-5 shrink-0 items-center justify-center rounded border transition-colors",
+                          on ? "border-foreground bg-foreground text-background" : "border-border",
+                        )}
+                      >
+                        {on ? <Check className="size-3" /> : null}
+                      </button>
+                      <span className="min-w-0 flex-1 truncate text-[11.5px]">
+                        {t(PERMISSION_LABELS[permission])}
+                      </span>
+                      {extra && (
+                        <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide text-brand-ink">
+                          {t("team.granted")}
+                        </span>
+                      )}
+                      {removed && (
+                        <span className="inline-flex shrink-0 items-center gap-0.5 text-[9px] font-bold uppercase tracking-wide text-destructive">
+                          <ShieldMinus className="size-2.5" />
+                          {t("team.revoked")}
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex gap-2">
+          <Button variant="outline" className="flex-1" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            className="flex-1"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              const overrides = sanitiseOverrides(
+                role,
+                { granted: [...granted], revoked: [...revoked] },
+                PERMISSION_GROUPS.flatMap((g) => g.permissions),
+              );
+              await onSave(role, overrides.granted.length || overrides.revoked.length ? overrides : null);
+              setBusy(false);
+            }}
+          >
+            {t("team.saveAccess")}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PinResetDialog({
+  person,
+  onClose,
+  onSave,
+}: {
+  person: UserRoleRecord | null;
+  onClose: () => void;
+  onSave: (pin: string) => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const [pin, setPin] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+
+  React.useEffect(() => setPin(""), [person?.id]);
+  if (!person) return null;
+
+  return (
+    <Dialog open onOpenChange={(open) => (!open ? onClose() : null)}>
+      <DialogContent className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <KeyRound className="size-4" />
+            {person.pin_hash ? t("team.pinReset", { name: person.full_name }) : t("team.pinSet", { name: person.full_name })}
+          </DialogTitle>
+          <DialogDescription>{t("staffSwitch.hint")}</DialogDescription>
+        </DialogHeader>
+        <Input
+          value={pin}
+          onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+          inputMode="numeric"
+          autoFocus
+          placeholder="••••"
+          className="h-12 text-center font-display text-[22px] font-bold tracking-[0.5em] tabular"
+        />
+        <div className="flex gap-2">
+          <Button variant="outline" className="flex-1" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            className="flex-1"
+            disabled={pin.length !== 4 || busy}
+            onClick={async () => {
+              setBusy(true);
+              await onSave(pin);
+              setBusy(false);
+            }}
+          >
+            {t("common.save")}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -6,7 +6,8 @@ import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
 import { useNavBadges } from "@/lib/hooks/use-shop";
 import { cn } from "@/lib/utils";
-import { NAV_ITEMS } from "./nav-items";
+import { visibleNav } from "./nav-items";
+import { useModules } from "@/lib/hooks/use-modules";
 
 /**
  * Primary navigation — only the modules this role can open.
@@ -19,7 +20,8 @@ export function BottomNav() {
   const { t } = useI18n();
   const { business, branch, can } = useSession();
   const badges = useNavBadges(business?.id, branch?.id);
-  const items = NAV_ITEMS.filter((item) => can(item.permission));
+  const { has } = useModules();
+  const items = visibleNav(can, has);
 
   return (
     <nav

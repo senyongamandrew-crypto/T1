@@ -30,7 +30,7 @@ import { RenewalPanel } from "@/components/platform/subscription-lock";
 import { paymentHistory } from "@/lib/db/platform";
 import { platformErrorText } from "@/lib/platform/messages";
 import { ugx } from "@/lib/format";
-import { BUSINESS_CATEGORIES, PLAN_META } from "@/lib/domain";
+import { BUSINESS_CATEGORIES, PLAN_META, type UserRole } from "@/lib/domain";
 import { categoryLabelKey } from "@/lib/onboarding/categories";
 import {
   SettingsError, addBranch, addStaff, setReceiptFooter, updateBusiness,
@@ -259,13 +259,16 @@ export function AddBranchForm({ onDone }: { onDone: () => void }) {
 
 /* ------------------------------------------------------------------ staff */
 
+/** Every role except the owner — a shop has one identity, not a role picker. */
+const ASSIGNABLE_ROLES: Exclude<UserRole, "owner">[] = ["manager", "cashier", "stock_clerk", "auditor"];
+
 export function AddStaffForm({ onDone }: { onDone: () => void }) {
   const { t } = useI18n();
   const { business, branches, branch, staff, refresh } = useSession();
   const [busy, setBusy] = React.useState(false);
   const [fullName, setFullName] = React.useState("");
   const [phone, setPhone] = React.useState("+256");
-  const [role, setRole] = React.useState<"manager" | "cashier">("cashier");
+  const [role, setRole] = React.useState<Exclude<UserRole, "owner">>("cashier");
   const [pin, setPin] = React.useState("");
   const [branchId, setBranchId] = React.useState(branch?.id ?? branches[0]?.id ?? "");
 
@@ -276,7 +279,15 @@ export function AddStaffForm({ onDone }: { onDone: () => void }) {
       await addStaff({
         business,
         actor: staff as UserRoleRecord,
-        staff: { fullName, phone, role, pin, branchId: role === "cashier" ? branchId : null },
+        staff: {
+          fullName,
+          phone,
+          role,
+          pin,
+          // Only the counter roles belong to a single branch; a manager,
+          // auditor or owner works across the shop.
+          branchId: role === "cashier" || role === "stock_clerk" ? branchId : null,
+        },
       });
       await refresh();
       toast.success(t("settings.staffAdded"), { description: `${fullName} · PIN ••${pin.slice(-2)}` });
@@ -315,11 +326,14 @@ export function AddStaffForm({ onDone }: { onDone: () => void }) {
           <select
             id="st-role"
             value={role}
-            onChange={(e) => setRole(e.target.value as "manager" | "cashier")}
+            onChange={(e) => setRole(e.target.value as Exclude<UserRole, "owner">)}
             className="mt-1 h-10 w-full rounded-lg border bg-background px-2.5 text-sm"
           >
-            <option value="cashier">{t("role.cashier")}</option>
-            <option value="manager">{t("role.manager")}</option>
+            {ASSIGNABLE_ROLES.map((r) => (
+              <option key={r} value={r}>
+                {t(`role.${r}` as "role.cashier")}
+              </option>
+            ))}
           </select>
         </div>
         <div>
@@ -332,7 +346,7 @@ export function AddStaffForm({ onDone }: { onDone: () => void }) {
             className="mt-1 text-center tracking-[0.4em] tabular"
           />
         </div>
-        {role === "cashier" && branches.length > 1 ? (
+        {(role === "cashier" || role === "stock_clerk") && branches.length > 1 ? (
           <div className="sm:col-span-2">
             <Label htmlFor="st-branch">{t("settings.branch")}</Label>
             <select

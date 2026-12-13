@@ -72,18 +72,35 @@ export function receiptText(args: {
         : item.product_name,
     );
     out.push(line(`  ${item.quantity} x ${ugxPlain(item.unit_price)}`, ugxPlain(item.line_total)));
+    // An exclusive rule adds its tax at the till. Say so on the line itself,
+    // otherwise the customer sees a price and a total that do not match and has
+    // no way to tell whether they were overcharged.
+    if (item.tax_basis === "exclusive" && (item.tax_amount ?? 0) > 0) {
+      out.push(line(`  ${t("receipt.vatAdded")} ${item.tax_rate}%`, ugxPlain(item.tax_amount ?? 0)));
+    }
   }
 
   out.push(rule());
   out.push(line(t("common.subtotal"), ugxPlain(sale.subtotal)));
   if (sale.discount_total > 0) out.push(line(t("receipt.discount"), `-${ugxPlain(sale.discount_total)}`));
-  out.push(line(t("receipt.vatIncluded"), ugxPlain(sale.tax_total)));
+  // Inclusive pricing: the tax is already inside the subtotal, and the line says
+  // so. Exclusive pricing: it was added, so the wording has to change too.
+  const taxAdded = items.some((item) => item.tax_basis === "exclusive" && (item.tax_amount ?? 0) > 0);
+  out.push(line(t(taxAdded ? "receipt.vatAddedLine" : "receipt.vatIncluded"), ugxPlain(sale.tax_total)));
+  if (sale.tax_total > 0) {
+    // The other half of the same number: turnover without the tax. A VAT invoice
+    // has to show both, and the shop's own figures have to reconcile to it.
+    out.push(line(t("receipt.netExcl"), ugxPlain(sale.total - sale.tax_total)));
+  }
   out.push(line(t("receipt.total"), ugxPlain(sale.total)));
 
   if (payments.length) {
     out.push(rule());
     for (const p of payments) {
       out.push(line(t(PAYMENT_LABEL_KEY[p.method]), ugxPlain(p.amount)));
+      // The reference is what the customer will quote if the money is ever
+      // questioned, so it belongs on the paper receipt, not only in the drawer.
+      if (p.reference && p.reference !== "cash") out.push(`  ${t("receipt.ref")}: ${p.reference}`);
     }
     const cash = payments.filter((p) => p.method === "cash").reduce((s, p) => s + p.amount, 0);
     const settled = payments.reduce((s, p) => s + p.amount, 0);
@@ -91,6 +108,12 @@ export function receiptText(args: {
       out.push(line(t("receipt.change"), ugxPlain(settled - sale.total)));
     }
     if (sale.balance_due > 0) out.push(line(t("receipt.ebanjaBal"), ugxPlain(sale.balance_due)));
+  }
+
+  if (sale.fulfilment === "delivery") {
+    out.push(
+      `${t("receipt.delivery")}${sale.delivered_by ? ` · ${t("receipt.rider")}: ${sale.delivered_by}` : ""}`,
+    );
   }
 
   if (args.escrow) {
