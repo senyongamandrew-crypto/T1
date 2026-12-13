@@ -36,6 +36,8 @@ import type {
   ServiceTicket,
   FloatShift,
   SupplierInvoice,
+  TaxPosting,
+  TaxRule,
 } from "@/types/domain";
 import {
   DB_NAME,
@@ -47,6 +49,7 @@ import {
   STORES_V8,
   STORES_V9,
   STORES_V10,
+  STORES_V11,
 } from "./schema";
 
 export class HaxDatabase extends Dexie {
@@ -80,6 +83,8 @@ export class HaxDatabase extends Dexie {
   float_shifts!: Table<FloatShift, string>;
   /** v10: what the shop owes suppliers. */
   supplier_invoices!: Table<SupplierInvoice, string>;
+  tax_rules!: Table<TaxRule, string>;
+  tax_postings!: Table<TaxPosting, string>;
   outbox!: Table<OutboxOp, string>;
   /** Server-owned platform mirrors (0010_platform.sql). */
   platform_config!: Table<PlatformConfig, string>;
@@ -135,6 +140,11 @@ export class HaxDatabase extends Dexie {
     // upgrade function — a shop that pays cash on delivery simply never writes
     // a row.
     this.version(10).stores(STORES_V10);
+    // v11 is additive: the tax pair. No upgrade function. Existing sales keep
+    // the tax they were charged (sale_items already carry the snapshot columns),
+    // and a shop that never opens the tax tab simply has two empty tables — the
+    // engine falls back to standard 18% inclusive when no rule matches.
+    this.version(11).stores(STORES_V11);
   }
 }
 

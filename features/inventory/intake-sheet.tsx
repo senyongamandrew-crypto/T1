@@ -86,6 +86,12 @@ export function IntakeSheet({
   const [note, setNote] = React.useState("");
   const [invoiceTotal, setInvoiceTotal] = React.useState("");
   const [paid, setPaid] = React.useState(false);
+  /**
+   * Did this supplier charge VAT? Off by default. A shop may reclaim input tax
+   * only where it holds the document, so this is a decision the owner makes per
+   * delivery — never something the app infers from the total.
+   */
+  const [vatCharged, setVatCharged] = React.useState(false);
   // Transport is part of what the goods cost, so it is asked for on the delivery
   // itself — not added later as an expense nobody ties back to these batches.
   const [transport, setTransport] = React.useState("");
@@ -130,6 +136,7 @@ export function IntakeSheet({
     setNote("");
     setInvoiceTotal("");
     setPaid(false);
+    setVatCharged(false);
     setMethod("cash");
     setBusy(false);
     setNewSupplierOpen(false);
@@ -299,6 +306,7 @@ export function IntakeSheet({
         termsDays: paid ? null : Number(termsDays) || null,
         paid,
         method,
+        vatCharged,
         lines: lines.map((line) => ({
           product: line.product,
           quantity: Math.max(1, Math.round(line.quantity)),
@@ -690,6 +698,15 @@ export function IntakeSheet({
                 </p>
               </div>
               <Switch id="intake-paid" checked={paid} onCheckedChange={setPaid} />
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-3 border-t pt-2">
+              <div className="min-w-0">
+                <Label htmlFor="intake-vat" className="text-[12.5px]">
+                  {t("inv.vatCharged")}
+                </Label>
+                <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">{t("inv.vatChargedHint")}</p>
+              </div>
+              <Switch id="intake-vat" checked={vatCharged} onCheckedChange={setVatCharged} />
             </div>
             <label className="mt-2 block">
               <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">

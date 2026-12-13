@@ -407,6 +407,13 @@ the offline queue keeps its order and backs off, and how a delivery on account
 becomes a payable with transport in its cost — is in
 [`docs/LOCAL_COMMERCE.md`](./docs/LOCAL_COMMERCE.md).
 
+Tax is a module of its own: configurable rules per business, category and product
+with effective dates; tax computed at the till on sales, reversed on refunds and
+claimed on eligible purchases; and a period report (daily, weekly, monthly or
+custom) exported as CSV or printed — built from the tax ledger the till wrote,
+never re-estimated. Inclusive vs exclusive pricing, zero-rated vs exempt, and the
+whole edge-case table are in [`docs/TAX.md`](./docs/TAX.md).
+
 The founder's room is `/control-center` — noindex, unlinked, its own database
 (`hax_control`), its own session, and a gate re-checked on every query: platform
 overview, tenant directory with an audited owner drawer, health feed, the

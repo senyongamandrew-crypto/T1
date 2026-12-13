@@ -139,6 +139,8 @@ export const AUDIT_ACTIONS = [
   /* URA-facing actions: a lender may ask, so they must be provable. */
   "vat_registration",
   "efris_submitted",
+  /* Tax configuration: what rate applied to what, and who decided it. */
+  "tax_rule_change",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -270,6 +272,8 @@ export const PERMISSIONS = [
   "credit.view",
   "credit.writeoff",
   "tax.view",
+  "tax.configure",
+  "tax.export",
   "expense.create",
   "expense.view",
   "momo.reconcile",

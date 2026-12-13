@@ -6,6 +6,7 @@ import { useI18n } from "@/lib/i18n/provider";
 import { getDb } from "@/lib/db";
 import { computeCapitalScore, offerFor, nextSteps, type CapitalScore, type CreditOffer } from "@/lib/growth/score";
 import { splitSalesByVat, summariseEfris, taxPosition, type EfrisSummary, type TaxPosition, type VatSplit } from "@/lib/growth/tax";
+import { summarisePostings, type TaxSummary } from "@/lib/tax/engine";
 import type { UssdWorld } from "@/lib/growth/ussd";
 import { buildUssdWorld } from "@/lib/growth/ussd-world";
 import type {
@@ -20,6 +21,8 @@ import type {
   SaleItem,
   StockLevel,
   TaxObligation,
+  TaxPosting,
+  TaxRule,
 } from "@/types/domain";
 
 export type GrowthWindow = {
@@ -66,6 +69,12 @@ export type GrowthData = {
   /** Newest first, with the sale number so the queue reads like a device log. */
   efrisQueue: { record: EfrisRecord; sale: Sale | null }[];
   obligations: TaxObligation[];
+  /** Every tax rule (live or expired) — what the configuration panel lists. */
+  taxRules: TaxRule[];
+  /** The tax ledger for the business, unfiltered: the report panel picks a window. */
+  taxPostings: TaxPosting[];
+  /** This month, from the ledger — never re-estimated from sales. */
+  ledgerSummary: TaxSummary;
   ussd: UssdWorld;
   /** Open purchase orders behind the USSD world, for the delivery-PIN write. */
   orders: PurchaseOrder[];
@@ -84,7 +93,7 @@ export function useGrowthData(
     if (!branchId || !businessId) return null;
     const db = getDb();
 
-    const [business, branch, products, stockLevels, sales, payments, expenses, efrisRows, obligations, orders, ledger] =
+    const [business, branch, products, stockLevels, sales, payments, expenses, efrisRows, obligations, orders, ledger, taxRules, taxPostings] =
       await Promise.all([
         db.businesses.get(businessId),
         db.branches.get(branchId),
@@ -97,6 +106,8 @@ export function useGrowthData(
         db.tax_obligations.where("business_id").equals(businessId).toArray(),
         db.purchase_orders.where("branch_id").equals(branchId).toArray(),
         db.customers_credit_ledger.where("business_id").equals(businessId).toArray(),
+        db.tax_rules.where("business_id").equals(businessId).toArray(),
+        db.tax_postings.where("business_id").equals(businessId).toArray(),
       ]);
 
     const now = new Date();
@@ -172,6 +183,14 @@ export function useGrowthData(
       efris,
       efrisQueue,
       obligations: (obligations as TaxObligation[]).sort((a, b) => a.due_date.localeCompare(b.due_date)),
+      taxRules: (taxRules as TaxRule[])
+        .filter((rule) => rule.deleted_at === null)
+        .sort((a, b) => b.effective_from.localeCompare(a.effective_from) || a.name.localeCompare(b.name)),
+      taxPostings: (taxPostings as TaxPosting[]).filter((row) => row.deleted_at === null),
+      ledgerSummary: summarisePostings(
+        (taxPostings as TaxPosting[]).filter((row) => row.deleted_at === null),
+        { from: tWindow.from, to: tWindow.to },
+      ),
       ussd,
       orders: botOrders,
       window,

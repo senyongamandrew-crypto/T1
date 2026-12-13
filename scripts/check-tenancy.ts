@@ -101,6 +101,10 @@ async function main() {
     "customers",
     "tax_obligations",
     "momo_parsed_messages",
+    // A tax rule is the business's registration, not a branch's: the rate a
+    // Kamwokya till charges is the same one the Kikuubo till charges, and URA is
+    // owed on the business, not on the counter.
+    "tax_rules",
   ]);
 
   const missingBusiness: string[] = [];

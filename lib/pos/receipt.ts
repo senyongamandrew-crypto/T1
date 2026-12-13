@@ -72,12 +72,26 @@ export function receiptText(args: {
         : item.product_name,
     );
     out.push(line(`  ${item.quantity} x ${ugxPlain(item.unit_price)}`, ugxPlain(item.line_total)));
+    // An exclusive rule adds its tax at the till. Say so on the line itself,
+    // otherwise the customer sees a price and a total that do not match and has
+    // no way to tell whether they were overcharged.
+    if (item.tax_basis === "exclusive" && (item.tax_amount ?? 0) > 0) {
+      out.push(line(`  ${t("receipt.vatAdded")} ${item.tax_rate}%`, ugxPlain(item.tax_amount ?? 0)));
+    }
   }
 
   out.push(rule());
   out.push(line(t("common.subtotal"), ugxPlain(sale.subtotal)));
   if (sale.discount_total > 0) out.push(line(t("receipt.discount"), `-${ugxPlain(sale.discount_total)}`));
-  out.push(line(t("receipt.vatIncluded"), ugxPlain(sale.tax_total)));
+  // Inclusive pricing: the tax is already inside the subtotal, and the line says
+  // so. Exclusive pricing: it was added, so the wording has to change too.
+  const taxAdded = items.some((item) => item.tax_basis === "exclusive" && (item.tax_amount ?? 0) > 0);
+  out.push(line(t(taxAdded ? "receipt.vatAddedLine" : "receipt.vatIncluded"), ugxPlain(sale.tax_total)));
+  if (sale.tax_total > 0) {
+    // The other half of the same number: turnover without the tax. A VAT invoice
+    // has to show both, and the shop's own figures have to reconcile to it.
+    out.push(line(t("receipt.netExcl"), ugxPlain(sale.total - sale.tax_total)));
+  }
   out.push(line(t("receipt.total"), ugxPlain(sale.total)));
 
   if (payments.length) {

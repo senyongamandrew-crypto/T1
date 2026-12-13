@@ -21,6 +21,7 @@
  */
 import { getDb } from "./index";
 import { receiveStock, type InventoryCtx, type RestockLine } from "./inventory";
+import { recordInputTax } from "./tax";
 import { assertCanWrite } from "@/lib/platform/state";
 import { newId } from "@/lib/utils";
 import { can } from "@/lib/rbac";
@@ -115,6 +116,13 @@ export type ReceiveDeliveryInput = {
   transportBasis?: TransportBasis;
   /** Per-line transport, when the owner typed it themselves. */
   manualTransport?: (number | null)[] | null;
+  /**
+   * True when the supplier's price already includes VAT (they gave a tax
+   * invoice). Off by default: URA lets a shop reclaim input tax only where it
+   * holds the document, and inventing 18% on a delivery from a smallholder
+   * would overstate the claim.
+   */
+  vatCharged?: boolean;
   /** The supplier's invoice number, if the paper has one. */
   invoiceNo?: string | null;
   /** The delivery note number the goods actually arrived with. */
@@ -256,6 +264,19 @@ export async function receiveDelivery(input: ReceiveDeliveryInput): Promise<Rece
     );
     await db.outbox.add(outbox(ctx.business_id, "supplier_invoices", invoice.id, invoice));
   });
+
+  // Input tax is claimed against the delivery it belongs to, at the delivery's
+  // own moment, so the month it lands in matches the month the goods arrived.
+  if (input.vatCharged) {
+    await recordInputTax({
+      ctx,
+      source_type: "purchase",
+      source_id: invoice.id,
+      amount: total,
+      at,
+      note: `Delivery ${stock.receiptNo} · ${invoice.supplier_name}`,
+    });
+  }
 
   return {
     receiptNo: stock.receiptNo,

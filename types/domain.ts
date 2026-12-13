@@ -18,6 +18,7 @@ import type {
   TaxKind,
   UserRole,
 } from "@/lib/domain";
+import type { TaxBasis, TaxClass, TaxScope } from "@/lib/tax/engine";
 
 /** Every mutable, syncable row carries this block. */
 export type SyncColumns = {
@@ -330,6 +331,22 @@ export type SaleItem = SyncColumns & {
   discount: number;
   line_total: number;
   is_voided: boolean;
+  /**
+   * The tax actually applied to this line, snapshotted at the moment of sale.
+   *
+   * These are not derived later from the product or the rule table. A receipt
+   * from March must still report March's rate after the rate changes in July, and
+   * a rule edited in September must not rewrite August's return. The snapshot is
+   * the immutable record; the rule is only how it was chosen.
+   */
+  tax_class?: TaxClass;
+  tax_rate?: number;
+  tax_basis?: TaxBasis;
+  /** Tax inside (or on top of) `line_total`. */
+  tax_amount?: number;
+  /** `line_total` minus `tax_amount` — the turnover this line contributes. */
+  net_amount?: number;
+  tax_rule_id?: string | null;
 };
 
 export type PaymentDirection = "in" | "out";
@@ -850,6 +867,71 @@ export type SupplierInvoice = SyncColumns & {
   received_at: string;
   received_by: string;
   received_by_name: string;
+  note: string | null;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Tax                                                                         */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One rule, for one thing, for one window of time.
+ *
+ * A shop usually needs three: a business-wide default (standard 18% inclusive),
+ * a category override (agro-inputs zero-rated, medicines exempt), and the
+ * occasional product exception. Windows are what make the configuration safe to
+ * change: a new rule starts on a date, the old one ends the day before, and no
+ * historical sale is rewritten because of it.
+ */
+export type TaxRule = SyncColumns & {
+  id: string;
+  business_id: string;
+  /** What the owner calls it: "VAT 18% — shelf prices include it". */
+  name: string;
+  scope: TaxScope;
+  /** null for a business-wide rule; category id or product id otherwise. */
+  scope_id: string | null;
+  tax_class: TaxClass;
+  /** Percent (18 for standard VAT). Ignored for zero-rated/exempt. */
+  rate: number;
+  basis: TaxBasis;
+  effective_from: string;
+  effective_to: string | null;
+  is_active: boolean;
+  note: string | null;
+};
+
+export const TAX_SOURCE_TYPES = ["sale", "refund", "purchase", "expense", "adjustment"] as const;
+export type TaxSourceType = (typeof TAX_SOURCE_TYPES)[number];
+
+/**
+ * A ledger row for tax: one per rate/class per transaction, not one per item.
+ *
+ * Sales write `output`, eligible purchases and expenses write `input`. Refunds
+ * write the same rows with a flipped sign, so the period nets out with no
+ * separate reversal document and no chance of a credit being applied twice.
+ */
+export type TaxPosting = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  /** When the tax event happened (the sale's own timestamp for a sale). */
+  posted_at: string;
+  /** YYYY-MM in the shop's local month, denormalised for period queries. */
+  period: string;
+  source_type: TaxSourceType;
+  source_id: string;
+  direction: "output" | "input";
+  tax_class: TaxClass;
+  rate: number;
+  basis: TaxBasis;
+  /** Turnover excluding tax (negative on a refund). */
+  net: number;
+  /** The tax itself (negative on a refund). */
+  tax: number;
+  /** What the customer paid, tax included (negative on a refund). */
+  gross: number;
+  rule_id: string | null;
   note: string | null;
 };
 

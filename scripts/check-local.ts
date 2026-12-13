@@ -139,7 +139,9 @@ section("Handover is recorded");
 section("Storage matches the domain");
 {
   const schema = read("lib/db/schema.ts");
-  ok("Dexie v10 declares supplier invoices", /SCHEMA_VERSION = 10/.test(schema) && /supplier_invoices:\s*\n?\s*"id, business_id/.test(schema));
+  // Version-agnostic: the store must exist and keep its shape, whatever version
+  // the schema has since moved on to.
+  ok("Dexie declares supplier invoices", /supplier_invoices:\s*\n?\s*"id, business_id/.test(schema));
   // Read the snapshot, not a regex: the point is that v9 does not contain the
   // v10 store, so an old phone is upgraded exactly once.
   const v9Block = schema.slice(schema.indexOf("export const STORES_V9"), schema.indexOf("export const STORES_V10"));
@@ -149,6 +151,13 @@ section("Storage matches the domain");
     v9Block.split("\n").filter((l) => l.includes("filter")).join(" "),
   );
   ok("v10 is registered", /this\.version\(10\)\.stores\(STORES_V10\)/.test(read("lib/db/index.ts")));
+  // v11 arrived with the tax module. The v10 snapshot must not grow its stores,
+  // or a phone on v10 would be handed them a version early.
+  const v10Block = schema.slice(schema.indexOf("export const STORES_V10"), schema.indexOf("export const STORES_V11"));
+  ok(
+    "the v10 snapshot stays frozen at v10",
+    v10Block.includes('store !== "tax_rules"') && v10Block.includes('store !== "tax_postings"'),
+  );
   ok("the SQL has the payables table", /create table if not exists supplier_invoices/.test(read("supabase/migrations/0013_local_commerce.sql")));
   ok(
     "…with a tenant policy and a balance guard",

@@ -39,6 +39,8 @@ import { setVatRegistration, submitToEfris, GrowthError } from "@/lib/db/growth"
 import { presumptiveBand, type VatClass } from "@/lib/growth/tax";
 import type { EfrisStatus } from "@/lib/domain";
 import type { GrowthData } from "./use-growth-data";
+import { TaxReportPanel } from "./tax-report-panel";
+import { TaxRulesPanel } from "./tax-rules-panel";
 
 const EFRIS_TONE: Record<EfrisStatus, "success" | "warning" | "danger" | "muted"> = {
   accepted: "success",
@@ -126,6 +128,9 @@ export function TaxTab({ data }: { data: GrowthData }) {
 
   return (
     <div className="space-y-3">
+      {/* ------------------------------------------- the tax ledger, by period */}
+      <TaxReportPanel data={data} />
+
       {/* ------------------------------------------------------- VAT status */}
       <section className="hax-card p-3.5">
         <div className="flex items-start justify-between gap-3">
@@ -310,6 +315,9 @@ export function TaxTab({ data }: { data: GrowthData }) {
         )}
         <p className="mt-2 text-[10px] leading-snug text-muted-foreground">{t("growth.efrisNote")}</p>
       </Section>
+
+      {/* ---------------------------------------------------- rules (config) */}
+      <TaxRulesPanel data={data} />
 
       {/* --------------------------------------------------------- calendar */}
       <Section title={t("growth.calendar")}>

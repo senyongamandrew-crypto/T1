@@ -13,6 +13,8 @@
  * even on the slowest phone we target.
  */
 import { getDb } from "./index";
+import { buildTaxPostings, loadTaxRules } from "./tax";
+import { basketPostings, lineTax } from "@/lib/tax/apply";
 import { newId } from "@/lib/utils";
 import { assertCanWrite } from "@/lib/platform/state";
 import { hashPin, maskPin } from "@/lib/pos/pin";
@@ -169,6 +171,14 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     }
   }
 
+  // Tax rules, once per session (in-memory after the first read). The engine
+  // below is pure, so a 40-line cart costs a few microseconds — nothing on the
+  // checkout path touches IndexedDB for tax.
+  const taxRules = await loadTaxRules(ctx.business_id);
+  // The sale's own moment, fixed here rather than at write time: a rule window
+  // and a period report must agree with what the receipt says.
+  const at = nowIso();
+
   const priced = lines.map((line) => {
     const units = unitsByProduct.get(line.product.id) ?? [];
     const unit =
@@ -179,10 +189,9 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     const unitPrice = Math.round(line.unitPrice ?? fallbackPrice);
     const discount = Math.max(0, Math.round(line.discount ?? 0));
     const lineTotal = unitPrice * Math.round(line.quantity) - discount;
-    const tax =
-      line.product.tax_rate > 0
-        ? Math.round((lineTotal * line.product.tax_rate) / (100 + line.product.tax_rate))
-        : 0;
+    // Which rule (or the product's own rate, for a shop with no configuration)
+    // prices this line. The breakdown is snapshotted onto the sale item below.
+    const taxed = lineTax({ product: line.product, entered: lineTotal }, taxRules, at);
     const unitCost = unit ? line.product.cost_price / multiplier : line.product.cost_price;
     return {
       line,
@@ -193,15 +202,19 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       unitCost,
       discount,
       lineTotal,
-      tax,
+      taxed,
       cost: Math.round(baseQty * unitCost),
     };
   });
 
   const subtotal = priced.reduce((s, p) => s + p.lineTotal, 0);
-  const taxTotal = priced.reduce((s, p) => s + p.tax, 0);
+  const taxTotal = priced.reduce((s, p) => s + p.taxed.breakdown.tax, 0);
+  const taxNet = priced.reduce((s, p) => s + p.taxed.breakdown.net, 0);
   const costTotal = priced.reduce((s, p) => s + p.cost, 0);
-  const total = subtotal;
+  // Inclusive pricing (the Ugandan norm) makes this equal to `subtotal`; an
+  // exclusive rule adds its tax here, so the customer is charged what the
+  // invoice says rather than a figure that silently omits tax.
+  const total = priced.reduce((s, p) => s + p.taxed.breakdown.gross, 0);
 
   const clean = tenders
     .map((t) => ({
@@ -273,7 +286,6 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
   const change = Math.max(0, paidNow - (total - creditAmount));
 
   const saleId = newId("sale");
-  const at = nowIso();
   const seqKey = `receipt_seq:${branch.code}`;
   // Allocated inside the write transaction below, so two tills on the same
   // device can never mint the same receipt number.
@@ -342,6 +354,14 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     discount: p.discount,
     line_total: p.lineTotal,
     is_voided: false,
+    // What this line was charged, frozen. A rate change tomorrow must not edit
+    // this receipt, and a refund must reverse exactly what was collected.
+    tax_class: p.taxed.breakdown.tax_class,
+    tax_rate: p.taxed.breakdown.rate,
+    tax_basis: p.taxed.breakdown.basis,
+    tax_amount: p.taxed.breakdown.tax,
+    net_amount: p.taxed.breakdown.net,
+    tax_rule_id: p.taxed.rule_id,
     sync_status: "pending",
     version: 1,
     created_at: at,
@@ -627,7 +647,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     sale_id: saleId,
     invoice_no: null,
     fiscal_code: null,
-    taxable_amount: total - taxTotal,
+    taxable_amount: taxNet,
     vat_amount: taxTotal,
     total,
     status: "pending",
@@ -643,6 +663,25 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     deleted_at: null,
     last_device_id: null,
   };
+
+  /**
+   * The tax ledger rows for this sale: one per class/rate, not one per item.
+   * Built before the transaction so the write is a single `bulkPut`, and skipped
+   * for a parked sale because held goods are not a taxable supply yet.
+   */
+  const taxPostings = input.parked
+    ? []
+    : buildTaxPostings({
+        business_id: ctx.business_id,
+        branch_id: ctx.branch_id,
+        source_type: "sale",
+        source_id: saleId,
+        at,
+        rows: basketPostings({
+          lines: priced.map((p) => ({ breakdown: p.taxed.breakdown, rule_id: p.taxed.rule_id })),
+        }),
+        note: null,
+      });
 
   const auditId = newId("aud");
   const outbox = (entity: string, entity_id: string, payload: unknown) => ({
@@ -664,7 +703,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     [
       db.sales, db.sale_items, db.payments, db.stock_levels, db.stock_batches, db.stock_movements,
       db.customers, db.customers_credit_ledger, db.escrow_transactions,
-      db.efris_tax_records, db.audit_logs, db.outbox, db.meta,
+      db.efris_tax_records, db.tax_postings, db.audit_logs, db.outbox, db.meta,
     ],
     async () => {
       receiptNo = await nextReceiptNo(seqKey, branch.code, branch.id);
@@ -687,6 +726,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       if (creditEntry) await db.customers_credit_ledger.put(creditEntry);
       if (escrow) await db.escrow_transactions.put(escrow);
       if (!input.parked) await db.efris_tax_records.put(efris);
+      if (taxPostings.length) await db.tax_postings.bulkPut(taxPostings);
 
       await db.audit_logs.put({
         id: auditId,
@@ -716,6 +756,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
         ...(creditEntry ? [outbox("customers_credit_ledger", creditEntry.id, creditEntry)] : []),
         ...(escrow ? [outbox("escrow_transactions", escrow.id, escrow)] : []),
         ...(input.parked ? [] : [outbox("efris_tax_records", efris.id, efris)]),
+        ...taxPostings.map((p) => outbox("tax_postings", p.id, p)),
         outbox("audit_logs", auditId, { table: "sales", record_id: saleId }),
       ]);
     },

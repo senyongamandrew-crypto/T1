@@ -133,7 +133,7 @@ motivates all of it — one sack + three half-kilos + one quarter-kilo is exactl
 | Table | Notes |
 | --- | --- |
 | `sales` | `receipt_no` unique per business; `CHECK (total = subtotal - discount_total)`; void requires `voided_at` + `void_reason`; `client_uuid` unique |
-| `sale_items` | **snapshots** `product_name`, `unit_price`, `unit_cost` — a later price change never rewrites history; `CHECK (line_total = quantity * unit_price - discount)` |
+| `sale_items` | **snapshots** `product_name`, `unit_price`, `unit_cost` — a later price change never rewrites history; `CHECK (line_total = quantity * unit_price - discount)`. Since 0014 it also snapshots the tax it was charged: `tax_class`, `tax_rate`, `tax_basis`, `tax_amount`, `net_amount`, `tax_rule_id`, with `CHECK (line_total = net_amount + tax_amount)` relaxed only for an exclusive line |
 | `payments` | one row per movement of money; `direction in/out`; MoMo/Airtel rows must carry `provider_tx_id`, unique per business |
 | `expenses` | operating costs, `category` enum, optional supplier link |
 | `customers_credit_ledger` | **signed** `amount` (+ debt, − repayment) with `balance_after`; `CHECK` enforces sign per entry type; `entry_type` ∈ credit_sale, repayment, adjustment, writeoff |
@@ -150,6 +150,8 @@ Ebanja (customer credit) is a ledger, never a "balance field". The balance is
 | `efris_tax_records` | one per sale; `invoice_no` + `accepted_at` required when `status = 'accepted'`; stores the fiscal QR payload |
 | `tax_obligations` | VAT, presumptive, PAYE, KCCA — due dates drive the Growth tab |
 | `products.vat_class` | `standard` / `zero_rated` / `exempt`; a `CHECK` keeps `standard` at a rate above zero. Derived from `tax_rate` only once, at backfill |
+| `tax_rules` | the configuration (see below): `scope` (business/category/product) + `scope_id`, `tax_class`, `rate`, `basis`, and an effective window. One open-ended rule per scope; a rate change closes the old window rather than editing it |
+| `tax_postings` | the tax ledger: one row per class/rate per direction per document. `direction` (output/input), `net`/`tax`/`gross` with `CHECK (gross = net + tax)`, `period` (`YYYY-MM`, local), `source_type`/`source_id`. Refunds are the same rows with a flipped sign |
 | `momo_parsed_messages` | `match_kind` (sale / kukopa / personal — the `kukopa` value is kept for backward compatibility and means ebanja), `matched_sale_id`, `matched_customer_id`, `reviewed_by`; unique on `(business_id, transaction_id)` |
 | `escrow_transactions` | money held until delivery; `order_ref` (HX-4K7Q2), `release_code_hash` = sha256(order_ref + ':' + pin), `pin_attempts`, `confirmed_by`, courier, dispute reason |
 
@@ -197,6 +199,24 @@ Mirrored into IndexedDB as Dexie **v10**. `purchase_orders.items` gained
 `payments.reference` is now the proof that money moved for the three rails where a
 third party holds it (MTN, Airtel, bank), and `payment_method` gained
 `bank_transfer` in the same migration.
+
+### Tax — `0014_tax.sql`
+
+Tax stopped being a column on a product and became a record with a history. Two
+tables, plus the snapshot columns on `sale_items`:
+
+| Table | Key columns | Notes |
+| --- | --- | --- |
+| `tax_rules` | `scope`, `scope_id`, `tax_class`, `rate`, `basis`, `effective_from`, `effective_to`, `is_active` | `scope` is `business/category/product`; a non-business scope must carry `scope_id` and a business rule must not. `CHECK (effective_to >= effective_from)`. A partial unique index allows **one open-ended live rule per scope**, which is what makes "the rate today" a single answer |
+| `tax_postings` | `posted_at`, `period`, `source_type`, `source_id`, `direction`, `tax_class`, `rate`, `basis`, `net`, `tax`, `gross`, `rule_id` | `CHECK (gross = net + tax)`; unique on `(source_type, source_id, direction, tax_class, rate, basis)` so a replayed write cannot double-post; `period` is the local `YYYY-MM` the report indexes on |
+
+Both are RLS-scoped to the tenant (`is_member(business_id)`), and both are mirrored
+into IndexedDB as Dexie **v11** stores of the same names. The v10 snapshot stays
+frozen, so a phone on v10 is upgraded exactly once.
+
+The design decisions — inclusive vs exclusive arithmetic, why zero-rated and
+exempt are different boxes, what happens to a refund of a March sale in July, and
+the full edge-case table — are in [`TAX.md`](./TAX.md).
 
 ### Platform governance — `0010_platform.sql`
 

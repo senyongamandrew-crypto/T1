@@ -20,8 +20,12 @@ export const DB_NAME = "hax_v1";
  * v9 adds the service shapes: `service_tickets` (a chair, a workbench) and
  * `float_shifts` (an agent's float). Purely additive — no store changes shape,
  * so a phone upgrade keeps every row it had.
+ * v10 adds `supplier_invoices`. v11 adds the tax pair — `tax_rules` (what the
+ * rate was, for what, between which dates) and `tax_postings` (the ledger rows a
+ * sale or purchase wrote). Both additive; no existing store changes shape, so a
+ * phone upgrade keeps every row it had.
  */
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 /** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
 export const STORES = {
@@ -74,6 +78,21 @@ export const STORES = {
    */
   supplier_invoices:
     "id, business_id, branch_id, supplier_id, status, due_date, po_id, received_at, [business_id+status], [business_id+due_date]",
+  /**
+   * v11: the tax configuration, one rule per scope per window.
+   *
+   * Indexed by scope so the resolver can pull "every product rule" in one read,
+   * and by `[business_id+effective_from]` so "which rule was live on this date"
+   * is a range scan rather than a full table read on a slow phone.
+   */
+  tax_rules:
+    "id, business_id, scope, scope_id, tax_class, effective_from, is_active, [business_id+scope], [business_id+effective_from]",
+  /**
+   * v11: the tax ledger. One row per class/rate per transaction, never per item,
+   * so a 40-line sale writes at most a handful of rows.
+   */
+  tax_postings:
+    "id, business_id, branch_id, source_type, source_id, direction, posted_at, period, rule_id, [business_id+period], [business_id+posted_at], [branch_id+posted_at], [source_type+source_id]",
   /** v9: an agent's float, from opening count to cash-up. */
   float_shifts:
     "id, business_id, branch_id, status, opened_at, [branch_id+opened_at], [business_id+status]",
@@ -140,6 +159,8 @@ export const SYNCABLE_TABLES: TableName[] = [
   "expenses",
   "momo_parsed_messages",
   "efris_tax_records",
+  "tax_rules",
+  "tax_postings",
   "escrow_transactions",
   "shifts",
   "service_tickets",
@@ -168,8 +189,18 @@ export const STORES_V9: Record<string, string | null> = Object.fromEntries(
  *
  * `STORES_V9` above is a *snapshot* of the schema as it was at v9: it must not
  * grow the new store, or an old database would be upgraded twice.
+ *
+ * Frozen the same way once v11 arrived: a v10 phone must not be handed the tax
+ * stores a version early.
  */
-export const STORES_V10 = { ...STORES } as Record<string, string | null>;
+export const STORES_V10: Record<string, string | null> = Object.fromEntries(
+  Object.entries(STORES).filter(
+    ([store]) => store !== "tax_rules" && store !== "tax_postings",
+  ),
+);
+
+/** v11: tax rules and tax postings. Additive — no existing store changes. */
+export const STORES_V11 = { ...STORES } as Record<string, string | null>;
 
 export function buildStores(db: Dexie) {
   return STORES;
