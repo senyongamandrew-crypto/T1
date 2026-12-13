@@ -81,6 +81,7 @@ const config: Config = {
         mtn: "hsl(var(--mtn))",
         airtel: "hsl(var(--airtel))",
         cash: "hsl(var(--cash))",
+        bank: "hsl(var(--bank))",
       },
       borderRadius: {
         sm: "calc(var(--radius) - 4px)",

@@ -293,9 +293,21 @@ export type Sale = SyncColumns & {
   voided_by: string | null;
   void_reason: string | null;
   device_id: string | null;
+  /**
+   * Who has the goods. A kiosk sale is `pickup` by definition and never asks;
+   * a hardware depot that sends iron sheets on a boda records `delivery` and the
+   * rider, so "it left the shop" is a fact with a name on it. Optional because
+   * every sale written before this existed is a pickup.
+   */
+  fulfilment?: SaleFulfilment;
+  /** The rider, driver or shop assistant carrying it. */
+  delivered_by?: string | null;
   /** Idempotency key: two devices retrying the same sale create one row. */
   client_uuid: string;
 };
+
+export const SALE_FULFILMENTS = ["pickup", "delivery"] as const;
+export type SaleFulfilment = (typeof SALE_FULFILMENTS)[number];
 
 export type SaleItem = SyncColumns & {
   id: string;
@@ -759,8 +771,20 @@ export type CategoryTemplate = {
 export type PurchaseOrderChannel = "whatsapp" | "ussd" | "sms" | "manual";
 export const PO_CHANNELS: PurchaseOrderChannel[] = ["whatsapp", "ussd", "sms", "manual"];
 
-export type PurchaseOrderStatus = "draft" | "sent" | "received" | "cancelled";
-export const PO_STATUSES: PurchaseOrderStatus[] = ["draft", "sent", "received", "cancelled"];
+export type PurchaseOrderStatus =
+  | "draft"
+  | "sent"
+  /** Some of the order arrived; the rest is still owed. */
+  | "partially_received"
+  | "received"
+  | "cancelled";
+export const PO_STATUSES: PurchaseOrderStatus[] = [
+  "draft",
+  "sent",
+  "partially_received",
+  "received",
+  "cancelled",
+];
 
 export type PurchaseOrderItem = {
   product_id: string;
@@ -780,6 +804,53 @@ export type PurchaseOrderItem = {
   quantity: number;
   /** Expected buying price per PACKAGE; the supplier may confirm a different one. */
   unit_cost: number;
+  /**
+   * Packages that have actually arrived, across all deliveries against this
+   * order. Absent on orders placed before partial deliveries existed, which is
+   * the same as zero for an order that is still open.
+   */
+  quantity_received?: number;
+};
+
+/** How transport is spread across the lines of one delivery. */
+export const TRANSPORT_BASES = ["value", "quantity", "manual"] as const;
+export type TransportBasis = (typeof TRANSPORT_BASES)[number];
+
+export const SUPPLIER_INVOICE_STATUSES = ["open", "part_paid", "paid", "void"] as const;
+export type SupplierInvoiceStatus = (typeof SUPPLIER_INVOICE_STATUSES)[number];
+
+/**
+ * What the shop owes one supplier for one delivery.
+ *
+ * It is deliberately not an `Expense`: an expense is money that left the till,
+ * and a delivery on account is money that has not. The two meet when a payment
+ * is recorded against the invoice.
+ */
+export type SupplierInvoice = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  supplier_id: string | null;
+  supplier_name: string;
+  /** The supplier's invoice number — what they quote on the phone. */
+  invoice_no: string | null;
+  /** The note the goods physically arrived with. */
+  delivery_note_no: string | null;
+  /** The purchase order this delivery answers, when there was one. */
+  po_id: string | null;
+  /** Goods only, before transport. */
+  subtotal: number;
+  transport_cost: number;
+  transport_basis: TransportBasis;
+  total: number;
+  amount_paid: number;
+  status: SupplierInvoiceStatus;
+  /** Null when it was settled at the gate. */
+  due_date: string | null;
+  received_at: string;
+  received_by: string;
+  received_by_name: string;
+  note: string | null;
 };
 
 export type PurchaseOrder = {
@@ -823,6 +894,11 @@ export type OutboxOp = {
   last_error: string | null;
   created_at: string;
   synced_at: string | null;
+  /**
+   * Earliest time this op may be pushed again, after a failure. Absent on rows
+   * written before backoff existed, which reads as "due now".
+   */
+  next_attempt_at?: string | null;
 };
 
 export type MetaRow = { key: string; value: unknown; updated_at: string };

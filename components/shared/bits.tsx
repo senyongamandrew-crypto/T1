@@ -22,6 +22,7 @@ export function PaymentChip({
     mtn: "bg-mtn/20 text-[#6b4e00] dark:text-mtn border-mtn/40",
     airtel: "bg-airtel/10 text-airtel border-airtel/30",
     cash: "bg-success/10 text-success border-success/25",
+    bank: "bg-bank/10 text-bank border-bank/30",
     credit: "bg-warning/12 text-warning border-warning/30",
     escrow: "bg-info/12 text-info border-info/30",
   }[meta.tone];

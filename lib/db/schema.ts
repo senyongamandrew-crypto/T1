@@ -21,7 +21,7 @@ export const DB_NAME = "hax_v1";
  * `float_shifts` (an agent's float). Purely additive — no store changes shape,
  * so a phone upgrade keeps every row it had.
  */
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 /** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
 export const STORES = {
@@ -66,6 +66,14 @@ export const STORES = {
   /** v9: jobs on a bench — braids, a repair, a passport photo. */
   service_tickets:
     "id, business_id, branch_id, stage, customer_phone, assigned_to, opened_at, [business_id+stage], [branch_id+opened_at]",
+  /**
+   * v10: what the shop owes a supplier.
+   *
+   * A delivery on account is a debt with a due date and a balance that moves
+   * down in parts — not an expense, because nothing left the till.
+   */
+  supplier_invoices:
+    "id, business_id, branch_id, supplier_id, status, due_date, po_id, received_at, [business_id+status], [business_id+due_date]",
   /** v9: an agent's float, from opening count to cash-up. */
   float_shifts:
     "id, business_id, branch_id, status, opened_at, [branch_id+opened_at], [business_id+status]",
@@ -149,7 +157,19 @@ export const STORES_V8 = { ...STORES } as Record<string, string | null>;
  * rename cannot silently rewrite what this version meant — the same reason v5-v8
  * each froze their shape.
  */
-export const STORES_V9 = { ...STORES } as Record<string, string | null>;
+export const STORES_V9: Record<string, string | null> = Object.fromEntries(
+  // v9 had no payables store. Dropping the key from this snapshot is what keeps
+  // the v9 → v10 upgrade a single, predictable step.
+  Object.entries(STORES).filter(([store]) => store !== "supplier_invoices"),
+);
+
+/**
+ * v10: supplier invoices (payables). Additive — no existing store changes.
+ *
+ * `STORES_V9` above is a *snapshot* of the schema as it was at v9: it must not
+ * grow the new store, or an old database would be upgraded twice.
+ */
+export const STORES_V10 = { ...STORES } as Record<string, string | null>;
 
 export function buildStores(db: Dexie) {
   return STORES;

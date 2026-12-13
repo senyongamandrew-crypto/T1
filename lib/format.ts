@@ -1,6 +1,19 @@
 /**
  * Money + date formatting for the Ugandan market.
- * UGX has no minor units in practice: always whole shillings, comma grouped.
+ *
+ * Two different jobs live in this file, and confusing them is how a shop ends up
+ * either printing "UGX 45,000.00" on a receipt or losing money on a gram:
+ *
+ *   · **Money a customer hands over** is whole shillings. `ugx()` rounds and
+ *     groups, and never adds a decimal point — a UGX 45,000 sale reads 45,000.
+ *   · **A unit cost** is not a price the customer pays. Sugarcane bought at
+ *     4,500/kg costs 4.5 shillings per gram, and rounding that to "5" multiplies
+ *     to a 10% error over a 100 kg sack. `ugxExact()` keeps the decimals that
+ *     exist and drops them when they do not.
+ *
+ * So: totals and 3 of 4 call sites use `ugx`; per-gram, per-ml and per-piece
+ * costs use `ugxExact`/`ugxPerUnit`; and fractional *quantities* (0.75 kg) get
+ * `formatQty`, because "1 kg" of beef is a different order from "0.75 kg".
  */
 import type { TranslationKey } from "@/lib/i18n/dictionaries";
 
@@ -40,6 +53,73 @@ export function ugxCompact(amount: number | null | undefined): string {
 function trim(n: number) {
   const rounded = Math.round(n * 10) / 10;
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+/**
+ * 0.8333 -> "UGX 0.83"; 45000 -> "UGX 45,000".
+ *
+ * Used for unit costs, where the decimal is real information. `maxDp` caps the
+ * noise (default 2), and trailing zeros are trimmed so a whole figure still
+ * prints as a whole figure.
+ */
+export function ugxExact(amount: number | null | undefined, maxDp = 2): string {
+  const n = Number.isFinite(amount as number) ? (amount as number) : 0;
+  if (Number.isInteger(n)) return `UGX ${enUG.format(n)}`;
+  const fixed = n.toFixed(Math.max(0, Math.min(4, maxDp))).replace(/\.?0+$/, "");
+  const [whole, fraction] = fixed.split(".");
+  const grouped = new Intl.NumberFormat("en-UG", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 4,
+  }).format(Number(whole));
+  return fraction ? `UGX ${grouped}.${fraction}` : `UGX ${grouped}`;
+}
+
+/**
+ * A cost per base unit, spelled out: "UGX 4.50/g", "UGX 12,000/kg".
+ *
+ * The unit is a suffix, not a currency word, so it reads the way a Ugandan
+ * wholesaler quotes it ("4,500 per kilo") without a second label on screen.
+ */
+export function ugxPerUnit(amount: number | null | undefined, unit: string, maxDp = 2): string {
+  return `${ugxExact(amount, maxDp)}/${unit}`;
+}
+
+/**
+ * Read money a human typed. Accepts "45,000", "UGX 45000", "45k", "1.2m",
+ * "0.75" — and returns 0 for anything it cannot read rather than NaN.
+ *
+ * The thousands shortcut is not a gimmick: on a phone keypad in a busy shop,
+ * "45k" is three taps where "45000" is five.
+ */
+export function parseUgx(input: string | number | null | undefined): number {
+  if (typeof input === "number") return Number.isFinite(input) ? input : 0;
+  if (!input) return 0;
+  const cleaned = String(input).replace(/ugx/gi, "").replace(/[,\s_]/g, "").trim();
+  if (!cleaned) return 0;
+  const match = /^(\d+(?:\.\d+)?)([km])?$/i.exec(cleaned);
+  if (!match) {
+    const digits = cleaned.replace(/[^\d.]/g, "");
+    const value = Number.parseFloat(digits);
+    return Number.isFinite(value) ? value : 0;
+  }
+  const value = Number.parseFloat(match[1]);
+  const scale = match[2]?.toLowerCase() === "m" ? 1_000_000 : match[2] ? 1_000 : 1;
+  return value * scale;
+}
+
+/**
+ * A quantity a shop actually sells: 0.75 kg, 2 cartons, 3.5 m.
+ *
+ * Up to three decimals, trailing zeros trimmed, grouped thousands for the odd
+ * "1,200 pcs" — and never "1.000" for something counted in whole pieces.
+ */
+export function formatQty(quantity: number | null | undefined, maxDp = 3): string {
+  const n = Number.isFinite(quantity as number) ? (quantity as number) : 0;
+  if (Number.isInteger(n)) return enUG.format(n);
+  return new Intl.NumberFormat("en-UG", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: Math.max(0, Math.min(3, maxDp)),
+  }).format(n);
 }
 
 /** Signed money for ledgers: +UGX 45,000 / −UGX 12,000 */

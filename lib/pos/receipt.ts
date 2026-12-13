@@ -84,6 +84,9 @@ export function receiptText(args: {
     out.push(rule());
     for (const p of payments) {
       out.push(line(t(PAYMENT_LABEL_KEY[p.method]), ugxPlain(p.amount)));
+      // The reference is what the customer will quote if the money is ever
+      // questioned, so it belongs on the paper receipt, not only in the drawer.
+      if (p.reference && p.reference !== "cash") out.push(`  ${t("receipt.ref")}: ${p.reference}`);
     }
     const cash = payments.filter((p) => p.method === "cash").reduce((s, p) => s + p.amount, 0);
     const settled = payments.reduce((s, p) => s + p.amount, 0);
@@ -91,6 +94,12 @@ export function receiptText(args: {
       out.push(line(t("receipt.change"), ugxPlain(settled - sale.total)));
     }
     if (sale.balance_due > 0) out.push(line(t("receipt.ebanjaBal"), ugxPlain(sale.balance_due)));
+  }
+
+  if (sale.fulfilment === "delivery") {
+    out.push(
+      `${t("receipt.delivery")}${sale.delivered_by ? ` · ${t("receipt.rider")}: ${sale.delivered_by}` : ""}`,
+    );
   }
 
   if (args.escrow) {

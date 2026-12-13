@@ -38,6 +38,8 @@ export const PAYMENT_METHODS = [
   "cash",
   "mtn_momo",
   "airtel_money",
+  /** Bank transfer — Absa, Stanbic, Centenary, DFCU: a real settlement, slow to confirm. */
+  "bank_transfer",
   "credit",
   "escrow",
 ] as const;
@@ -155,19 +157,31 @@ export type TaxKind = (typeof TAX_KINDS)[number];
  */
 export const PAYMENT_META: Record<
   PaymentMethod,
-  { tone: "mtn" | "airtel" | "cash" | "credit" | "escrow" }
+  { tone: "mtn" | "airtel" | "cash" | "bank" | "credit" | "escrow" }
 > = {
   cash: { tone: "cash" },
   mtn_momo: { tone: "mtn" },
   airtel_money: { tone: "airtel" },
+  bank_transfer: { tone: "bank" },
   credit: { tone: "credit" },
   escrow: { tone: "escrow" },
 };
+
+/**
+ * Rails where the customer's money passes through someone else's ledger before
+ * it reaches the shop, so the proof is a reference number, not a hand.
+ * Cash needs none; a MoMo SMS ID or an Absa slip number does.
+ */
+export const REFERENCED_METHODS = ["mtn_momo", "airtel_money", "bank_transfer"] as const;
+export type ReferencedMethod = (typeof REFERENCED_METHODS)[number];
+export const isReferencedMethod = (method: PaymentMethod): method is ReferencedMethod =>
+  (REFERENCED_METHODS as readonly string[]).includes(method);
 
 export const PAYMENT_LABEL_KEY: Record<PaymentMethod, TranslationKey> = {
   cash: "pay.cash",
   mtn_momo: "pay.mtn",
   airtel_money: "pay.airtel",
+  bank_transfer: "pay.bank",
   credit: "pay.credit",
   escrow: "pay.escrow",
 };
@@ -176,6 +190,7 @@ export const PAYMENT_SHORT_KEY: Record<PaymentMethod, TranslationKey> = {
   cash: "pay.cashShort",
   mtn_momo: "pay.mtnShort",
   airtel_money: "pay.airtelShort",
+  bank_transfer: "pay.bankShort",
   credit: "pay.creditShort",
   escrow: "pay.escrowShort",
 };
@@ -184,6 +199,7 @@ export const PAYMENT_RAIL_KEY: Record<PaymentMethod, TranslationKey> = {
   cash: "pay.cashRail",
   mtn_momo: "pay.mtnRail",
   airtel_money: "pay.airtelRail",
+  bank_transfer: "pay.bankRail",
   credit: "pay.creditShort",
   escrow: "pay.escrowShort",
 };

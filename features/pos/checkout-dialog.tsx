@@ -1,13 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { Banknote, HandCoins, Loader2, Lock, Smartphone, Ticket } from "lucide-react";
+import { Banknote, Building2, HandCoins, Loader2, Lock, Smartphone, Ticket } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
 import { completeSale, isValidUgandanPhone, PosError, type CompletedSale, type TenderInput } from "@/lib/db/pos";
 import { generateOrderRef, generatePin } from "@/lib/pos/pin";
-import { PAYMENT_META } from "@/lib/domain";
+import { PAYMENT_META, REFERENCED_METHODS } from "@/lib/domain";
 import { PlatformLockedError } from "@/lib/platform/state";
 import { lockMessageKey } from "@/lib/platform/access";
 import { useLabels } from "@/lib/i18n/labels";
@@ -26,12 +26,21 @@ import type { PaymentMethod } from "@/lib/domain";
 import type { CartLine } from "./cart-panel";
 import { cartTotals } from "./cart-panel";
 
+/**
+ * The rails a Ugandan counter actually takes, in the order a cashier reaches for
+ * them: the note in hand, the two wallets, the bank slip a contractor brings,
+ * and the tab an old customer runs.
+ */
 const TENDERS: { method: PaymentMethod; icon: React.ElementType }[] = [
   { method: "cash", icon: Banknote },
   { method: "mtn_momo", icon: Smartphone },
   { method: "airtel_money", icon: Smartphone },
+  { method: "bank_transfer", icon: Building2 },
   { method: "credit", icon: HandCoins },
 ];
+
+/** Rails that leave a reference behind; cash and a tab do not. */
+const needsReference = (method: PaymentMethod) => REFERENCED_METHODS.includes(method as never);
 
 const QUICK = [5_000, 10_000, 20_000, 50_000];
 
@@ -60,42 +69,44 @@ export function CheckoutDialog({
   const { business, branch, staff, role } = useSession();
   const totals = cartTotals(lines);
 
-  const [cash, setCash] = React.useState("");
-  const [mtn, setMtn] = React.useState("");
-  const [airtel, setAirtel] = React.useState("");
-  const [credit, setCredit] = React.useState("");
+  const [amounts, setAmounts] = React.useState<Partial<Record<PaymentMethod, string>>>({});
+  const [refs, setRefs] = React.useState<Partial<Record<PaymentMethod, string>>>({});
   const [customerName, setCustomerName] = React.useState("");
   const [customerPhone, setCustomerPhone] = React.useState("");
   const [escrowMode, setEscrowMode] = React.useState(false);
   const [buyerName, setBuyerName] = React.useState("");
   const [buyerPhone, setBuyerPhone] = React.useState("");
   const [courier, setCourier] = React.useState("");
+  const [fulfilment, setFulfilment] = React.useState<"pickup" | "delivery">("pickup");
+  const [rider, setRider] = React.useState("");
   const [note, setNote] = React.useState("");
   const [busy, setBusy] = React.useState(false);
 
   // Start from "all cash" — the single most common sale in a Kikuubo shop.
   React.useEffect(() => {
     if (!open) return;
-    setCash(String(totals.total));
-    setMtn("");
-    setAirtel("");
-    setCredit("");
+    setAmounts({ cash: String(totals.total) });
+    setRefs({});
     setCustomerName("");
     setCustomerPhone("");
     setEscrowMode(false);
     setBuyerName("");
     setBuyerPhone("");
     setCourier("");
+    setFulfilment("pickup");
+    setRider("");
     setNote("");
   }, [open, totals.total]);
 
-  const cashV = parseAmount(cash);
-  const mtnV = parseAmount(mtn);
-  const airtelV = parseAmount(airtel);
-  const creditV = parseAmount(credit);
-  const paid = cashV + mtnV + airtelV + creditV;
+  const amountOf = (method: PaymentMethod) => parseAmount(amounts[method] ?? "");
+  const cashV = amountOf("cash");
+  const mtnV = amountOf("mtn_momo");
+  const airtelV = amountOf("airtel_money");
+  const bankV = amountOf("bank_transfer");
+  const creditV = amountOf("credit");
+  const paid = cashV + mtnV + airtelV + bankV + creditV;
   const remaining = totals.total - paid;
-  const change = Math.max(0, cashV + mtnV + airtelV - (totals.total - creditV));
+  const change = Math.max(0, cashV + mtnV + airtelV + bankV - (totals.total - creditV));
   const creditValid =
     creditV === 0 ||
     (customerName.trim().length >= 2 && isValidUgandanPhone(customerPhone));
@@ -105,8 +116,12 @@ export function CheckoutDialog({
     ? escrowValid
     : remaining <= 0 && creditValid && Boolean(business && branch && staff);
 
-  const setExact = (setter: (v: string) => void, others: number) => {
-    setter(String(Math.max(0, totals.total - others)));
+  const setAmount = (method: PaymentMethod, value: string) =>
+    setAmounts((current) => ({ ...current, [method]: value }));
+  const setReference = (method: PaymentMethod, value: string) =>
+    setRefs((current) => ({ ...current, [method]: value }));
+  const setExact = (method: PaymentMethod, others: number) => {
+    setAmount(method, String(Math.max(0, totals.total - others)));
   };
 
   async function submit(e: React.FormEvent) {
@@ -116,12 +131,11 @@ export function CheckoutDialog({
     try {
       const tenders: TenderInput[] = escrowMode
         ? [{ method: "escrow", amount: totals.total }]
-        : ([
-            { method: "cash", amount: cashV },
-            { method: "mtn_momo", amount: mtnV },
-            { method: "airtel_money", amount: airtelV },
-            { method: "credit", amount: creditV },
-          ] satisfies TenderInput[]).filter((x) => x.amount > 0);
+        : TENDERS.map(({ method }) => ({
+            method,
+            amount: amountOf(method),
+            reference: refs[method] ?? null,
+          })).filter((tender) => tender.amount > 0);
 
       const pin = escrowMode ? generatePin() : "";
       const orderRef = escrowMode ? generateOrderRef() : "";
@@ -144,6 +158,8 @@ export function CheckoutDialog({
               ? { name: buyerName.trim(), phone: buyerPhone }
               : null,
         note: note.trim() || null,
+        fulfilment,
+        deliveredBy: rider.trim() || null,
         escrow: escrowMode
           ? {
               buyer_name: buyerName,
@@ -170,9 +186,14 @@ export function CheckoutDialog({
           description: t(lockMessageKey(err.access.lockReason)),
         });
       } else if (err instanceof PosError) {
-        toast.error(err.code === "stock" ? t("pos.stock") : t("pos.paymentShort"), {
-          description: err.message,
-        });
+        toast.error(
+          err.code === "stock"
+            ? t("pos.stock")
+            : err.code === "reference"
+              ? t("pos.refDuplicate")
+              : t("pos.paymentShort"),
+          { description: err.message },
+        );
       } else {
         toast.error(t("err.sale"), {
           description: err instanceof Error ? err.message : undefined,
@@ -207,54 +228,64 @@ export function CheckoutDialog({
             <>
               <div className="space-y-1.5">
                 {TENDERS.map(({ method, icon: Icon }) => {
-                  const railsPaused = moneyRailsBlocked && (method === "mtn_momo" || method === "airtel_money");
-                  const meta = PAYMENT_META[method];
-                  const value = method === "cash" ? cash : method === "mtn_momo" ? mtn : method === "airtel_money" ? airtel : credit;
-                  const setValue = method === "cash" ? setCash : method === "mtn_momo" ? setMtn : method === "airtel_money" ? setAirtel : setCredit;
-                  const others =
-                    method === "cash"
-                      ? mtnV + airtelV + creditV
-                      : method === "mtn_momo"
-                        ? cashV + airtelV + creditV
-                        : method === "airtel_money"
-                          ? cashV + mtnV + creditV
-                          : cashV + mtnV + airtelV;
+                  // Bank transfers still clear without the platform (the slip is
+                  // in the customer's hand), so only the two wallets pause.
+                  const railsPaused =
+                    moneyRailsBlocked && (method === "mtn_momo" || method === "airtel_money");
+                  const value = amounts[method] ?? "";
+                  const others = paid - parseAmount(value);
                   return (
-                    <div key={method} className="flex items-center gap-2">
-                      <span
-                        className={cn(
-                          "flex w-[92px] shrink-0 items-center gap-1 rounded-lg border px-1.5 py-1.5 text-[10.5px] font-bold uppercase tracking-wide",
-                          method === "cash" && "border-success/30 bg-success/10 text-success",
-                          method === "mtn_momo" && "border-mtn/40 bg-mtn/15 text-[#6b4e00] dark:text-mtn",
-                          method === "airtel_money" && "border-airtel/30 bg-airtel/10 text-airtel",
-                          method === "credit" && "border-warning/30 bg-warning/10 text-warning",
-                        )}
-                      >
-                        <Icon className="size-3" />
-                        {method === "credit" ? t("pos.tenderCredit") : labels.paymentShort(method)}
-                      </span>
-                      <div className="relative flex-1">
-                        <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[9.5px] font-bold uppercase text-muted-foreground">
-                          UGX
+                    <div key={method} className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={cn(
+                            "flex w-[92px] shrink-0 items-center gap-1 rounded-lg border px-1.5 py-1.5 text-[10.5px] font-bold uppercase tracking-wide",
+                            method === "cash" && "border-success/30 bg-success/10 text-success",
+                            method === "mtn_momo" && "border-mtn/40 bg-mtn/15 text-[#6b4e00] dark:text-mtn",
+                            method === "airtel_money" && "border-airtel/30 bg-airtel/10 text-airtel",
+                            method === "bank_transfer" && "border-bank/30 bg-bank/10 text-bank",
+                            method === "credit" && "border-warning/30 bg-warning/10 text-warning",
+                          )}
+                        >
+                          <Icon className="size-3" />
+                          {method === "credit" ? t("pos.tenderCredit") : labels.paymentShort(method)}
                         </span>
-                        <Input
-                          inputMode="numeric"
-                          value={value ? Number(parseAmount(value)).toLocaleString("en-UG") : ""}
-                          onChange={(e) => setValue(e.target.value)}
-                          placeholder={railsPaused ? t("pos.railsPaused") : "0"}
-                          aria-label={labels.payment(method)}
+                        <div className="relative flex-1">
+                          <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[9.5px] font-bold uppercase text-muted-foreground">
+                            UGX
+                          </span>
+                          <Input
+                            inputMode="numeric"
+                            value={value ? Number(parseAmount(value)).toLocaleString("en-UG") : ""}
+                            onChange={(e) => setAmount(method, e.target.value)}
+                            placeholder={railsPaused ? t("pos.railsPaused") : "0"}
+                            aria-label={labels.payment(method)}
+                            disabled={railsPaused}
+                            className="h-11 pl-9 text-[13px] font-semibold tabular"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setExact(method, others)}
                           disabled={railsPaused}
-                          className="h-11 pl-9 text-[13px] font-semibold tabular"
-                        />
+                          className="h-11 shrink-0 rounded-lg border bg-card px-2.5 text-[10px] font-bold uppercase text-muted-foreground hover:bg-muted disabled:opacity-40"
+                        >
+                          {t("pos.exact")}
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setExact(setValue, others)}
-                        disabled={railsPaused}
-                        className="h-11 shrink-0 rounded-lg border bg-card px-2.5 text-[10px] font-bold uppercase text-muted-foreground hover:bg-muted disabled:opacity-40"
-                      >
-                        {t("pos.exact")}
-                      </button>
+                      {needsReference(method) && parseAmount(value) > 0 ? (
+                        <div className="pl-[100px]">
+                          <Input
+                            value={refs[method] ?? ""}
+                            onChange={(e) => setReference(method, e.target.value)}
+                            placeholder={t("pos.refPlaceholder")}
+                            aria-label={t("pos.ref")}
+                            autoComplete="off"
+                            className="h-9 font-mono text-[11.5px] uppercase tracking-wide"
+                          />
+                          <p className="mt-0.5 text-[10px] text-muted-foreground">{t("pos.refHint")}</p>
+                        </div>
+                      ) : null}
                     </div>
                   );
                 })}
@@ -280,13 +311,45 @@ export function CheckoutDialog({
                     <button
                       key={q}
                       type="button"
-                      onClick={() => setCash(String(cashV + q))}
+                      onClick={() => setAmount("cash", String(cashV + q))}
                       className="flex-1 rounded-md border bg-card py-1 text-[10.5px] font-bold text-muted-foreground hover:bg-muted"
                     >
                       +{q / 1000}K
                     </button>
                   ))}
                 </div>
+              )}
+
+              {/* who has the goods -------------------------------------- */}
+              <div className="flex items-center gap-1.5">
+                <span className="mr-1 shrink-0 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                  {t("pos.fulfilment")}
+                </span>
+                {(["pickup", "delivery"] as const).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() => setFulfilment(option)}
+                    aria-pressed={fulfilment === option}
+                    className={cn(
+                      "h-8 flex-1 rounded-md border px-2 text-[10.5px] font-bold uppercase tracking-wide",
+                      fulfilment === option
+                        ? "border-foreground bg-foreground text-background"
+                        : "bg-card text-muted-foreground hover:bg-muted",
+                    )}
+                  >
+                    {option === "pickup" ? t("pos.pickup") : t("pos.delivery")}
+                  </button>
+                ))}
+              </div>
+              {fulfilment === "delivery" && (
+                <Input
+                  value={rider}
+                  onChange={(e) => setRider(e.target.value)}
+                  placeholder={t("pos.riderPlaceholder")}
+                  aria-label={t("pos.rider")}
+                  className="h-9 text-[12px]"
+                />
               )}
 
               {creditV > 0 && (

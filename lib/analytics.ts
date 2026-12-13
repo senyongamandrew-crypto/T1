@@ -1,4 +1,5 @@
 import type { CreditEntry, Payment, Sale, SaleItem } from "@/types/domain";
+import { PAYMENT_METHODS, type PaymentMethod } from "@/lib/domain";
 
 export type DayPoint = { key: string; label: string; total: number; count: number };
 
@@ -62,7 +63,9 @@ export function summarise(sales: Sale[]): SalesSummary {
 }
 
 export function receivedByMethod(payments: Payment[]) {
-  const acc = { cash: 0, mtn_momo: 0, airtel_money: 0, credit: 0, escrow: 0 };
+  // Built from the union rather than typed out: a rail added to PAYMENT_METHODS
+  // used to compile fine here and silently vanish from every payment report.
+  const acc = Object.fromEntries(PAYMENT_METHODS.map((m) => [m, 0])) as Record<PaymentMethod, number>;
   for (const p of payments) {
     if (p.direction !== "in") continue;
     acc[p.method] += p.amount;

@@ -65,10 +65,10 @@ psql "$DATABASE_URL" -f supabase/seed.sql
 | **Multi-tenancy** — several businesses per phone, per-tenant branding, plan limits | **Working** |
 | Sample data: 3 branches, 30 products, 30 days of trading (opt-in) | **Working** |
 | PostgreSQL schema + RLS + triggers | **Written and parse-verified** |
-| **Module 1 · Sell** — package-aware cart, voice entry, split tender, escrow pay link, receipts | **Working** |
-| **Module 2 · Stock** — master list, product & packaging builder, bulk intake, batch health, wastage, pack-level supplier orders (WhatsApp / SMS) | **Working** |
+| **Module 1 · Sell** — package-aware cart, voice entry, split tender across cash / MTN / Airtel / **bank slip** / customer tab, transaction references, pickup vs delivery, escrow pay link, receipts | **Working** |
+| **Module 2 · Stock** — master list, product & packaging builder, bulk intake with **transport landed into batch cost**, **on-account deliveries with terms**, **partial deliveries against an order**, batch health, wastage, pack-level supplier orders (WhatsApp / SMS) | **Working** |
 | **Multi-unit shelf** — sacks, half-kilos and cartons on one product; tiered wholesale prices; supplier batches with expiry | **Working** (builder, till, stock and orders all read the ladder) |
-| **Module 3 · Ledgers** — ebanja (credit) reminders/repayments, MoMo reconciler, expenses | **Working** |
+| **Module 3 · Ledgers** — ebanja (credit) reminders/repayments, MoMo reconciler, expenses, **supplier tab** (what the shop owes, due dates, part payments) | **Working** |
 | **Module 4 · Growth** — capital score + offer, URA/EFRIS centre, `*284#` & WhatsApp bot | **Working** |
 | **Business shape** — 11 categories × 9 feature modules: essentials locked, add-ons toggled, nav and screens adapt; a kiosk never sees a bench, a salon always does | **Working** |
 | **Module 5 · Operations** — service tickets (intake → stages → collected) and the agent's float (opening count, commissions, hand-over variance) | **Working** |
@@ -401,6 +401,11 @@ Categories are no longer seven presets: a shop's category decides which modules 
 runs, and the modules decide which panels, fields and screens appear. The whole
 contract — eleven shapes, nine modules, the bench, the float, and how to add a
 twelfth category — is in [`docs/CATEGORIES.md`](./docs/CATEGORIES.md).
+
+The money side — UGX precision rules, the five rails and their references, how
+the offline queue keeps its order and backs off, and how a delivery on account
+becomes a payable with transport in its cost — is in
+[`docs/LOCAL_COMMERCE.md`](./docs/LOCAL_COMMERCE.md).
 
 The founder's room is `/control-center` — noindex, unlinked, its own database
 (`hax_control`), its own session, and a gate re-checked on every query: platform

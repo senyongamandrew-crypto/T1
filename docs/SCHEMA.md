@@ -179,6 +179,25 @@ Both carry the standard sync block (`sync_status`, `version`, `updated_at`,
 and are mirrored into IndexedDB as Dexie **v9** stores of the same names, so the
 bench and the float work with no signal.
 
+### Payables — `0013_local_commerce.sql`
+
+A delivery on account is a debt, not an expense: nothing left the till. The table
+carries the supplier's own invoice number, the delivery-note number it arrived
+with, the transport that was allocated into the goods, and a balance that moves
+down in parts.
+
+| Table | Key columns | Notes |
+| --- | --- | --- |
+| `supplier_invoices` | `supplier_id`, `supplier_name`, `invoice_no`, `delivery_note_no`, `po_id`, `subtotal`, `transport_cost`, `transport_basis`, `total`, `amount_paid`, `status`, `due_date`, `received_at`, `received_by`, `received_by_name` | `status` is `open / part_paid / paid / void` and is derived from `amount_paid` vs `total`, never set by hand; `paid_never_exceeds_total` refuses an over-payment at the database too |
+
+Mirrored into IndexedDB as Dexie **v10**. `purchase_orders.items` gained
+`quantity_received` per line and `purchase_orders.status` gained
+`partially_received`, which is what a 12-of-20-sack delivery looks like.
+
+`payments.reference` is now the proof that money moved for the three rails where a
+third party holds it (MTN, Airtel, bank), and `payment_method` gained
+`bank_transfer` in the same migration.
+
 ### Platform governance — `0010_platform.sql`
 
 The second half of the product. No merchant table is altered; these five are
@@ -193,7 +212,7 @@ read through platform helpers only (see [`PLATFORM.md`](./PLATFORM.md)).
 | `platform_config` | single row (`check (id = 'platform')`): `maintenance_mode`, `maintenance_message`, `maintenance_ends_at`, `min_supported_app_version`, `announcement_banner`, `support_phone` |
 
 Mirrored into IndexedDB as Dexie v8 stores of the same names (v9 adds the bench
-and the float), so the guardrail works offline. `trigger business_subscriptions_sync` keeps `businesses.plan`
+and the float, v10 the payables), so the guardrail works offline. `trigger business_subscriptions_sync` keeps `businesses.plan`
 (`free_starter→starter`, `pro_shop→growth`, `enterprise_branch→pro`) in step with
 the tier, because the branch-limit trigger and the settings Plan card read the
 legacy columns.
@@ -209,7 +228,7 @@ legacy columns.
 `efris_status` · `escrow_status` · `tax_kind` · `tax_status` · `audit_action` ·
 `outbox_status` · `vat_class` · `platform_role` · `subscription_tier` ·
 `subscription_state` · `billing_cycle` · `billing_method` · `payment_state` ·
-`health_severity` · `business_category` (11 values as of `0012`)
+`health_severity` · `business_category` (11 values as of `0012`) · `payment_method` (gained `bank_transfer` in `0013`)
 
 The same lists exist in `lib/domain.ts`; the UI reads labels from
 `PAYMENT_META`, `ROLE_META`, `EXPENSE_LABELS`, `STOCK_MOVEMENT_LABELS`.

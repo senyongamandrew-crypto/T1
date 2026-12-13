@@ -215,11 +215,20 @@ section("A service is not stock");
 
 section("The storage can hold the new shapes");
 const schema = read("lib/db/schema.ts");
-ok("Dexie is at v9", /SCHEMA_VERSION = 9/.test(schema));
+{
+  // The version number is not the point — that the two bench stores exist at the
+  // version the app opens is. (It moved to v10 when payables arrived.)
+  const declared = Number(/export const SCHEMA_VERSION = (\d+);/.exec(schema)?.[1] ?? 0);
+  ok("the app opens a single, declared schema version", declared >= 9, `v${declared}`);
+  ok(
+    "…and registers every version up to it, in order",
+    new RegExp(`this\\.version\\(${declared}\\)\\.stores\\(STORES_V${declared}\\)`).test(read("lib/db/index.ts")),
+  );
+}
 ok("service tickets have a store", /service_tickets:\s*\n?\s*"id, business_id, branch_id, stage/.test(schema));
 ok("float shifts have a store", /float_shifts:\s*\n?\s*"id, business_id, branch_id, status/.test(schema));
 ok("both are syncable", /"service_tickets",\s*\n\s*"float_shifts",/.test(schema));
-ok("v9 is registered in the upgrade chain", /this\.version\(9\)\.stores\(STORES_V9\)/.test(read("lib/db/index.ts")));
+ok("v9 is part of the upgrade chain", /this\.version\(9\)\.stores\(STORES_V9\)/.test(read("lib/db/index.ts")));
 const sql = read("supabase/migrations/0012_categories.sql");
 ok("the SQL migration adds the new enum values", ["salon", "workshop", "momo_agent", "hybrid"].every((c) => sql.includes(`add value if not exists '${c}'`)));
 ok("…and the two tables", sql.includes("create table if not exists service_tickets") && sql.includes("create table if not exists float_shifts"));

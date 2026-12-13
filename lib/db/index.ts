@@ -35,8 +35,19 @@ import type {
   SystemHealthLog,
   ServiceTicket,
   FloatShift,
+  SupplierInvoice,
 } from "@/types/domain";
-import { DB_NAME, SCHEMA_VERSION, STORES, STORES_V5, STORES_V6, STORES_V7, STORES_V8, STORES_V9 } from "./schema";
+import {
+  DB_NAME,
+  SCHEMA_VERSION,
+  STORES,
+  STORES_V5,
+  STORES_V6,
+  STORES_V7,
+  STORES_V8,
+  STORES_V9,
+  STORES_V10,
+} from "./schema";
 
 export class HaxDatabase extends Dexie {
   businesses!: Table<Business, string>;
@@ -67,6 +78,8 @@ export class HaxDatabase extends Dexie {
   /** v9: jobs and floats — see schema.ts. */
   service_tickets!: Table<ServiceTicket, string>;
   float_shifts!: Table<FloatShift, string>;
+  /** v10: what the shop owes suppliers. */
+  supplier_invoices!: Table<SupplierInvoice, string>;
   outbox!: Table<OutboxOp, string>;
   /** Server-owned platform mirrors (0010_platform.sql). */
   platform_config!: Table<PlatformConfig, string>;
@@ -118,6 +131,10 @@ export class HaxDatabase extends Dexie {
     // No upgrade function, because there is nothing to transform — a shop that
     // never uses them simply has two empty tables.
     this.version(9).stores(STORES_V9);
+    // v10 is additive: supplier invoices (the shop's payables). Again no
+    // upgrade function — a shop that pays cash on delivery simply never writes
+    // a row.
+    this.version(10).stores(STORES_V10);
   }
 }
 

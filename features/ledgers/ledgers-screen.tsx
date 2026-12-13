@@ -9,7 +9,7 @@
  */
 
 import * as React from "react";
-import { HandCoins, Receipt, Smartphone } from "lucide-react";
+import { Building2, HandCoins, Receipt, Smartphone } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -18,12 +18,16 @@ import { useLedgersData } from "./use-ledgers-data";
 import { KukopaTab } from "./kukopa-tab";
 import { MomoTab } from "./momo-tab";
 import { ExpensesTab } from "./expenses-tab";
+import { SupplierTab, useSupplierTabBadge } from "./supplier-tab";
 
 export function LedgersScreen() {
   const { t } = useI18n();
   const { business, branch } = useSession();
   const data = useLedgersData(business?.id, branch?.id);
   const [tab, setTab] = React.useState("kukopa");
+  // Shown on the tab, not in the tab: a debt to a supplier is not something the
+  // owner should have to click to discover.
+  const supplierCount = useSupplierTabBadge(branch?.id);
 
   return (
     <div className="space-y-3 pb-4">
@@ -72,6 +76,15 @@ export function LedgersScreen() {
                 <Receipt className="size-3.5" />
                 {t("led.expensesTab")}
               </TabsTrigger>
+              <TabsTrigger value="suppliers" className="gap-1.5">
+                <Building2 className="size-3.5" />
+                {t("sup.tab")}
+                {(supplierCount ?? 0) > 0 && (
+                  <span className="rounded bg-warning/20 px-1 text-[9.5px] font-bold tabular text-warning">
+                    {supplierCount}
+                  </span>
+                )}
+              </TabsTrigger>
             </TabsList>
           </div>
 
@@ -83,6 +96,9 @@ export function LedgersScreen() {
           </TabsContent>
           <TabsContent value="expenses" className="mt-3">
             <ExpensesTab data={data} />
+          </TabsContent>
+          <TabsContent value="suppliers" className="mt-3">
+            <SupplierTab />
           </TabsContent>
         </Tabs>
       )}

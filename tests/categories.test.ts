@@ -62,7 +62,7 @@ test("modules resolve from the category, never from a stale settings blob", asyn
   assert.equal(choices[0].essential, true);
 });
 
-test("a v8 phone upgrades to v9 keeping every row, and gains two empty stores", async () => {
+test("a v8 phone upgrades to the current schema keeping every row, and gains the new stores", async () => {
   const { default: Dexie } = await import("dexie");
   const { HaxDatabase } = await import("../lib/db/index.ts");
   const { DB_NAME, STORES_V8, SCHEMA_VERSION } = await import("../lib/db/schema.ts");
@@ -80,8 +80,8 @@ test("a v8 phone upgrades to v9 keeping every row, and gains two empty stores", 
   const db = new HaxDatabase();
   await db.open();
 
-  assert.equal(SCHEMA_VERSION, 9);
-  assert.equal(db.verno, 9);
+  assert.equal(db.verno, SCHEMA_VERSION);
+  assert.ok(SCHEMA_VERSION >= 9, `bench stores arrived at v9, now v${SCHEMA_VERSION}`);
   assert.equal(await db.businesses.count(), 1, "the business survived");
   assert.equal(await db.products.count(), 1, "the catalogue survived");
   assert.equal(await db.sales.count(), 1, "the sales history survived");

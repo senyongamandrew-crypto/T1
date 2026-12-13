@@ -48,7 +48,29 @@ export type SaleLineInput = {
   discount?: number;
 };
 
-export type TenderInput = { method: PaymentMethod; amount: number };
+export type TenderInput = {
+  method: PaymentMethod;
+  amount: number;
+  /**
+   * The proof the money moved: a MoMo/Airtel SMS transaction id, or the bank
+   * slip number. Cash needs none — the note is in the drawer. It is optional
+   * because a busy counter must never be blocked from taking a sale over a
+   * reference the customer will read out later; but when it is given it is
+   * stored, printed on the receipt and checked for re-use.
+   */
+  reference?: string | null;
+};
+
+/**
+ * A reference is short, human-read-aloud, and never whitespace: "1234567890",
+ * "MP240412.1832.A12345", "ABSA-887412". Anything longer than 40 characters is
+ * a copy-paste mistake, and empty becomes null.
+ */
+export function normalizeReference(input: string | null | undefined): string | null {
+  const raw = (input ?? "").trim().replace(/\s+/g, "").toUpperCase();
+  if (!raw) return null;
+  return raw.slice(0, 40);
+}
 
 export type EscrowInput = {
   buyer_name: string;
@@ -68,6 +90,10 @@ export type CheckoutInput = {
   note?: string | null;
   channel?: SaleChannel;
   escrow?: EscrowInput | null;
+  /** Pickup (default) or an in-house/rider delivery. */
+  fulfilment?: "pickup" | "delivery";
+  /** The rider or driver carrying it, when it left the shop. */
+  deliveredBy?: string | null;
   /** Park the sale instead of completing it (no stock, no money). */
   parked?: boolean;
 };
@@ -86,7 +112,7 @@ export type CompletedSale = {
 };
 
 export class PosError extends Error {
-  constructor(public code: "stock" | "invalid" | "payment", message: string) {
+  constructor(public code: "stock" | "invalid" | "payment" | "reference", message: string) {
     super(message);
     this.name = "PosError";
   }
@@ -178,8 +204,35 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
   const total = subtotal;
 
   const clean = tenders
-    .map((t) => ({ method: t.method, amount: Math.round(t.amount) }))
+    .map((t) => ({
+      method: t.method,
+      amount: Math.round(t.amount),
+      reference: normalizeReference(t.reference),
+    }))
     .filter((t) => t.amount > 0);
+
+  // One mobile-money message cannot pay for two sales. If a reference already
+  // sits on another payment in this shop, the likely cause is a double tap on
+  // a phone that replayed the same SMS — and letting it through would show the
+  // owner money twice in the MoMo reconciliation.
+  const refs = clean.map((t) => t.reference).filter((r): r is string => Boolean(r));
+  if (refs.length > 0 && !input.parked) {
+    const clashes: string[] = [];
+    for (const ref of new Set(refs)) {
+      const existing = await db.payments
+        .where("business_id")
+        .equals(ctx.business_id)
+        .filter((p) => p.reference === ref && p.deleted_at === null)
+        .first();
+      if (existing) clashes.push(ref);
+    }
+    if (clashes.length > 0) {
+      throw new PosError(
+        "reference",
+        `${clashes.join(", ")} was already used on an earlier sale. Check the message before charging again.`,
+      );
+    }
+  }
 
   // The platform guardrail. A sale is a local write, so it survives a
   // maintenance window — but the money rails do not: MoMo/Airtel collection and
@@ -261,6 +314,9 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     voided_by: null,
     void_reason: null,
     device_id: null,
+    // Who has the goods. A counter sale is pickup; anything else has to say so.
+    fulfilment: input.fulfilment ?? "pickup",
+    delivered_by: input.fulfilment === "delivery" ? input.deliveredBy?.trim() || null : null,
     client_uuid: newId("cu"),
     sync_status: "pending",
     version: 1,
@@ -306,13 +362,17 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       direction: "in" as const,
       method: t.method,
       amount: t.amount,
-      reference: t.method === "cash" ? "cash" : null,
-      provider_tx_id: null,
+      reference: t.method === "cash" ? "cash" : t.reference,
+      // The same string, in the column the MoMo reconciler matches on. Cash has
+      // no transaction id; a bank slip does.
+      provider_tx_id: t.method === "cash" ? null : t.reference,
       momo_sender_name: null,
       momo_sender_phone: null,
       received_by: ctx.staff.id,
       received_by_name: ctx.staff.full_name,
       paid_at: at,
+      // Cash is settled the moment it is counted. A MoMo/Airtel/bank reference
+      // still has to be matched against the message or the statement.
       reconciled: t.method === "cash",
       momo_message_id: null,
       escrow_id: null,
