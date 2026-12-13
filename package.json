@@ -2,7 +2,7 @@
   "name": "hax",
   "version": "0.1.0",
   "private": true,
-  "description": "Hax \u2014 offline-first Business OS for Ugandan MSMEs",
+  "description": "Hax — offline-first Business OS for Ugandan MSMEs",
   "scripts": {
     "dev": "next dev -H 0.0.0.0 -p 3000",
     "build": "next build",
@@ -25,14 +25,18 @@
     "check:growth": "tsx scripts/check-growth.ts",
     "check:i18n": "tsx scripts/check-i18n.ts",
     "check:tenancy": "tsx scripts/check-tenancy.ts",
-    "check:all": "tsx --test tests/*.test.ts && tsx scripts/check-i18n.ts && tsx scripts/check-ui.ts && tsx scripts/check-tenancy.ts && tsx scripts/check-db.ts && tsx scripts/check-seed.ts && tsx scripts/check-credit.ts && tsx scripts/check-branches.ts && tsx scripts/check-shifts.ts && tsx scripts/check-pos.ts && tsx scripts/check-voice.ts && tsx scripts/check-inventory.ts && tsx scripts/check-ledgers.ts && tsx scripts/check-growth.ts && tsx scripts/check-platform.ts && tsx scripts/check-control.ts && tsx scripts/check-pwa.ts && tsx scripts/check-dashboard.ts && tsx scripts/check-categories.ts && tsx scripts/check-local.ts && tsx scripts/check-tax.ts && tsx scripts/check-rbac.ts",
+    "check:all": "tsx --test tests/*.test.ts && tsx scripts/check-i18n.ts && tsx scripts/check-ui.ts && tsx scripts/check-tenancy.ts && tsx scripts/check-db.ts && tsx scripts/check-seed.ts && tsx scripts/check-credit.ts && tsx scripts/check-branches.ts && tsx scripts/check-shifts.ts && tsx scripts/check-pos.ts && tsx scripts/check-voice.ts && tsx scripts/check-inventory.ts && tsx scripts/check-ledgers.ts && tsx scripts/check-growth.ts && tsx scripts/check-platform.ts && tsx scripts/check-control.ts && tsx scripts/check-pwa.ts && tsx scripts/check-dashboard.ts && tsx scripts/check-categories.ts && tsx scripts/check-local.ts && tsx scripts/check-tax.ts && tsx scripts/check-rbac.ts && tsx scripts/check-hub-ui.ts",
     "check:ui": "tsx scripts/check-ui.ts",
     "check:platform": "tsx scripts/check-platform.ts",
     "check:control": "tsx scripts/check-control.ts",
     "build:static": "HAX_STATIC=1 next build",
     "check:pwa": "tsx scripts/check-pwa.ts",
     "check:tax": "tsx scripts/check-tax.ts",
-    "check:rbac": "tsx scripts/check-rbac.ts"
+    "check:rbac": "tsx scripts/check-rbac.ts",
+    "build:hub": "node scripts/build-hub.mjs",
+    "build:hub:static": "HAX_HUB_STATIC=1 node scripts/build-hub.mjs",
+    "serve:hub": "node scripts/serve-hub.mjs",
+    "check:hub": "tsx scripts/check-hub-ui.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",
@@ -64,11 +68,14 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.7.1",
+    "esbuild": "0.28.2",
     "fake-indexeddb": "^6.2.9",
+    "jsdom": "^31.3.0",
     "postcss": "^8.5.34",
     "sharp": "^0.35.6",
     "tailwindcss": "^3.4.17",
