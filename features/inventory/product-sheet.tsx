@@ -22,6 +22,7 @@ import { toast } from "sonner";
 import { platformErrorText } from "@/lib/platform/messages";
 import { useI18n } from "@/lib/i18n/provider";
 import { useSession } from "@/components/providers/session-provider";
+import { useModules } from "@/lib/hooks/use-modules";
 import { ugxPlain } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { marginPct } from "@/lib/inventory/costing";
@@ -98,6 +99,11 @@ export function ProductSheet({
 }) {
   const { t } = useI18n();
   const { staff, role, business, branch, requirePermission } = useSession();
+  // Only a shop that actually sells work is offered the switch: a kiosk never
+  // needs a product without stock, and showing it there is an invitation to
+  // create one by accident.
+  const { has } = useModules();
+  const sellsServices = has("service_tickets");
   const editing = !!productId;
 
   const [name, setName] = React.useState("");
@@ -112,6 +118,7 @@ export function ProductSheet({
   const [marginTarget, setMarginTarget] = React.useState(20);
   const [reorder, setReorder] = React.useState(10);
   const [expiryTracked, setExpiryTracked] = React.useState(false);
+  const [isService, setIsService] = React.useState(false);
   const [openingQty, setOpeningQty] = React.useState("");
   const [openingCost, setOpeningCost] = React.useState("");
   const [openingRung, setOpeningRung] = React.useState(1);
@@ -213,6 +220,7 @@ export function ProductSheet({
       setPreset(product.base_unit === "g" || product.base_unit === "ml" ? "weight_quarters" : "piece_pack_carton");
       setReorder(product.reorder_level);
       setExpiryTracked(product.expiry_tracked);
+      setIsService(product.track_stock === false);
       setRungs(
         draft.units.map((unit) => ({
           key: unit.id,
@@ -388,14 +396,15 @@ export function ProductSheet({
           supplier_id: supplierId || null,
           unit: baseUnit,
           base_unit: baseUnit,
-          reorder_level: Math.max(0, Math.round(Number(reorder) || 0)),
-          expiry_tracked: expiryTracked || expiryRequired,
+          track_stock: !isService,
+          reorder_level: isService ? 0 : Math.max(0, Math.round(Number(reorder) || 0)),
+          expiry_tracked: isService ? false : expiryTracked || expiryRequired,
           tax_rate: 18,
           vat_class: "standard",
         },
         units,
         opening:
-          !editing && openingBase > 0
+          !editing && !isService && openingBase > 0
             ? {
                 quantity: Math.round(Number(openingQty) || 0),
                 multiplier: openingRung,
@@ -766,7 +775,7 @@ export function ProductSheet({
           </div>
 
           {/* opening stock --------------------------------------------- */}
-          {!editing && (
+          {!editing && !isService && (
             <div className="border-t pt-3">
               <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
                 {t("prod.opening")}
@@ -844,6 +853,22 @@ export function ProductSheet({
                   </>
                 )}
               </div>
+              {sellsServices && (
+                <label className="mt-2 flex items-start justify-between gap-3 border-t pt-2">
+                  <span className="min-w-0">
+                    <span className="block text-[12px] font-medium">{t("prod.isService")}</span>
+                    <span className="mt-0.5 block text-[10.5px] leading-snug text-muted-foreground">
+                      {t("prod.isServiceHint")}
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={isService}
+                    onChange={(e) => setIsService(e.target.checked)}
+                    className="mt-0.5 size-5 shrink-0 accent-[var(--primary)]"
+                  />
+                </label>
+              )}
               <label className="mt-2 flex items-center justify-between gap-3 border-t pt-2">
                 <span className="text-[12px] font-medium">{t("prod.tracksExpiry")}</span>
                 <input
@@ -854,17 +879,19 @@ export function ProductSheet({
                   className="size-5 accent-[var(--primary)]"
                 />
               </label>
-              <label className="mt-1 flex items-center justify-between gap-3">
-                <span className="text-[12px] font-medium">{t("prod.reorderLevel")}</span>
-                <Input
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  value={reorder}
-                  onChange={(e) => setReorder(Number(e.target.value) || 0)}
-                  className="h-9 w-24 tabular"
-                />
-              </label>
+              {!isService && (
+                <label className="mt-1 flex items-center justify-between gap-3">
+                  <span className="text-[12px] font-medium">{t("prod.reorderLevel")}</span>
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={reorder}
+                    onChange={(e) => setReorder(Number(e.target.value) || 0)}
+                    className="h-9 w-24 tabular"
+                  />
+                </label>
+              )}
             </div>
           )}
         </div>

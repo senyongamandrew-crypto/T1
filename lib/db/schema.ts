@@ -17,8 +17,11 @@ export const DB_NAME = "hax_v1";
  * (Dexie cannot rename a store in place, so the copy needs both alive).
  * v8 adds the platform mirrors — config, subscription, payments, health — so a
  * shop with no network still knows whether it may trade.
+ * v9 adds the service shapes: `service_tickets` (a chair, a workbench) and
+ * `float_shifts` (an agent's float). Purely additive — no store changes shape,
+ * so a phone upgrade keeps every row it had.
  */
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 /** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
 export const STORES = {
@@ -60,6 +63,12 @@ export const STORES = {
   tax_obligations: "id, business_id, kind, due_date, status",
   shifts:
     "id, business_id, branch_id, status, opened_at, opened_by, [branch_id+opened_at]",
+  /** v9: jobs on a bench — braids, a repair, a passport photo. */
+  service_tickets:
+    "id, business_id, branch_id, stage, customer_phone, assigned_to, opened_at, [business_id+stage], [branch_id+opened_at]",
+  /** v9: an agent's float, from opening count to cash-up. */
+  float_shifts:
+    "id, business_id, branch_id, status, opened_at, [branch_id+opened_at], [business_id+status]",
   /** Client-only: the write-ahead queue that drains to Postgres. */
   outbox: "id, business_id, entity, entity_id, status, created_at, [status+created_at]",
   /** Platform mirrors: read-mostly, owned by the server. See 0010_platform.sql. */
@@ -125,11 +134,22 @@ export const SYNCABLE_TABLES: TableName[] = [
   "efris_tax_records",
   "escrow_transactions",
   "shifts",
+  "service_tickets",
+  "float_shifts",
   "audit_logs",
 ];
 
 /** v8: the platform mirrors, additive only — no store changes shape. */
 export const STORES_V8 = { ...STORES } as Record<string, string | null>;
+
+/**
+ * v9: service tickets and float shifts.
+ *
+ * Kept as its own name (rather than reading `STORES` directly) so a future store
+ * rename cannot silently rewrite what this version meant — the same reason v5-v8
+ * each froze their shape.
+ */
+export const STORES_V9 = { ...STORES } as Record<string, string | null>;
 
 export function buildStores(db: Dexie) {
   return STORES;

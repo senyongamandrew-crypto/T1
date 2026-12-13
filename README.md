@@ -61,7 +61,7 @@ psql "$DATABASE_URL" -f supabase/seed.sql
 | 10-language registry (EN · LG · SW · XOG · NYN · CGG · TTJ · ACH · LGG · KDI), searchable, persisted; a language becomes selectable only when its pack covers every screen | **Working** |
 | Offline sync badge, queue drawer, conflict state | **Working** (simulated transport) |
 | Role switching + permission gating (Owner/Manager/Cashier) | **Working** |
-| **Self-service onboarding** — 4-step wizard, 7 categories, starter catalogue, staff PIN | **Working** |
+| **Self-service onboarding** — 4-step wizard, 11 categories, per-category starter catalogue, staff PIN | **Working** |
 | **Multi-tenancy** — several businesses per phone, per-tenant branding, plan limits | **Working** |
 | Sample data: 3 branches, 30 products, 30 days of trading (opt-in) | **Working** |
 | PostgreSQL schema + RLS + triggers | **Written and parse-verified** |
@@ -70,7 +70,9 @@ psql "$DATABASE_URL" -f supabase/seed.sql
 | **Multi-unit shelf** — sacks, half-kilos and cartons on one product; tiered wholesale prices; supplier batches with expiry | **Working** (builder, till, stock and orders all read the ladder) |
 | **Module 3 · Ledgers** — ebanja (credit) reminders/repayments, MoMo reconciler, expenses | **Working** |
 | **Module 4 · Growth** — capital score + offer, URA/EFRIS centre, `*284#` & WhatsApp bot | **Working** |
-| **Settings** — business profile, branches, staff PINs, receipt footer, plan, devices (revoke), language & theme | **Working** |
+| **Business shape** — 11 categories × 9 feature modules: essentials locked, add-ons toggled, nav and screens adapt; a kiosk never sees a bench, a salon always does | **Working** |
+| **Module 5 · Operations** — service tickets (intake → stages → collected) and the agent's float (opening count, commissions, hand-over variance) | **Working** |
+| **Settings** — business profile, business shape, branches, staff PINs, receipt footer, plan, devices (revoke), language & theme | **Working** |
 | **Platform guardrail** — subscription lifecycle (trial / active / past due / suspended), maintenance window, announcement banner, SMS-credit balance, renewal by MoMo, crash & sync-conflict reporting | **Working** (console in the next module) |
 
 ### Your shop, not ours
@@ -394,6 +396,11 @@ the Hax icon on the home screen, where it opens full-screen and works with no
 network — the till, stock and ebanja books already live in the phone's storage.
 The manifest, the service worker, the icons and the install strip are covered by
 `npm run check:pwa`; the how-to is in [`docs/PWA.md`](./PWA.md).
+
+Categories are no longer seven presets: a shop's category decides which modules it
+runs, and the modules decide which panels, fields and screens appear. The whole
+contract — eleven shapes, nine modules, the bench, the float, and how to add a
+twelfth category — is in [`docs/CATEGORIES.md`](./docs/CATEGORIES.md).
 
 The founder's room is `/control-center` — noindex, unlinked, its own database
 (`hax_control`), its own session, and a gate re-checked on every query: platform

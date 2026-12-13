@@ -13,7 +13,8 @@ import { getDb } from "./index";
 import { newId } from "@/lib/utils";
 import { assertCanWrite } from "@/lib/platform/state";
 import { normalizePhone } from "@/lib/format";
-import { PLAN_META, type UserRole } from "@/lib/domain";
+import { BUSINESS_CATEGORIES, PLAN_META, type BusinessCategory, type UserRole } from "@/lib/domain";
+import { presetsFromModules, profileOf, resolveModules } from "@/lib/categories/registry";
 import type { AuditLog, Branch, Business, Device, OutboxOp, UserRoleRecord } from "@/types/domain";
 
 const nowIso = () => new Date().toISOString();
@@ -122,6 +123,68 @@ export async function updateBusiness(args: {
         label: `Business profile · ${next.name}`,
         before: { name: args.business.name, phone: args.business.phone, tin: args.business.tin },
         after: { name: next.name, phone: next.phone, tin: next.tin },
+      }),
+    );
+    await db.outbox.add(outboxRow(next.id, "businesses", next.id, next));
+  });
+
+  return next;
+}
+
+/**
+ * Change what shape of business this is: its category, and the modules it runs.
+ *
+ * One call, not two, because the two halves have to agree. The category decides
+ * what is *allowed*; the modules decide what is *shown*; and the four legacy
+ * presets are re-derived from the result so the product form, the intake screen
+ * and the batch planner never read a stale answer.
+ *
+ * Essentials are re-derived rather than trusted from the input: a workshop that
+ * is switched to "retail" keeps its service tickets until the caller says
+ * otherwise, and a category can never end up missing the module it needs.
+ */
+export async function setBusinessShape(args: {
+  business: Business;
+  actor: UserRoleRecord;
+  category?: BusinessCategory;
+  addons?: string[];
+}): Promise<Business> {
+  assertCanWrite("settings");
+  const category = args.category ?? args.business.category;
+  if (!BUSINESS_CATEGORIES.includes(category)) {
+    throw new SettingsError("invalid", "settings.category");
+  }
+
+  const profile = profileOf(category);
+  const requested = args.addons ?? (args.business.settings.addons as string[] | undefined) ?? [];
+  const modules = resolveModules(category, { addons: requested });
+  // Stored without the essentials: they belong to the category, not the owner's
+  // choice, so switching back to a service category must not double them up.
+  const addons = modules.filter((id) => !profile.essentials.includes(id));
+  const presets = presetsFromModules(modules);
+
+  const db = getDb();
+  const at = nowIso();
+  const next: Business = {
+    ...args.business,
+    category,
+    settings: { ...args.business.settings, addons, presets },
+    updated_at: at,
+  };
+
+  await db.transaction("rw", [db.businesses, db.audit_logs, db.outbox], async () => {
+    await db.businesses.put(next);
+    await db.audit_logs.add(
+      auditRow({
+        business_id: next.id,
+        branch_id: null,
+        actor: args.actor,
+        action: "update",
+        table_name: "businesses",
+        record_id: next.id,
+        label: `Business shape · ${category} · ${modules.length} module${modules.length === 1 ? "" : "s"}`,
+        before: { category: args.business.category, presets: args.business.settings.presets ?? null },
+        after: { category, addons, presets },
       }),
     );
     await db.outbox.add(outboxRow(next.id, "businesses", next.id, next));

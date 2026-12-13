@@ -34,10 +34,14 @@ export type SyncColumns = {
 };
 
 /**
- * The seven categories the onboarding wizard offers. The category is not just a
- * label: it decides which product features are switched on (expiry and batches
- * for a pharmacy, sizes and colours for a boutique, bulk-to-unit pricing for a
- * wholesaler) and which starter catalogue is offered.
+ * The **eleven** categories a shop can be. The category is not just a label: it
+ * decides which modules the counter runs (`lib/categories/registry.ts`) — expiry
+ * and batches for a pharmacy, sizes and colours for a boutique, tickets for a
+ * salon, the float for an agent — and which starter catalogue onboarding seeds.
+ *
+ * This is the only declaration of the union. Everything else — the registry, the
+ * onboarding grid, the settings card, the SQL enum — reads from here, because a
+ * second copy drifts the first time a category is added.
  */
 export const BUSINESS_CATEGORIES = [
   "retail",
@@ -47,6 +51,12 @@ export const BUSINESS_CATEGORIES = [
   "wholesale",
   "agro_inputs",
   "food_beverage",
+  /** Service shapes: a chair, a workbench, a float. See lib/categories/registry.ts. */
+  "salon",
+  "workshop",
+  "momo_agent",
+  /** Goods *and* services — the owner picks the modules. */
+  "hybrid",
 ] as const;
 export type BusinessCategory = (typeof BUSINESS_CATEGORIES)[number];
 /** Historical name for the same union — one column, one meaning. */
@@ -78,6 +88,12 @@ export type BusinessSettings = {
     variants: boolean;
     bulk_to_unit: boolean;
   };
+  /**
+   * Feature modules the owner switched on, on top of their category's
+   * essentials. Unknown ids are ignored on read (`resolveModules`), so an older
+   * build opening a newer settings blob simply shows fewer panels.
+   */
+  addons?: string[];
   /** True once the wizard has been completed (or explicitly skipped). */
   onboarding_complete?: boolean;
   /** Free-text notes the owner keeps on the business. */
@@ -512,6 +528,88 @@ export type Shift = SyncColumns & {
   variance_reason: string | null;
   status: ShiftStatus;
   closed_by_role: UserRole | null;
+  note: string | null;
+};
+
+/* ------------------------------------------------------------------ services */
+
+/**
+ * Where a job is, from the customer handing it over to the customer leaving with
+ * it. `waiting_parts` is its own stage rather than a note, because "come back
+ * Thursday" is the single most common thing a workshop says.
+ */
+export const TICKET_STAGES = [
+  "queued",
+  "in_progress",
+  "waiting_parts",
+  "ready",
+  "collected",
+  "cancelled",
+] as const;
+export type TicketStage = (typeof TICKET_STAGES)[number];
+
+/** Stages after which a ticket is done and stops appearing on the bench. */
+export const CLOSED_TICKET_STAGES: readonly TicketStage[] = ["collected", "cancelled"];
+
+/**
+ * One job at the counter: a braiding appointment, a phone on the bench, a
+ * passport photo. Written offline like everything else, and never deleted —
+ * `cancelled` is a stage, not a removal, so the shop keeps the paper trail.
+ */
+export type ServiceTicket = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  /** Shop-facing reference: T-0001, per branch, never reused. */
+  ticket_no: string;
+  customer_name: string;
+  customer_phone: string | null;
+  /** What the customer is buying: "Knotless braids", "Screen replacement". */
+  service_name: string;
+  /** Diagnostics, instructions, what the customer asked for. */
+  description: string | null;
+  /** What was handed over (a phone, a dress, a laptop). Null for a service. */
+  item_description: string | null;
+  /** Stylist, technician or whoever the chair belongs to. */
+  assigned_to: string | null;
+  stage: TicketStage;
+  /** What the shop expects to charge; the sale settles the truth. */
+  estimated_total: number;
+  /** Paid at intake, so a no-show is not a total loss. */
+  deposit_paid: number;
+  /** Promised collection time, as the customer was told it. */
+  due_at: string | null;
+  opened_at: string;
+  closed_at: string | null;
+  opened_by: string;
+  opened_by_name: string;
+  note: string | null;
+};
+
+/**
+ * A mobile-money agent's shift: the float they started with, the commission
+ * they earned, the cash they pushed back to the owner, and what was actually
+ * counted at hand-over. `variance` is `counted − expected`; a short shift is
+ * recorded, never smoothed over.
+ */
+export type FloatShift = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  status: "open" | "closed";
+  opening_float: number;
+  commissions: number;
+  withdrawals: number;
+  /** Null until the shift is counted and closed. */
+  closing_count: number | null;
+  /** Null until closed: counted − (opening + commissions − withdrawals). */
+  variance: number | null;
+  opened_by: string;
+  opened_by_name: string;
+  opened_at: string;
+  closed_by: string | null;
+  closed_by_name: string | null;
+  closed_at: string | null;
   note: string | null;
 };
 

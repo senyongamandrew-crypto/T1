@@ -10,7 +10,8 @@ import { useFormat } from "@/lib/i18n/format";
 import { useNavBadges } from "@/lib/hooks/use-shop";
 
 import { cn, initialsOf } from "@/lib/utils";
-import { NAV_ITEMS } from "./nav-items";
+import { visibleNav } from "./nav-items";
+import { useModules } from "@/lib/hooks/use-modules";
 import { BusinessSwitcher } from "./business-switcher";
 import { LanguagePicker } from "./language-picker";
 import { RoleBadge } from "./role-badge";
@@ -21,6 +22,9 @@ export function SideNav() {
   const fmt = useFormat();
   const { business, branch, can, role, staff } = useSession();
   const badges = useNavBadges(business?.id, branch?.id);
+  const { has } = useModules();
+  // Permission decides, then the shop's modules: a kiosk has no bench to show.
+  const items = visibleNav(can, has);
   const { pending, conflicts, online, syncing, syncNow, lastSyncedAt } = useSync();
 
   const statusLabel = !online
@@ -61,7 +65,7 @@ export function SideNav() {
       <nav aria-label={t("nav.primary")} className="flex-1 overflow-y-auto px-2 py-3">
         <div className="hax-eyebrow mb-2 px-2.5">{t("nav.primary")}</div>
         <ul className="space-y-1">
-          {NAV_ITEMS.filter((item) => can(item.permission)).map((item) => {
+          {items.map((item) => {
             const active = pathname.startsWith(item.href);
             const allowed = can(item.permission);
             const Icon = item.icon;

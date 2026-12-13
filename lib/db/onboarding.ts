@@ -282,7 +282,7 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
 
   items.forEach((item, index) => {
     const id = newId("prd");
-    const packs = item.qty ?? 0;
+    const packs = item.service ? 0 : (item.qty ?? 0);
     // A starter item is counted in its own pack, and the shelf is kept in base
     // units from the very first row: 20 kg of sugar is 20 000 g, not "20".
     const packMultiplier = basePerPackage(item.unit);
@@ -303,8 +303,10 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
       wholesale_price: null,
       tax_rate: item.vat === "exempt" ? 0 : 18,
       vat_class: item.vat ?? "standard",
-      track_stock: true,
-      reorder_level: Math.max(2, Math.round(packs / 5)) * packMultiplier,
+      // Work, not stock: a service opens with no shelf row, so the till can sell
+      // it before the shop has bought a single consumable.
+      track_stock: !item.service,
+      reorder_level: item.service ? 0 : Math.max(2, Math.round(packs / 5)) * packMultiplier,
       expiry_tracked: input.presets.expiry && item.unit !== "pcs" ? input.presets.expiry : input.presets.expiry,
       emoji: item.emoji,
       is_active: true,

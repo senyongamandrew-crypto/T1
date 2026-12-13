@@ -56,7 +56,7 @@ on them. There is no "first business in the database" shortcut left anywhere —
 `supabase/migrations/0002_rls.sql` established RLS; `0008_tenancy.sql` adds the
 tenant language for self-service signups:
 
-* `business_category` (7 categories), `plan_code`, `plan_status`.
+* `business_category` (11 categories as of `0012`), `plan_code`, `plan_status`.
 * `public.my_businesses()` — the only sanctioned way for a client to list the
   shops it may open. It joins `users_roles` on `auth.uid()`, so it returns what
   RLS already permits and nothing else.
@@ -125,7 +125,7 @@ asked for it.
 Four screens, mobile-first, one job each. Nothing is saved until the last step,
 so a half-finished signup leaves no orphan rows.
 
-1. **Business profile** — name, owner name, one of 7 categories, district/city,
+1. **Business profile** — name, owner name, one of 11 categories, district/city,
    `+256` phone, optional URA TIN, optional logo (emoji, or an image capped at
    200 KB and stored as a data URL).
 2. **Presets** — the category pre-selects behaviour: expiry + batches for

@@ -335,6 +335,11 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     // total — not "the last line wins", which is how a shop loses a sack.
     const perProduct = new Map<string, number>();
     for (const p of priced) {
+      // A service — a haircut, a screen repair, an airtime top-up — has no shelf
+      // to lose anything from. `track_stock: false` is how a salon sells one in
+      // the same basket as the shampoo, without the till asking stock a question
+      // it cannot answer ("only 0 left").
+      if (!p.line.product.track_stock) continue;
       perProduct.set(p.line.product.id, (perProduct.get(p.line.product.id) ?? 0) + p.baseQty);
     }
 
@@ -417,6 +422,8 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     // shelf — the audit trail keeps the pack each customer actually asked for.
     const running = new Map<string, number>();
     for (const p of priced) {
+      // No movement for work: a stock ledger records stock.
+      if (!p.line.product.track_stock) continue;
       const productId = p.line.product.id;
       const before = running.get(productId) ?? levelsByProduct.get(productId)?.quantity ?? 0;
       const after = before - p.baseQty;

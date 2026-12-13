@@ -70,7 +70,7 @@ server returns the existing sale instead of charging twice.
 
 | Table | Key columns | Notes |
 | --- | --- | --- |
-| `businesses` | `name`, `tin`, `category`, `currency`, `district`, `logo_emoji`, `logo_url`, `plan`, `plan_status`, `trial_ends_at`, `owner_user_id`, `efris_device_id`, `settings jsonb` | `tin` is validated as 10 digits; `category` is one of the 7 onboarding categories (0008 replaced `business_type`) |
+| `businesses` | `name`, `tin`, `category`, `currency`, `district`, `logo_emoji`, `logo_url`, `plan`, `plan_status`, `trial_ends_at`, `owner_user_id`, `efris_device_id`, `settings jsonb` | `tin` is validated as 10 digits; `category` is one of the **11** categories (`0012` added salon, workshop, momo_agent, hybrid); `settings.addons` lists the modules the shop runs — see [`CATEGORIES.md`](./CATEGORIES.md) |
 | `branches` | `business_id`, `code`, `is_default`, `opens_at`, `closes_at` | unique `(business_id, code)`; a partial unique index allows only one default branch |
 | `users_roles` | `business_id`, `branch_id`, `user_id`, `role`, `pin_hash`, `pin_hint`, `locale`, `is_active` | unique `(business_id, user_id)`; `branch_id = NULL` means all branches |
 | `subscriptions` | `business_id`, `plan`, `status`, `amount_ugx`, `starts_at`, `current_period_end` | append-only (0008); a trigger keeps `businesses.plan` / `plan_status` / `trial_ends_at` in step |
@@ -163,6 +163,22 @@ Ebanja (customer credit) is a ledger, never a "balance field". The balance is
 | `sync_operations` | server-side inbox: unique `(business_id, client_op_id)` makes replay idempotent |
 | `document_sequences` | per-branch receipt counter; **no RLS policies at all**, only `fn_next_receipt_no()` (SECURITY DEFINER) can advance it, so receipt numbers cannot be forged |
 
+### Bench & float — `0012_categories.sql`
+
+Two tables, because these are records with money and promises attached rather
+than display choices. The modules themselves live in `businesses.settings.addons`
+on purpose: turning a panel off must never destroy the rows it wrote.
+
+| Table | Key columns | Notes |
+| --- | --- | --- |
+| `service_tickets` | `ticket_no`, `customer_name`, `customer_phone`, `service_name`, `item_description`, `assigned_to`, `stage`, `estimated_total`, `deposit_paid`, `due_at`, `opened_at`, `closed_at`, `opened_by`, `opened_by_name` | `ticket_no` unique per branch (`T-0001`); `stage` in `queued / in_progress / waiting_parts / ready / collected / cancelled`, forward only on the client; `closed_means_stamped` ties "finished" to a `closed_at`; `deposit_paid <= estimated_total` — a deposit is recorded, never taken |
+| `float_shifts` | `status`, `opening_float`, `commissions`, `withdrawals`, `closing_count`, `variance`, `opened_by*`, `closed_by*`, `opened_at`, `closed_at` | one open shift per branch (partial unique index); `float_closed_means_counted` requires a count *and* a variance to close; a short shift keeps its sign |
+
+Both carry the standard sync block (`sync_status`, `version`, `updated_at`,
+`deleted_at`, `last_device_id`), mirror `public.is_member(business_id)` in RLS,
+and are mirrored into IndexedDB as Dexie **v9** stores of the same names, so the
+bench and the float work with no signal.
+
 ### Platform governance — `0010_platform.sql`
 
 The second half of the product. No merchant table is altered; these five are
@@ -176,8 +192,8 @@ read through platform helpers only (see [`PLATFORM.md`](./PLATFORM.md)).
 | `system_health_logs` | `log_id`, `business_id` (null = platform-wide), `app_version`, `severity` (`warning`/`critical`), `error_summary`, `error_detail` JSONB, `resolved_at`/`resolved_by`/`resolution_note`. Never deleted |
 | `platform_config` | single row (`check (id = 'platform')`): `maintenance_mode`, `maintenance_message`, `maintenance_ends_at`, `min_supported_app_version`, `announcement_banner`, `support_phone` |
 
-Mirrored into IndexedDB as Dexie v8 stores of the same names, so the guardrail
-works offline. `trigger business_subscriptions_sync` keeps `businesses.plan`
+Mirrored into IndexedDB as Dexie v8 stores of the same names (v9 adds the bench
+and the float), so the guardrail works offline. `trigger business_subscriptions_sync` keeps `businesses.plan`
 (`free_starter→starter`, `pro_shop→growth`, `enterprise_branch→pro`) in step with
 the tier, because the branch-limit trigger and the settings Plan card read the
 legacy columns.
@@ -193,7 +209,7 @@ legacy columns.
 `efris_status` · `escrow_status` · `tax_kind` · `tax_status` · `audit_action` ·
 `outbox_status` · `vat_class` · `platform_role` · `subscription_tier` ·
 `subscription_state` · `billing_cycle` · `billing_method` · `payment_state` ·
-`health_severity`
+`health_severity` · `business_category` (11 values as of `0012`)
 
 The same lists exist in `lib/domain.ts`; the UI reads labels from
 `PAYMENT_META`, `ROLE_META`, `EXPENSE_LABELS`, `STOCK_MOVEMENT_LABELS`.
@@ -327,7 +343,7 @@ device/user (`text`, nullable); a `NULL` means "follow the device".
 
 | Object | Purpose |
 | --- | --- |
-| `enum business_category` | the 7 categories the onboarding wizard offers |
+| `enum business_category` | the 11 categories; `0012` added salon, workshop, momo_agent, hybrid (see [`CATEGORIES.md`](./CATEGORIES.md)) |
 | `enum plan_code`, `enum plan_status` | `starter / growth / pro`, `trial / active / past_due / cancelled` |
 | `public.plan_branch_limit(plan)` | 1 / 5 / unlimited |
 | `trigger branches_plan_limit` | refuses a branch over the plan cap, whatever the client thinks |

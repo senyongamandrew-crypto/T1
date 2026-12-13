@@ -314,6 +314,13 @@ export type ProductDraft = {
   supplier_id: string | null;
   /** The package the shop buys in ("kg", "crate"…). */
   unit: ProductUnit;
+  /**
+   * Goods are on a shelf, work is not. A salon's "Knotless braids" is a product
+   * with `track_stock: false`: it prices a job, it never moves stock, and the
+   * till lets it through even at zero on hand (see `lib/db/pos.ts`). Defaults to
+   * true, so every existing caller keeps selling goods.
+   */
+  track_stock?: boolean;
   base_unit: ProductUnit;
   reorder_level: number;
   expiry_tracked: boolean;
@@ -390,7 +397,9 @@ export async function saveProduct(input: SaveProductInput): Promise<SaveProductR
         .first()
         .then((level) => level?.avg_cost_per_base_unit ?? 0)
     : 0;
-  const opening = input.opening ?? null;
+  // A service cannot have opening stock: there is nothing on a shelf to count, and
+  // a batch with no expiry and no supplier would only confuse FEFO later.
+  const opening = draft.track_stock === false ? null : input.opening ?? null;
   const openingBase = opening ? Math.round(opening.quantity) * Math.round(opening.multiplier) : 0;
   const openingCostPerBaseUnit =
     opening && openingBase > 0 ? round4(Math.round(opening.totalCost) / openingBase) : 0;
@@ -417,8 +426,10 @@ export async function saveProduct(input: SaveProductInput): Promise<SaveProductR
     wholesale_price: def.wholesale_price != null ? Math.round(def.wholesale_price) : null,
     tax_rate: draft.tax_rate,
     vat_class: draft.vat_class,
-    track_stock: true,
-    reorder_level: draft.reorder_level,
+    track_stock: draft.track_stock ?? true,
+    // A service has no shelf, so a reorder level on it would only ever produce a
+    // false low-stock warning.
+    reorder_level: draft.track_stock === false ? 0 : draft.reorder_level,
     expiry_tracked: draft.expiry_tracked,
     emoji: draft.emoji?.trim() || null,
     is_active: true,

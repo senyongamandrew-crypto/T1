@@ -102,3 +102,35 @@ historical spelling:
 `supabase/migrations/{0001_init,0002_rls,0006_ledgers}.sql`, `supabase/seed.sql`;
 `README.md`, `docs/{SCHEMA,ARCHITECTURE,LOCALIZATION,TERMINOLOGY}.md`,
 `features/{dashboard,ledgers,pos,growth}/README.md`.
+
+---
+
+# The bench and the float — new words, and why
+
+Categories stopped being seven presets, and that brought a handful of words a
+Ugandan shopkeeper already knows but the app did not yet say. The rule from the
+rest of this document still holds: **the interface uses the word the trader uses**,
+and Luganda is not a literal translation of the English.
+
+| English | Luganda | Means | Why this word |
+| --- | --- | --- | --- |
+| **Category** | *Ekika ky'edduuka* | what kind of shop this is (salon, pharmacy, kiosk) | *ekika* is the ordinary word for a kind; *edduuka* keeps it about the shop, not about stock |
+| **Module** | *Ekitundu* | a panel the shop runs (expiry, grading, tickets) | "module" is software language; *ekitundu* is a part of a thing |
+| **Business shape** | *Ekifaananyi ky'edduuka* | the category + modules together | *ekifaananyi* = the form something takes; the card is where you reshape the shop |
+| **Bench** | *Ekkumbi* | where jobs are held (repairs, braids) | *ekkumbi* is the work table a carpenter or tailor actually has |
+| **Ticket** | *Tikiti* | one customer's job, with its stage and deposit | borrowed and universal at repair counters; nothing is gained by inventing a word |
+| **Stage** | *Omutendera* | queued, in progress, waiting parts, ready, collected | *omutendera* = a rung, which is exactly how the bench reads |
+| **Float** | *Fuuluti* | the agent's working money at the start of a shift | agents say "float"/"fuuluti" aloud; the screen title uses it so the label under it can say *Ssente z'okutandika* (opening money) without repeating itself |
+| **Commission** | *Empeera* | what the network pays the agent | *empeera* is payment for work done, which is what a commission is |
+| **Withdrawal** | *Ssente ezitwaliddwa* | cash the agent sends on to the owner | described by what happened to the money, not by the banking verb |
+| **Variance** | *Ekyawufu* | counted minus expected, signed | a short shift says *Kibulako*, an overage says *Kisukkiridde*; neither is softened |
+| **Deposit** | *Okusasula akasooka* | money promised up front on a job | *recorded*, never taken — it appears on the ticket, the money appears at the till |
+
+Two naming decisions worth keeping:
+
+- **"Operations", not "Services".** A float shift is not a service sold to a
+  customer; it is work the shop does on itself. *Emirimu* (work/jobs) covers both
+  the bench and the float, which is why the nav entry is one destination.
+- **Errors are namespaced apart from labels.** `ticket.phone` is the field label,
+  `ticket.error.phone` is what the field says when it is wrong. Merging them
+  produced a toast reading "Phone" the first time a number failed validation.

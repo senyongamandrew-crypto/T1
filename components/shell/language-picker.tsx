@@ -247,7 +247,7 @@ export function LanguagePicker({
                 </div>
                 <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
                   {t("lang.incompleteBody", {
-                    missing: REFERENCE_KEYS.length - pending.keys,
+                    missing: REFERENCE_KEYS.length - translatedKeys(pending),
                     total: REFERENCE_KEYS.length,
                   })}
                 </p>
@@ -293,8 +293,13 @@ export function LanguagePicker({
   );
 }
 
+/** How many keys a pack carries: declared for drafts, all of them if complete. */
+function translatedKeys(l: Language): number {
+  return l.keys ?? REFERENCE_KEYS.length;
+}
+
 function coveragePercent(l: Language): number {
-  return Math.max(0, Math.min(100, Math.floor((l.keys / REFERENCE_KEYS.length) * 100)));
+  return Math.max(0, Math.min(100, Math.floor((translatedKeys(l) / REFERENCE_KEYS.length) * 100)));
 }
 
 function statusTone(status: Language["status"]): "success" | "info" | "muted" {

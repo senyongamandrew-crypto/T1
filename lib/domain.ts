@@ -10,20 +10,15 @@ export const USER_ROLES = ["owner", "manager", "cashier"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 /**
- * Business categories. The category is a configuration switch, not a label:
- * `lib/onboarding/categories.ts` maps each one to the product features it turns
- * on (expiry, batches, variants, bulk-to-unit) and to its starter catalogue.
+ * Business categories.
+ *
+ * Re-exported from `types/domain.ts`, which owns the union because the union is
+ * a column type. It used to be declared twice — once for the UI here, once for
+ * the rows there — and adding a category to only one of them produced a chip the
+ * wizard could render and the database could not store. One definition now:
+ * `types/domain.ts`, interpreted by `lib/categories/registry.ts`.
  */
-export const BUSINESS_CATEGORIES = [
-  "retail",
-  "pharmacy",
-  "hardware",
-  "boutique",
-  "wholesale",
-  "agro_inputs",
-  "food_beverage",
-] as const;
-export type BusinessCategory = (typeof BUSINESS_CATEGORIES)[number];
+export { BUSINESS_CATEGORIES, type BusinessCategory } from "@/types/domain";
 
 export const PLANS = ["starter", "growth", "pro"] as const;
 export type PlanCode = (typeof PLANS)[number];

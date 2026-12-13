@@ -25,6 +25,7 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { AddBranchForm, AddStaffForm, BusinessEditor, PlanCard, SubscriptionCard } from "./settings-forms";
+import { BusinessShapeCard } from "./business-shape";
 import { InstallCard } from "@/components/pwa/install-prompt";
 import { revokeDevice, setStaffActive } from "@/lib/db/settings";
 
@@ -58,6 +59,10 @@ export function SettingsScreen() {
   return (
     <div className="space-y-3.5">
       <PageHeader title={t("settings.title")} subtitle={business?.name} />
+
+      {/* What kind of shop this is: category + modules. Sits first because it
+          decides what every other screen shows. */}
+      <BusinessShapeCard />
 
       {/* Business ---------------------------------------------------------- */}
       <section className="hax-card overflow-hidden">
