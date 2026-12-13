@@ -25,6 +25,7 @@ import {
 import type { PaymentMethod } from "@/lib/domain";
 import type { CartLine } from "./cart-panel";
 import { cartTotals } from "./cart-panel";
+import { allocateDiscount } from "@/lib/pos/cart";
 
 /**
  * The rails a Ugandan counter actually takes, in the order a cashier reaches for
@@ -52,10 +53,16 @@ export function CheckoutDialog({
   lines,
   onComplete,
   moneyRailsBlocked = false,
+  discount = 0,
+  approval = null,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   lines: CartLine[];
+  /** Authorised discount on this bill, spread across the lines at the till. */
+  discount?: number;
+  /** The manager whose PIN allowed the discount, if one was needed. */
+  approval?: { id: string; full_name: string } | null;
   onComplete: (result: CompletedSale, escrowMeta?: { pin: string; orderRef: string }) => void;
   /**
    * Maintenance window: MoMo/Airtel collection and escrow need the cloud to
@@ -66,8 +73,9 @@ export function CheckoutDialog({
 }) {
   const { t } = useI18n();
   const labels = useLabels();
-  const { business, branch, staff, role } = useSession();
-  const totals = cartTotals(lines);
+  const { business, branch, staff, role, session, activeSession } = useSession();
+  const totals = cartTotals(lines, discount);
+  const shares = allocateDiscount(lines, discount);
 
   const [amounts, setAmounts] = React.useState<Partial<Record<PaymentMethod, string>>>({});
   const [refs, setRefs] = React.useState<Partial<Record<PaymentMethod, string>>>({});
@@ -141,14 +149,24 @@ export function CheckoutDialog({
       const orderRef = escrowMode ? generateOrderRef() : "";
 
       const result = await completeSale({
-        ctx: { business_id: business.id, branch_id: branch.id, staff, role },
-        lines: lines.map((l) => ({
+        ctx: {
+          business_id: business.id,
+          branch_id: branch.id,
+          staff,
+          role,
+          session_id: activeSession?.id ?? null,
+          device_id: session?.device_id ?? null,
+          approved_by: approval,
+        },
+        lines: lines.map((l, i) => ({
           product: l.product,
           quantity: l.quantity,
           // The package the cashier put in the cart: a sack is 50 000 g off the
           // shelf, and the sale line must say so on the receipt and the ledger.
           unit: l.unit,
           unitPrice: l.unitPrice,
+          // Spread by `allocateDiscount`, so the lines add back up to the bill.
+          discount: shares[i] ?? 0,
         })),
         tenders,
         customer:

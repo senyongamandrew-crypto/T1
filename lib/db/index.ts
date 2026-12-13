@@ -35,6 +35,7 @@ import type {
   SystemHealthLog,
   ServiceTicket,
   FloatShift,
+  StaffSession,
   SupplierInvoice,
   TaxPosting,
   TaxRule,
@@ -50,6 +51,7 @@ import {
   STORES_V9,
   STORES_V10,
   STORES_V11,
+  STORES_V12,
 } from "./schema";
 
 export class HaxDatabase extends Dexie {
@@ -85,6 +87,7 @@ export class HaxDatabase extends Dexie {
   supplier_invoices!: Table<SupplierInvoice, string>;
   tax_rules!: Table<TaxRule, string>;
   tax_postings!: Table<TaxPosting, string>;
+  staff_sessions!: Table<StaffSession, string>;
   outbox!: Table<OutboxOp, string>;
   /** Server-owned platform mirrors (0010_platform.sql). */
   platform_config!: Table<PlatformConfig, string>;
@@ -145,6 +148,10 @@ export class HaxDatabase extends Dexie {
     // and a shop that never opens the tax tab simply has two empty tables — the
     // engine falls back to standard 18% inclusive when no rule matches.
     this.version(11).stores(STORES_V11);
+    // v12 is additive too: the staff session log. A shop that never enables the
+    // shared-device PIN lock still writes one session per sign-in, because the
+    // audit trail and the shift both point at it.
+    this.version(12).stores(STORES_V12);
   }
 }
 

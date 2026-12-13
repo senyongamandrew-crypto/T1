@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   Building2, Check, ChevronRight, Contrast, Languages, MapPin, Moon, Plus, RotateCcw,
@@ -26,6 +27,7 @@ import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { AddBranchForm, AddStaffForm, BusinessEditor, PlanCard, SubscriptionCard } from "./settings-forms";
 import { BusinessShapeCard } from "./business-shape";
+import { CounterSecurityCard } from "./counter-security";
 import { InstallCard } from "@/components/pwa/install-prompt";
 import { revokeDevice, setStaffActive } from "@/lib/db/settings";
 
@@ -176,9 +178,17 @@ export function SettingsScreen() {
           <div className="flex items-center gap-1.5">
             <Badge variant="muted">{staffList.length}</Badge>
             {canManage ? (
-              <Button variant="ghost" size="sm" onClick={() => setAddingStaff((v) => !v)}>
-                <Plus className="size-3.5" /> {t("settings.addStaff")}
-              </Button>
+              <>
+                <Link
+                  href="/team"
+                  className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-brand-ink hover:underline"
+                >
+                  <Users className="size-3" /> {t("team.edit")}
+                </Link>
+                <Button variant="ghost" size="sm" onClick={() => setAddingStaff((v) => !v)}>
+                  <Plus className="size-3.5" /> {t("settings.addStaff")}
+                </Button>
+              </>
             ) : null}
           </div>
         </header>
@@ -249,6 +259,9 @@ export function SettingsScreen() {
         </div>
         {addingStaff ? <AddStaffForm onDone={() => setAddingStaff(false)} /> : null}
       </section>
+
+      {/* Counter security --------------------------------------------------- */}
+      <CounterSecurityCard />
 
       {/* Devices ----------------------------------------------------------- */}
       <section className="hax-card overflow-hidden">

@@ -10,6 +10,7 @@ import type {
   EscrowStatus,
   ExpenseCategory,
   MomoMessageStatus,
+  Permission,
   MomoProvider,
   PaymentMethod,
   SaleStatus,
@@ -97,6 +98,18 @@ export type BusinessSettings = {
   addons?: string[];
   /** True once the wizard has been completed (or explicitly skipped). */
   onboarding_complete?: boolean;
+  /**
+   * How much a cashier may knock off a bill without asking, in whole shillings.
+   * Anything above needs a manager's PIN (see `discountDecision`).
+   */
+  discount_limit?: number;
+  /**
+   * Is the counter phone shared? On means it locks behind the PIN pad whenever
+   * nobody is signed in, and every handover is a recorded session.
+   */
+  shared_device?: boolean;
+  /** Ask a manager before a void, even for a cashier who normally may void. */
+  require_void_approval?: boolean;
   /** Free-text notes the owner keeps on the business. */
   [key: string]: unknown;
 };
@@ -156,8 +169,26 @@ export type UserRoleRecord = SyncColumns & {
   full_name: string;
   phone: string;
   role: UserRole;
-  /** Demo-only: real builds store an argon2 hash server-side and never sync it. */
+  /** Last two digits, for the owner's "PIN ••21". Never the PIN itself. */
   pin_hint: string | null;
+  /**
+   * Salted, iterated SHA-256 of the four-digit PIN (`lib/auth/pin.ts`).
+   * Null means "no PIN set yet" — the person can be signed in on a shared
+   * device only by switching to them from an unlocked screen.
+   */
+  pin_hash?: string | null;
+  pin_salt?: string | null;
+  pin_iterations?: number | null;
+  pin_updated_at?: string | null;
+  /** Wrong PIN attempts since the last success, and the resulting lock. */
+  failed_pin_attempts?: number;
+  pin_locked_until?: string | null;
+  /**
+   * Per-person exceptions to the role matrix: what they may do beyond it, and
+   * what they may not do despite it. Applied by `lib/rbac.ts`; a revocation
+   * always wins.
+   */
+  permission_overrides?: { granted: Permission[]; revoked: Permission[] } | null;
   is_active: boolean;
   /**
    * This person's chosen UI language (a code from locales/languages.ts).
@@ -504,6 +535,15 @@ export type AuditLog = {
   after: Record<string, unknown> | null;
   reason: string | null;
   device_id: string | null;
+  /**
+   * The staff session the action happened in. A device id says "this phone";
+   * the session says "this person, from 09:12 until 17:40". Optional so rows
+   * written before sessions existed still read correctly.
+   */
+  session_id?: string | null;
+  /** The manager who approved it with their PIN, when approval was required. */
+  approved_by?: string | null;
+  approved_by_name?: string | null;
   ip: string | null;
   created_at: string;
   sync_status: SyncStatus;
@@ -557,6 +597,44 @@ export type Shift = SyncColumns & {
   variance_reason: string | null;
   status: ShiftStatus;
   closed_by_role: UserRole | null;
+  /** The staff session the drawer was opened in — who was accountable for it. */
+  session_id?: string | null;
+  opened_session_id?: string | null;
+  closed_session_id?: string | null;
+  note: string | null;
+};
+
+/* --------------------------------------------------------------- sessions */
+
+/**
+ * One person, signed in, on one device, for a stretch of time.
+ *
+ * A shift is the drawer's session; this is the *person's*. They are separate on
+ * purpose: a manager can approve an override without taking over the till, and a
+ * cashier can hand the device to a colleague mid-day without closing the drawer
+ * (the shift stays open, the session changes, and the audit trail says who was
+ * signed in for every sale in between).
+ */
+export type StaffSession = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  staff_id: string;
+  staff_name: string;
+  role: UserRole;
+  device_id: string | null;
+  /** pin = typed their own PIN; switch = chosen from an unlocked screen; auto = restored. */
+  started_by: "pin" | "switch" | "auto";
+  started_at: string;
+  ended_at: string | null;
+  /**
+   * Why it ended. `inactive` is the shop deactivating the person mid-shift (an
+   * ex-employee must not finish the sale they were on); `timeout` is the counter
+   * phone locking itself after a stretch of no activity.
+   */
+  ended_reason: "switched" | "signed_out" | "inactive" | "closed" | "timeout" | null;
+  /** Set when this session was opened by a manager's approval, not by the person. */
+  approved_by: string | null;
   note: string | null;
 };
 

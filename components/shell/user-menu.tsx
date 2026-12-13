@@ -4,8 +4,8 @@ import * as React from "react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import {
-  Contrast, Moon, RotateCcw, Settings, ShieldHalf, ShieldCheck,
-  Sun, SunMedium, UserRound, Users,
+  Boxes, ClipboardCheck, Contrast, Moon, RotateCcw, Settings,
+  ShieldHalf, ShieldCheck, Sun, SunMedium, UserRound, Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -26,6 +26,8 @@ const ROLE_ICON: Record<UserRole, typeof ShieldCheck> = {
   owner: ShieldCheck,
   manager: ShieldHalf,
   cashier: UserRound,
+  stock_clerk: Boxes,
+  auditor: ClipboardCheck,
 };
 
 export function UserMenu() {

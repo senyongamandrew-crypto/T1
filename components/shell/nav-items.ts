@@ -1,9 +1,19 @@
-import { BookOpen, ClipboardList, House, Package, ShoppingBag, TrendingUp } from "lucide-react";
+import {
+  BookOpen, ClipboardList, House, Package, ScrollText, ShoppingBag, TrendingUp, Users,
+} from "lucide-react";
 import type { TranslationKey } from "@/lib/i18n";
 import type { Permission } from "@/lib/domain";
 import type { ModuleId } from "@/lib/categories/modules";
 
-export type NavKey = "home" | "sell" | "operations" | "stock" | "ledgers" | "growth";
+export type NavKey =
+  | "home"
+  | "sell"
+  | "operations"
+  | "stock"
+  | "ledgers"
+  | "growth"
+  | "team"
+  | "audit";
 
 export type NavItem = {
   key: NavKey;
@@ -47,6 +57,10 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "stock", href: "/stock", labelKey: "nav.stock", descKey: "nav.stock.desc", icon: Package, permission: "stock.view", badge: "lowStock" },
   { key: "ledgers", href: "/ledgers", labelKey: "nav.ledgers", descKey: "nav.ledgers.desc", icon: BookOpen, permission: "credit.view", badge: "overdueCredit" },
   { key: "growth", href: "/growth", labelKey: "nav.growth", descKey: "nav.growth.desc", icon: TrendingUp, permission: "tax.view" },
+  // The two shelves that only some people may open: who works here, and what
+  // everybody has been doing. The permission filters them for everyone else.
+  { key: "team", href: "/team", labelKey: "nav.team", descKey: "nav.team.desc", icon: Users, permission: "staff.manage" },
+  { key: "audit", href: "/audit", labelKey: "nav.audit", descKey: "nav.audit.desc", icon: ScrollText, permission: "audit.view" },
 ];
 
 /**

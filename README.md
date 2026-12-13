@@ -414,6 +414,16 @@ custom) exported as CSV or printed — built from the tax ledger the till wrote,
 never re-estimated. Inclusive vs exclusive pricing, zero-rated vs exempt, and the
 whole edge-case table are in [`docs/TAX.md`](./docs/TAX.md).
 
+Access control is five roles, not two: owner, store manager, cashier, stock clerk
+and auditor, plus per-person exceptions on top of the role. A four-digit PIN —
+salted, iterated, never stored in clear, locked after five wrong tries — moves the
+shared counter phone from one person to the next, and every session, sale, void,
+drawer movement and stock adjustment records who was holding it. A cashier who
+tries a discount above the shop's limit gets a manager's PIN prompt, not a dead
+button; the approval names both people. The trail is append-only on the phone and
+in Postgres. The matrix, the lockout maths, the optional shared-device switch and
+the demo PINs are in [`docs/RBAC.md`](./docs/RBAC.md).
+
 The founder's room is `/control-center` — noindex, unlinked, its own database
 (`hax_control`), its own session, and a gate re-checked on every query: platform
 overview, tenant directory with an audited owner drawer, health feed, the

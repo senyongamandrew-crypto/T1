@@ -38,7 +38,20 @@ import type {
 } from "@/types/domain";
 
 type Staff = { id: string; full_name: string };
-export type PosCtx = { business_id: string; branch_id: string; staff: Staff; role: UserRole };
+export type PosCtx = {
+  business_id: string;
+  branch_id: string;
+  staff: Staff;
+  role: UserRole;
+  /** The session the sale happens in — stamped on the audit row. */
+  session_id?: string | null;
+  device_id?: string | null;
+  /**
+   * A manager who allowed this sale above the cashier's limits (a discount
+   * beyond the shop's threshold). Recorded on the audit row, never on the money.
+   */
+  approved_by?: { id: string; full_name: string } | null;
+};
 
 export type SaleLineInput = {
   product: Product;
@@ -207,7 +220,11 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     };
   });
 
-  const subtotal = priced.reduce((s, p) => s + p.lineTotal, 0);
+  // The bill before any discount, then the discount, then what is actually owed.
+  // Keeping the three separate is what lets `CHECK (total = subtotal -
+  // discount_total)` hold and the receipt read the way a customer expects.
+  const discountTotal = priced.reduce((s, p) => s + p.discount, 0);
+  const subtotal = priced.reduce((s, p) => s + p.lineTotal + p.discount, 0);
   const taxTotal = priced.reduce((s, p) => s + p.taxed.breakdown.tax, 0);
   const taxNet = priced.reduce((s, p) => s + p.taxed.breakdown.net, 0);
   const costTotal = priced.reduce((s, p) => s + p.cost, 0);
@@ -312,8 +329,8 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     served_by_name: ctx.staff.full_name,
     channel: input.channel ?? "walk_in",
     status: input.parked ? "parked" : "completed",
-    subtotal: total,
-    discount_total: 0,
+    subtotal,
+    discount_total: discountTotal,
     tax_total: taxTotal,
     total,
     amount_paid: input.escrow ? 0 : amountPaid,
@@ -740,9 +757,21 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
         record_id: saleId,
         entity_label: `Receipt ${receiptNo} · ${total.toLocaleString()} UGX`,
         before: null,
-        after: { total, tenders: clean, credit: creditAmount, escrow: Boolean(escrow) },
+        after: {
+          total,
+          subtotal,
+          discount_total: discountTotal,
+          tenders: clean,
+          credit: creditAmount,
+          escrow: Boolean(escrow),
+          session_id: ctx.session_id ?? null,
+          approved_by: ctx.approved_by?.id ?? null,
+        },
         reason: input.parked ? "Sale held" : null,
-        device_id: null,
+        device_id: ctx.device_id ?? null,
+        session_id: ctx.session_id ?? null,
+        approved_by: ctx.approved_by?.id ?? null,
+        approved_by_name: ctx.approved_by?.full_name ?? null,
         ip: null,
         created_at: at,
         sync_status: "pending",

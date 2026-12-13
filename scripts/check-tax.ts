@@ -358,7 +358,12 @@ async function main() {
   const schema = read("lib/db/schema.ts");
   ok(
     "the schema version carries the tax stores",
-    /SCHEMA_VERSION = 11/.test(schema) && /tax_rules:\s*\n?\s*"id, business_id/.test(schema) && /tax_postings:\s*\n?\s*"id, business_id/.test(schema),
+    // Version-agnostic on purpose: the tax stores arrived at v11 and later
+    // releases (v12 adds staff sessions) must not fail this line.
+    /SCHEMA_VERSION = \d+/.test(schema) &&
+      Number(schema.match(/SCHEMA_VERSION = (\d+)/)?.[1] ?? 0) >= 11 &&
+      /tax_rules:\s*\n?\s*"id, business_id/.test(schema) &&
+      /tax_postings:\s*\n?\s*"id, business_id/.test(schema),
   );
   ok("v11 is registered on the database", /this\.version\(11\)\.stores\(STORES_V11\)/.test(read("lib/db/index.ts")));
   const sql = read("supabase/migrations/0014_tax.sql");

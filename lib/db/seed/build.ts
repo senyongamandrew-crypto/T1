@@ -9,8 +9,9 @@
  *   - A handful of today's rows are still "pending" / "conflict" to exercise
  *     the offline sync badge.
  */
+import { hashPin, saltFor } from "@/lib/auth/pin";
 import type {
-  AuditLog, Branch, Business, Category, CreditEntry, Customer, Device,
+  AuditLog, Branch, StaffSession, Business, Category, CreditEntry, Customer, Device,
   EfrisRecord, EscrowTransaction, Expense, MomoMessage, OutboxOp, Payment,
   Product, ProductSellingUnit, PurchaseOrder, Sale, SaleItem, Shift,
   StockBatch, StockLevel, StockMovement, Supplier, TaxObligation, TaxPosting,
@@ -114,6 +115,7 @@ export type SeedBundle = {
   tax_obligations: TaxObligation[];
   tax_postings: TaxPosting[];
   shifts: Shift[];
+  staff_sessions: StaffSession[];
   suppliers: Supplier[];
   purchase_orders: PurchaseOrder[];
   outbox: OutboxOp[];
@@ -131,6 +133,8 @@ const STAFF_BY_ROLE: Record<UserRole, StaffRef> = {
   owner: { id: "usr_owner", name: "Ssemakula Andrew", phone: "+256772401882" },
   manager: { id: "usr_manager", name: "Namuli Patricia", phone: "+256700233109" },
   cashier: { id: "usr_cashier_brian", name: "Okello Brian", phone: "+256782661004" },
+  stock_clerk: { id: "usr_stock_abel", name: "Kato Abel", phone: "+256701884566" },
+  auditor: { id: "usr_auditor_sarah", name: "Were Sarah", phone: "+256774200118" },
 };
 
 const CASHIER_BY_BRANCH: Record<string, StaffRef> = {
@@ -165,15 +169,104 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     deleted_at: null,
   }));
 
-  const users_roles: UserRoleRecord[] = STAFF.map((s, i) => ({
-    ...s,
-    business_id: BUSINESS_ID,
-    user_id: s.id,
-    // Everyone starts on the language the shop defaulted to.
-    locale: "en",
-    last_seen_at: iso(at(now, 0, 8 + i)),
-    ...syncCols(iso(at(now, 300, 9))),
-  }));
+  const users_roles: UserRoleRecord[] = STAFF.map((s, i) => {
+    // The seeded PIN is hashed exactly the way a real one is — salted per staff
+    // row, iterated — so the demo never contains a plaintext or a fake hash.
+    const { pin, ...rest } = s;
+    const hashed = hashPin(pin, saltFor(s.id));
+    return {
+      ...rest,
+      business_id: BUSINESS_ID,
+      user_id: s.id,
+      pin_hash: hashed.hash,
+      pin_salt: hashed.salt,
+      pin_iterations: hashed.iterations,
+      pin_updated_at: iso(at(now, 300, 9)),
+      pin_hint: pin.slice(-2),
+      failed_pin_attempts: 0,
+      pin_locked_until: null,
+      permission_overrides: null,
+      // Everyone starts on the language the shop defaulted to.
+      locale: "en",
+      last_seen_at: iso(at(now, 0, 8 + i)),
+      ...syncCols(iso(at(now, 300, 9))),
+    };
+  });
+
+  /**
+   * Today's sessions: the two cashiers each opened the counter, the stock clerk
+   * took a delivery, and the manager is still signed in on the main device. One
+   * audit trail, one drawer, one name — which is the whole point of the table.
+   */
+  const staff_sessions: StaffSession[] = [
+    {
+      id: "sess_owner_today",
+      business_id: BUSINESS_ID,
+      branch_id: "br_kikuubo",
+      staff_id: "usr_owner",
+      staff_name: "Ssemakula Andrew",
+      role: "owner",
+      device_id: DEVICE_IDS.main,
+      started_by: "pin",
+      started_at: iso(at(now, 0, 8)),
+      // Still signed in: the owner opened the shop on the main phone and is on
+      // the counter now, so the demo boots as the owner rather than as whoever
+      // held it last.
+      ended_at: null,
+      ended_reason: null,
+      approved_by: null,
+      note: null,
+      ...syncCols(iso(at(now, 0, 8))),
+    },
+    {
+      id: "sess_manager_today",
+      business_id: BUSINESS_ID,
+      branch_id: "br_kikuubo",
+      staff_id: "usr_manager",
+      staff_name: "Namuli Patricia",
+      role: "manager",
+      device_id: DEVICE_IDS.main,
+      started_by: "pin",
+      started_at: iso(at(now, 0, 8.1)),
+      ended_at: iso(at(now, 0, 10.5)),
+      ended_reason: "switched",
+      approved_by: null,
+      note: "Covered the counter while the owner sorted the supplier",
+      ...syncCols(iso(at(now, 0, 10.5))),
+    },
+    {
+      id: "sess_cashier_today",
+      business_id: BUSINESS_ID,
+      branch_id: "br_kikuubo",
+      staff_id: "usr_cashier_brian",
+      staff_name: "Okello Brian",
+      role: "cashier",
+      device_id: DEVICE_IDS.manager,
+      started_by: "pin",
+      started_at: iso(at(now, 0, 8.2)),
+      ended_at: iso(at(now, 0, 13.4)),
+      ended_reason: "signed_out",
+      approved_by: null,
+      note: "Handed the phone to the stock clerk for the cement delivery",
+      ...syncCols(iso(at(now, 0, 13.4))),
+    },
+    {
+      id: "sess_stock_today",
+      business_id: BUSINESS_ID,
+      branch_id: "br_kikuubo",
+      staff_id: "usr_stock_abel",
+      staff_name: "Kato Abel",
+      role: "stock_clerk",
+      device_id: DEVICE_IDS.manager,
+      started_by: "pin",
+      started_at: iso(at(now, 0, 13.4)),
+      ended_at: null,
+      ended_reason: null,
+      approved_by: null,
+      note: "Receiving the morning cement delivery",
+      ...syncCols(iso(at(now, 0, 13.4))),
+    },
+  ];
 
   const categories: Category[] = CATEGORIES.map((c, i) => ({
     ...c,
@@ -1391,7 +1484,8 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     customers_credit_ledger: creditEntries, expenses,
     momo_parsed_messages: momoMessages, efris_tax_records: efris,
     escrow_transactions: escrow, audit_logs: audit, devices,
-    tax_obligations: taxObligations, tax_postings: taxPostings, shifts, outbox,
+    tax_obligations: taxObligations, tax_postings: taxPostings, shifts,
+    staff_sessions, outbox,
     suppliers, purchase_orders: purchaseOrders,
     platform_config: [platformConfig],
     business_subscriptions: [subscription],

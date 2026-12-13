@@ -27,6 +27,9 @@ export function CartPanel({
   onClear,
   className,
   footerOnly = false,
+  discount = 0,
+  onDiscount,
+  onRemoveDiscount,
 }: {
   lines: CartLine<PosProduct>[];
   onInc: (key: string) => void;
@@ -36,9 +39,14 @@ export function CartPanel({
   onClear: () => void;
   className?: string;
   footerOnly?: boolean;
+  /** Whole-shilling discount on this bill, already authorised by the caller. */
+  discount?: number;
+  /** Opens the discount sheet. Absent when the role cannot discount at all. */
+  onDiscount?: () => void;
+  onRemoveDiscount?: () => void;
 }) {
   const { t } = useI18n();
-  const totals = cartTotals(lines);
+  const totals = cartTotals(lines, discount);
 
   if (lines.length === 0) {
     return (
@@ -131,6 +139,33 @@ export function CartPanel({
           </span>
           <span className="tabular">{ugx(totals.subtotal)}</span>
         </div>
+        {onDiscount && (
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-muted-foreground">{t("pos.discount")}</span>
+            <span className="flex items-center gap-1.5">
+              {totals.discount > 0 ? (
+                <>
+                  <span className="font-semibold tabular text-success">−{ugx(totals.discount)}</span>
+                  <button
+                    type="button"
+                    onClick={onRemoveDiscount}
+                    className="rounded px-1 text-[10px] text-muted-foreground hover:text-destructive"
+                  >
+                    {t("common.remove")}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onDiscount}
+                  className="rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground hover:border-foreground/40"
+                >
+                  {t("pos.addDiscount")}
+                </button>
+              )}
+            </span>
+          </div>
+        )}
         <div className="flex items-center justify-between text-[11px] text-muted-foreground">
           <span>{t("receipt.vatIncluded")}</span>
           <span className="tabular">{ugx(totals.tax)}</span>

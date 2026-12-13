@@ -218,6 +218,30 @@ The design decisions — inclusive vs exclusive arithmetic, why zero-rated and
 exempt are different boxes, what happens to a refund of a March sale in July, and
 the full edge-case table — are in [`TAX.md`](./TAX.md).
 
+### Access control — `0015_rbac.sql`
+
+Access control stopped being a `role` column with three values.
+
+| Table / column | Notes |
+| --- | --- |
+| `enum user_role` | gains `stock_clerk` (receives and counts, never sells) and `auditor` (reads cost, profit and the trail, writes nothing) |
+| `users_roles.pin_salt`, `pin_iterations`, `pin_updated_at` | the PIN is a hex SHA-256 iterated 6,000 times over a per-person salt (`length(pin_hash) = 64` is enforced); the last two digits live in the client's `pin_hint` and nowhere else |
+| `users_roles.failed_pin_attempts`, `pin_locked_until` | five wrong tries lock **that person** for five minutes — per person, not per device |
+| `users_roles.permission_overrides` | `{"granted": [...], "revoked": [...]}` applied on top of the role matrix by `lib/rbac.ts`; a `CHECK` refuses a non-object or a non-array member |
+| `staff_sessions` | `staff_id`, `staff_name`, `role` (both denormalised), `device_id`, `started_by` (`pin`/`switch`/`auto`), `started_at`, `ended_at`, `ended_reason`, `approved_by`. A **partial unique index** allows one open session per device; there is deliberately no delete policy |
+| `audit_logs.session_id`, `approved_by`, `approved_by_name` | which session the action happened in, and which manager's PIN allowed it; `fn_immutable()` still refuses UPDATE and DELETE |
+| `shifts.opened_session_id`, `closed_session_id`, `session_id` | a shift handed over between two people shows both names |
+| `sales.approved_by`, `approved_by_name`, `session_id` | a discount above the limit is reported with the authority that allowed it |
+
+Mirrored into IndexedDB as Dexie **v12** (`staff_sessions`); `STORES_V11` stays
+frozen so a phone on v11 upgrades exactly once. `businesses.settings` gains three
+typed keys — `shared_device`, `discount_limit`, `require_void_approval` — all
+optional, all off or at their default until a shop turns them on.
+
+The policy behind the schema — why a stock clerk exists, how the lockout is
+counted, and which permissions a manager may approve with a PIN — is in
+[`RBAC.md`](./RBAC.md).
+
 ### Platform governance — `0010_platform.sql`
 
 The second half of the product. No merchant table is altered; these five are

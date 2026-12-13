@@ -166,25 +166,66 @@ export function removeLine<P extends SellableProduct>(
 }
 
 export type CartTotals = {
+  /** What the goods cost before the discount — the figure the receipt prints. */
   subtotal: number;
+  /** The discount actually applied, after rounding to whole shillings. */
+  discount: number;
   count: number;
   tax: number;
   total: number;
 };
 
 /**
+ * Spread one whole-cart discount across the lines, in proportion to what each
+ * line costs.
+ *
+ * It exists because a discount is a *cart* decision ("knock 10 000 off") while
+ * a sale line is a *product* decision ("cement, 2 bags"). Rounding each share
+ * down leaves a few shillings on the table; the remainder goes to the biggest
+ * line, so the parts always add back up to the discount exactly.
+ */
+export function allocateDiscount(lines: CartLine[], discount: number): number[] {
+  const gross = lines.map((line) => line.unitPrice * line.quantity);
+  const sum = gross.reduce((a, b) => a + b, 0);
+  const wanted = Math.max(0, Math.min(Math.round(discount), sum));
+  if (sum === 0 || wanted === 0) return lines.map(() => 0);
+
+  const shares = gross.map((v) => Math.floor((v * wanted) / sum));
+  let left = wanted - shares.reduce((a, b) => a + b, 0);
+  // Remainder to the largest line(s), biggest first, one shilling each.
+  const order = gross
+    .map((value, index) => ({ value, index }))
+    .sort((a, b) => b.value - a.value || a.index - b.index);
+  for (const { index } of order) {
+    if (left <= 0) break;
+    // Never discount a line below zero.
+    if (shares[index] < gross[index]) {
+      shares[index] += 1;
+      left -= 1;
+    }
+  }
+  return shares;
+}
+
+/**
  * Cart totals. VAT is *inside* the shelf price in Uganda, so it is extracted
  * rather than added: 118 000 at 18% contains 18 000 of tax, not 21 240.
+ *
+ * A discount comes off the shelf price *before* the tax is extracted, because
+ * that is what the law says: if a shop sells at 100 000 instead of 118 000, the
+ * 18% inside it is 15 254, not 18 000 of tax on a bill nobody paid.
  */
-export function cartTotals(lines: CartLine[]): CartTotals {
+export function cartTotals(lines: CartLine[], discount = 0): CartTotals {
+  const shares = allocateDiscount(lines, discount);
   const subtotal = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
   const count = lines.reduce((sum, line) => sum + line.quantity, 0);
-  const tax = lines.reduce((sum, line) => {
-    const lineTotal = line.unitPrice * line.quantity;
+  const applied = shares.reduce((a, b) => a + b, 0);
+  const tax = lines.reduce((sum, line, i) => {
+    const lineTotal = line.unitPrice * line.quantity - shares[i];
     const rate = line.product.tax_rate;
     return sum + (rate > 0 ? Math.round((lineTotal * rate) / (100 + rate)) : 0);
   }, 0);
-  return { subtotal, count, tax, total: subtotal };
+  return { subtotal, discount: applied, count, tax, total: subtotal - applied };
 }
 
 /** "Sack 50kg" → "Sack 50kg"; "Half Kg (500g)" → "Half Kg". */

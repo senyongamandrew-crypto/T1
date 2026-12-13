@@ -12,8 +12,15 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n/provider";
-import type { Permission, UserRole } from "@/lib/domain";
-import { can as canDo, denialMessage } from "@/lib/rbac";
+import { ROLE_META, type Permission, type UserRole } from "@/lib/domain";
+import {
+  denialMessage,
+  effectivePermissions,
+  type PermissionOverrides,
+} from "@/lib/rbac";
+import * as staffDb from "@/lib/db/staff";
+import type { Approval } from "@/lib/db/staff";
+import type { StaffSession } from "@/types/domain";
 import type { Branch, Business, UserRoleRecord } from "@/types/domain";
 import { getDb, getMeta, setMeta } from "@/lib/db";
 import { SESSION_META_KEY, defaultSession, seedIfNeeded, type DemoSession } from "@/lib/db/seed";
@@ -37,10 +44,33 @@ type SessionContextValue = {
   switchBusiness: (businessId: string) => Promise<void>;
   /** Re-reads businesses/branches/staff after onboarding or a settings edit. */
   refresh: () => Promise<void>;
-  /** Role-aware permission check. */
+  /** Role-aware permission check, with this person's overrides applied. */
   can: (permission: Permission) => boolean;
   /** Same, but toasts a clear denial message when the role is not allowed. */
   requirePermission: (permission: Permission) => boolean;
+  /** Everything this person may do — role plus per-staff exceptions. */
+  permissions: Set<Permission>;
+  /** The staff session currently open on this device, if any. */
+  activeSession: StaffSession | null;
+  /** True when the shop runs this device behind a PIN (shared counter phone). */
+  pinLocked: boolean;
+  /** Sign a person in with their own PIN — opens a session. */
+  signInWithPin: (staffId: string, pin: string) => Promise<boolean>;
+  /** Quick switch from an unlocked screen (demo switcher, trusted kiosk). */
+  switchStaff: (staffId: string, startedBy?: StaffSession["started_by"]) => Promise<boolean>;
+  /** Close the session on this device. */
+  signOutStaff: () => Promise<void>;
+  /**
+   * Ask for a manager's PIN to allow a restricted action. Resolves to the
+   * approval (who allowed it) or null when it was refused/cancelled.
+   */
+  approveWithManagerPin: (
+    permission: Permission,
+    pin: string,
+    opts?: { reason?: string | null },
+  ) => Promise<Approval | null>;
+  /** Re-read the open session after a shift close, sign-in or staff edit. */
+  refreshSession: () => Promise<void>;
 };
 
 const SessionContext = React.createContext<SessionContextValue | null>(null);
@@ -55,6 +85,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [branches, setBranches] = React.useState<Branch[]>([]);
   const [staffList, setStaffList] = React.useState<UserRoleRecord[]>([]);
   const [staff, setStaff] = React.useState<UserRoleRecord | null>(null);
+  const [activeSession, setActiveSession] = React.useState<StaffSession | null>(null);
 
   const load = React.useCallback(async () => {
     const db = getDb();
@@ -89,12 +120,26 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       .filter((b) => b.business_id === active.id && !b.deleted_at)
       .sort((a, b) => Number(b.is_default) - Number(a.is_default));
 
-    const me =
+    const storedPerson =
       team.find((u) => u.id === stored?.user_role_id) ??
       team.find((u) => u.role === (stored?.role ?? "owner")) ??
       team.find((u) => u.role === "owner") ??
       team[0] ??
       null;
+
+    /**
+     * The device remembers who was signed in *last*, not who it was first set up
+     * for. If the open session belongs to a colleague (they handed the phone
+     * over without signing out), that is who is at the till — and the role badge
+     * and every permission check follow them, not the old stored session.
+     */
+    const deviceForSession = stored?.device_id ?? defaultSession("owner").device_id;
+    const openSession = await staffDb.currentSession({
+      businessId: active.id,
+      deviceId: deviceForSession,
+    });
+    const me =
+      (openSession ? team.find((u) => u.id === openSession.staff_id) : null) ?? storedPerson;
 
     const br =
       brs.find((b) => b.id === stored?.branch_id) ??
@@ -117,6 +162,29 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setStaffList(team);
     setStaff(me);
     setSession(next);
+
+    /**
+     * The session on this device.
+     *
+     * A shop that runs a shared counter phone (`settings.shared_device`) gets no
+     * automatic session: the phone sits behind the PIN pad until somebody types
+     * theirs, which is the whole point. Every other shop restores the session it
+     * had, or opens one for the signed-in person so that the audit trail and the
+     * shift always have somebody to point at.
+     */
+    const device = next.device_id;
+    const shared = active.settings?.shared_device === true;
+    let open = openSession;
+    if (!open && me && !shared) {
+      open = await staffDb.startStaffSession({
+        businessId: active.id,
+        branchId: next.branch_id,
+        staff: me,
+        deviceId: device,
+        startedBy: "auto",
+      });
+    }
+    setActiveSession(open);
     if (stored?.business_id !== next.business_id || stored?.branch_id !== next.branch_id || stored?.user_role_id !== next.user_role_id) {
       await setMeta(SESSION_META_KEY, next);
     }
@@ -189,6 +257,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     [business?.id, businesses, load, persist, session?.device_id, t],
   );
 
+  /** The active branch, resolved once, for the session helpers below. */
+  const branch = branches.find((b) => b.id === session?.branch_id) ?? branches[0] ?? null;
+
   const setRole = React.useCallback(
     async (role: UserRole) => {
       const match = staffList.find((u) => u.role === role) ?? null;
@@ -196,21 +267,32 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         toast.error(t("err.permission"), { description: t("deny.generic") });
         return;
       }
+      // A role switch is a *session* switch: it is recorded, the previous
+      // session closes, and the new one says it came from the switcher rather
+      // than from a PIN. The demo switcher and a trusted kiosk share this path.
+      if (business?.id) {
+        await staffDb.startStaffSession({
+          businessId: business.id,
+          branchId: match.branch_id ?? branch?.id ?? "",
+          staff: match,
+          deviceId: session?.device_id ?? null,
+          startedBy: "switch",
+        });
+      }
       const base = session ?? defaultSession(role);
-      const next: DemoSession = {
+      await persist({
         ...base,
         role,
         view_as_role: role,
         user_role_id: match.id,
         branch_id: match.branch_id ?? base.branch_id,
-      };
-      await persist(next);
+      });
       setStaff(match);
       toast.success(t("role.signedInAs"), {
         description: t(`role.${role}Desc` as "role.ownerDesc"),
       });
     },
-    [session, staffList, persist, t],
+    [business?.id, branch?.id, session, staffList, persist, t],
   );
 
   const setBranch = React.useCallback(
@@ -225,6 +307,131 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   );
 
   const role: UserRole = session?.role ?? "owner";
+  const overrides: PermissionOverrides | null = staff?.permission_overrides ?? null;
+  /** Role plus this person's own exceptions — one set, every caller uses it. */
+  const permissions = React.useMemo(
+    () => effectivePermissions(role, overrides),
+    // `overrides` is a fresh object only when the staff row itself changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [role, staff?.id, staff?.permission_overrides],
+  );
+  const pinLocked = business?.settings?.shared_device === true;
+  const deviceId = session?.device_id ?? defaultSession("owner").device_id;
+
+  const refreshSession = React.useCallback(async () => {
+    if (!business?.id) {
+      setActiveSession(null);
+      return;
+    }
+    setActiveSession(await staffDb.currentSession({ businessId: business.id, deviceId }));
+  }, [business?.id, deviceId]);
+
+  /**
+   * Sign a person in with their own PIN.
+   *
+   * The PIN is checked against the stored hash (which also enforces the
+   * per-person attempt lockout) and the session opens in the same step, closing
+   * whatever session this device had.
+   */
+  const signInWithPin = React.useCallback(
+    async (staffId: string, pin: string): Promise<boolean> => {
+      if (!business?.id) return false;
+      try {
+        const person = staffList.find((u) => u.id === staffId) ?? (await getDb().users_roles.get(staffId));
+        const opened = await staffDb.signInWithPin({
+          businessId: business.id,
+          branchId: person?.branch_id ?? branch?.id ?? "",
+          staffId,
+          pin,
+          deviceId,
+        });
+        const fresh = await getDb().users_roles.get(staffId);
+        if (!fresh) return false;
+        const base = session ?? defaultSession(fresh.role);
+        await persist({
+          ...base,
+          role: fresh.role,
+          view_as_role: fresh.role,
+          user_role_id: fresh.id,
+          branch_id: opened.branch_id || base.branch_id,
+        });
+        setStaff(fresh);
+        setActiveSession(opened);
+        toast.success(t("rbac.signedInAs", { name: fresh.full_name }), {
+          description: t(ROLE_META[fresh.role].labelKey),
+        });
+        return true;
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : t("rbac.signInFailed"));
+        return false;
+      }
+    },
+    [business?.id, branch?.id, deviceId, session, persist, staffList, t],
+  );
+
+  /** Quick switch on an unlocked screen: no PIN, but still a session row. */
+  const switchStaff = React.useCallback(
+    async (staffId: string, startedBy: StaffSession["started_by"] = "switch"): Promise<boolean> => {
+      if (!business?.id) return false;
+      const person = staffList.find((u) => u.id === staffId) ?? (await getDb().users_roles.get(staffId));
+      if (!person || !person.is_active) {
+        toast.error(t("rbac.signInFailed"));
+        return false;
+      }
+      const opened = await staffDb.startStaffSession({
+        businessId: business.id,
+        branchId: person.branch_id ?? branch?.id ?? "",
+        staff: person,
+        deviceId,
+        startedBy,
+      });
+      const base = session ?? defaultSession(person.role);
+      await persist({
+        ...base,
+        role: person.role,
+        view_as_role: person.role,
+        user_role_id: person.id,
+        branch_id: opened.branch_id || base.branch_id,
+      });
+      setStaff(person);
+      setActiveSession(opened);
+      return true;
+    },
+    [business?.id, branch?.id, deviceId, session, persist, staffList, t],
+  );
+
+  const signOutStaff = React.useCallback(async () => {
+    if (!business?.id) return;
+    await staffDb.endStaffSession({ businessId: business.id, deviceId, reason: "signed_out" });
+    setActiveSession(null);
+    toast.success(t("rbac.signedOut"));
+  }, [business?.id, deviceId, t]);
+
+  /**
+   * Manager override. Whoever's PIN is typed is recorded as the approver — the
+   * cashier never picks a name from a list.
+   */
+  const approveWithManagerPin = React.useCallback(
+    async (permission: Permission, pin: string, opts?: { reason?: string | null }) => {
+      if (!business?.id || !staff) return null;
+      try {
+        return await staffDb.approveWithPin({
+          businessId: business.id,
+          branchId: branch?.id ?? "",
+          pin,
+          permission,
+          requestedBy: { id: staff.id, full_name: staff.full_name },
+          deviceId,
+          sessionId: activeSession?.id ?? null,
+          reason: opts?.reason ?? null,
+        });
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : t("rbac.approvalFailed"));
+        return null;
+      }
+    },
+    [business?.id, branch?.id, staff, deviceId, activeSession?.id, t],
+  );
 
   const value = React.useMemo<SessionContextValue>(() => {
     const branch = branches.find((b) => b.id === session?.branch_id) ?? branches[0] ?? null;
@@ -244,15 +451,25 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       setBranch,
       switchBusiness,
       refresh,
-      can: (p) => canDo(role, p),
+      can: (p) => permissions.has(p),
+      permissions,
+      activeSession,
+      pinLocked,
+      signInWithPin,
+      switchStaff,
+      signOutStaff,
+      approveWithManagerPin,
+      refreshSession,
       requirePermission: (p) => {
-        if (canDo(role, p)) return true;
+        if (permissions.has(p)) return true;
         toast.error(t("err.permission"), { description: denialMessage(p, t) });
         return false;
       },
     };
   }, [
     ready, error, businesses, business, branches, session, staff, staffList, role,
+    permissions, activeSession, pinLocked, signInWithPin, switchStaff, signOutStaff,
+    approveWithManagerPin, refreshSession,
     setRole, setBranch, switchBusiness, refresh, t,
   ]);
 

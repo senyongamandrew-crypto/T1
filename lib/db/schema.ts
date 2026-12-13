@@ -24,8 +24,12 @@ export const DB_NAME = "hax_v1";
  * rate was, for what, between which dates) and `tax_postings` (the ledger rows a
  * sale or purchase wrote). Both additive; no existing store changes shape, so a
  * phone upgrade keeps every row it had.
+ * v12 adds `staff_sessions` — who was signed in on which device, from when to
+ * when. Additive again: a phone on v11 gains the store with every row intact,
+ * and the session record starts with the first person who signs in after the
+ * upgrade.
  */
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 /** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
 export const STORES = {
@@ -93,6 +97,15 @@ export const STORES = {
    */
   tax_postings:
     "id, business_id, branch_id, source_type, source_id, direction, posted_at, period, rule_id, [business_id+period], [business_id+posted_at], [branch_id+posted_at], [source_type+source_id]",
+  /**
+   * v12: one row per person per stretch of time on a device.
+   *
+   * Indexed by device so "is anyone signed in here?" is one read, and by staff so
+   * "what did this cashier do today?" is a range scan. The table is append-only
+   * in practice: a session ends (ended_at set), it is never deleted.
+   */
+  staff_sessions:
+    "id, business_id, branch_id, staff_id, device_id, started_at, ended_at, [business_id+started_at], [staff_id+started_at], [device_id+started_at]",
   /** v9: an agent's float, from opening count to cash-up. */
   float_shifts:
     "id, business_id, branch_id, status, opened_at, [branch_id+opened_at], [business_id+status]",
@@ -161,6 +174,7 @@ export const SYNCABLE_TABLES: TableName[] = [
   "efris_tax_records",
   "tax_rules",
   "tax_postings",
+  "staff_sessions",
   "escrow_transactions",
   "shifts",
   "service_tickets",
@@ -200,7 +214,13 @@ export const STORES_V10: Record<string, string | null> = Object.fromEntries(
 );
 
 /** v11: tax rules and tax postings. Additive — no existing store changes. */
-export const STORES_V11 = { ...STORES } as Record<string, string | null>;
+export const STORES_V11: Record<string, string | null> = Object.fromEntries(
+  // Frozen once v12 arrived: a v11 phone must not be handed the session store.
+  Object.entries(STORES).filter(([store]) => store !== "staff_sessions"),
+);
+
+/** v12: staff sessions (access control + shift accountability). Additive. */
+export const STORES_V12 = { ...STORES } as Record<string, string | null>;
 
 export function buildStores(db: Dexie) {
   return STORES;

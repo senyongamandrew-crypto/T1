@@ -1,4 +1,4 @@
-import { ShieldCheck, ShieldHalf, UserRound } from "lucide-react";
+import { Boxes, ClipboardCheck, ShieldCheck, ShieldHalf, UserRound } from "lucide-react";
 import type { UserRole } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +14,14 @@ const ROLE_STYLE: Record<UserRole, { className: string; Icon: typeof ShieldCheck
   cashier: {
     className: "bg-secondary text-secondary-foreground border-border",
     Icon: UserRound,
+  },
+  stock_clerk: {
+    className: "bg-warning/12 text-warning border-warning/30",
+    Icon: Boxes,
+  },
+  auditor: {
+    className: "bg-muted text-muted-foreground border-border",
+    Icon: ClipboardCheck,
   },
 };
 

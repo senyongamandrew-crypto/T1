@@ -25,7 +25,21 @@ import type {
 } from "@/types/domain";
 
 type Staff = { id: string; full_name: string };
-type Ctx = { business_id: string; branch_id: string; staff: Staff; role: UserRole };
+/**
+ * The actor context every write carries.
+ *
+ * `session_id` and `device_id` are optional so that existing callers keep
+ * working, but the app always passes them: a shift closed at 17:40 must name the
+ * session it was closed in, not only the person.
+ */
+type Ctx = {
+  business_id: string;
+  branch_id: string;
+  staff: Staff;
+  role: UserRole;
+  device_id?: string | null;
+  session_id?: string | null;
+};
 
 const nowIso = () => new Date().toISOString();
 
@@ -75,7 +89,10 @@ function auditRow(args: {
     before: args.before ?? null,
     after: args.after ?? null,
     reason: args.reason ?? null,
-    device_id: null,
+    device_id: ctx.device_id ?? null,
+    session_id: ctx.session_id ?? null,
+    approved_by: null,
+    approved_by_name: null,
     ip: null,
     created_at: nowIso(),
     sync_status: "pending",
@@ -315,6 +332,9 @@ export async function openShift(args: Ctx & { opening_float: number }): Promise<
     variance_reason: null,
     status: "open",
     closed_by_role: null,
+    session_id: args.session_id ?? null,
+    opened_session_id: args.session_id ?? null,
+    closed_session_id: null,
     note: null,
     sync_status: "pending",
     version: 1,
@@ -330,7 +350,7 @@ export async function openShift(args: Ctx & { opening_float: number }): Promise<
     table_name: "shifts",
     record_id: id,
     entity_label: `Shift opened with float UGX ${shift.opening_float.toLocaleString()}`,
-    after: { opening_float: shift.opening_float },
+    after: { opening_float: shift.opening_float, session_id: shift.session_id },
   });
 
   await db.transaction("rw", db.shifts, db.audit_logs, db.outbox, async () => {
@@ -382,6 +402,8 @@ export async function closeShift(args: Ctx & {
     momo_variance: momoVariance,
     variance_reason: args.reason?.trim() || null,
     status: flagged ? "flagged" : "closed",
+    session_id: args.session_id ?? args.shift.session_id ?? null,
+    closed_session_id: args.session_id ?? null,
     updated_at: at,
     version: args.shift.version + 1,
   };
@@ -400,6 +422,7 @@ export async function closeShift(args: Ctx & {
       variance: verdict.amount,
       momo_variance: momoVariance,
       status: updated.status,
+      session_id: updated.closed_session_id,
     },
     reason: args.reason?.trim() || (flagged ? "No reason given at close" : null),
   });
