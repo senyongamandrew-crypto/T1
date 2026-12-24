@@ -25,6 +25,11 @@ const basePath = (process.env.HAX_BASE_PATH ?? "").replace(/\/+$/, "");
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // The dev server is reached through a preview proxy on another origin, so HMR
+  // and `/_next/*` are cross-origin requests. Declaring the proxy host keeps the
+  // preview working and silences Next's cross-origin warning; production is
+  // unaffected.
+  allowedDevOrigins: ["*.e2b.app"],
   poweredByHeader: false,
   ...(basePath ? { basePath } : {}),
   // Exposed to the browser bundle so client code can prefix its own absolute

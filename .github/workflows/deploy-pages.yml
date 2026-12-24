@@ -63,6 +63,17 @@ jobs:
       - name: Export the PWA under the Pages sub-path
         run: npm run build:static
 
+      # The Hub Control Panel is a separate product with its own bundle, built by
+      # esbuild from `hub/` and dropped beside the shop app at `/hub/`. It imports
+      # nothing from `app/`, `lib/` or `components/`; if it ever did, the bundle
+      # budget check in `scripts/build-hub.mjs` would fail the build.
+      - name: Build the Hub Control Panel
+        run: |
+          npm run build:hub:static
+          mkdir -p out/hub
+          cp hub-static/index.html hub-static/hub.js hub-static/hub.css out/hub/
+          cp hub-static/README.txt out/hub/README.txt
+
       # Pages runs Jekyll by default, which drops paths starting with `_` — that
       # is every `_next/` asset. This file switches it off.
       - name: Disable Jekyll

@@ -34,14 +34,14 @@ export default function manifest(): MetadataRoute.Manifest {
     launch_handler: { client_mode: "navigate-existing" },
     orientation: "portrait",
     background_color: "#FBFAF7",
-    theme_color: "#0E1317",
+    theme_color: "#2BA9E1",
     lang: "en-UG",
     dir: "ltr",
     categories: ["business", "finance", "productivity"],
     icons: [
       { src: withBasePath("/icon-192.png"), sizes: "192x192", type: "image/png", purpose: "any" },
       { src: withBasePath("/icon-512.png"), sizes: "512x512", type: "image/png", purpose: "any" },
-      { src: withBasePath("/icon-512.png"), sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: withBasePath("/icon-maskable-512.png"), sizes: "512x512", type: "image/png", purpose: "maskable" },
       { src: withBasePath("/icon.svg"), sizes: "any", type: "image/svg+xml" },
     ],
     shortcuts: [

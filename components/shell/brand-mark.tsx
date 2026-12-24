@@ -3,60 +3,130 @@
 import { cn } from "@/lib/utils";
 import { useSession } from "@/components/providers/session-provider";
 import type { Business } from "@/types/domain";
+import {
+  HAX_BLUE,
+  HAX_BOX,
+  HAX_ICON_PLACEMENT,
+  HAX_PRIMITIVES,
+  HAX_YELLOW,
+  type HaxPrimitive,
+} from "./hax-art";
 
 /**
- * Hax mark: a forest-green tile with a white monogram.
+ * The Hax mark, drawn from the same geometry as the installed app's icon.
  *
- * Drawn with CSS only, so it costs zero network bytes and stays crisp at every
- * size (PWA icon, header, splash). No glow, no gradient — it should look
- * stamped, like the shop's own rubber stamp.
+ * `scripts/brand-source.mjs` owns the drawing; `npm run brand:assets` writes the
+ * SVG files, the PNG icon set *and* the primitives below, so the smile in the
+ * sidebar is the same curve as the one on a home screen. Nothing here is
+ * hand-fitted — an inline mark also means no request, no flash of a missing
+ * image, and crisp edges on any display.
+ */
+
+const TILE = 512;
+/** Corner radius of the icon tile, in the 512 grid the app icon is drawn on. */
+const TILE_RADIUS = 112;
+
+/** Draw a subset of the mark: `hax` + smile, or the whole lockup with `pos`. */
+function Art({ letter, part }: { letter: string; part?: HaxPrimitive["part"] }) {
+  return (
+    <>
+      {HAX_PRIMITIVES.filter((p) => !part || p.part === part).map((p, i) => {
+        const stroke = p.role === "smile" ? HAX_YELLOW : letter;
+        return p.kind === "circle" ? (
+          <circle
+            key={i}
+            cx={p.cx}
+            cy={p.cy}
+            r={p.r}
+            stroke={stroke}
+            strokeWidth={p.width}
+            transform={p.transform}
+          />
+        ) : (
+          <path
+            key={i}
+            d={p.d}
+            stroke={stroke}
+            strokeWidth={p.width}
+            transform={p.transform}
+          />
+        );
+      })}
+    </>
+  );
+}
+
+/** The icon files' own placement, so the inline tile matches them exactly. */
+const IN_TILE = `translate(${HAX_ICON_PLACEMENT.tx} ${HAX_ICON_PLACEMENT.ty}) scale(${HAX_ICON_PLACEMENT.scale})`;
+
+/**
+ * The square mark: the app icon, inline.
+ *
+ * Used wherever a tile is needed — the sidebar, the control panel, a business
+ * with no logo of its own — so the thing on the home screen and the thing in the
+ * header are recognisably one app.
  */
 export function BrandMark({
   size = 36,
   className,
-  showPulse = false,
 }: {
   size?: number;
   className?: string;
-  showPulse?: boolean;
 }) {
   return (
-    <span
-      className={cn("relative inline-flex shrink-0 items-center justify-center", className)}
-      style={{ width: size, height: size }}
+    <svg
+      viewBox={`0 0 ${TILE} ${TILE}`}
+      width={size}
+      height={size}
       aria-hidden
+      focusable="false"
+      className={cn("block shrink-0", className)}
     >
-      {showPulse && (
-        <span className="absolute inset-0 rounded-md ring-1 ring-brand/40" />
-      )}
-      <span
-        className="relative flex items-center justify-center rounded-md bg-brand text-brand-foreground"
-        style={{ width: size, height: size }}
+      <rect width={TILE} height={TILE} rx={TILE_RADIUS} fill={HAX_BLUE} />
+      <g
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        transform={IN_TILE}
       >
-        <span
-          className="font-display font-extrabold leading-none tracking-tighter"
-          style={{ fontSize: size * 0.54 }}
-        >
-          H
-        </span>
-      </span>
-    </span>
+        <Art letter="#FFFFFF" />
+      </g>
+    </svg>
   );
 }
 
-export function BrandLockup({ compact = false }: { compact?: boolean }) {
+/**
+ * The horizontal lockup, for a light surface or a dark one.
+ *
+ * Sized by height: the wordmark's own proportions set the width, so it never
+ * stretches. `part="hax"` drops the `pos`, which is what a narrow sidebar or a
+ * small header can carry without the last three letters turning into a smudge.
+ */
+export function HaxWordmark({
+  height = 34,
+  tone = "color",
+  part,
+  className,
+}: {
+  height?: number;
+  tone?: "color" | "white";
+  part?: HaxPrimitive["part"];
+  className?: string;
+}) {
+  const { x, y, w, h } = HAX_BOX;
   return (
-    <div className="flex items-center gap-2.5">
-      <BrandMark size={compact ? 32 : 38} />
-      <div className="leading-none">
-        <div className="font-display text-[19px] font-bold tracking-tight">hax</div>
-        {!compact && (
-          <div className="mt-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-            Shop ledger
-          </div>
-        )}
-      </div>
-    </div>
+    <svg
+      viewBox={`${x} ${y} ${w} ${h}`}
+      height={height}
+      width={(height * w) / h}
+      role="img"
+      aria-label={part === "hax" ? "Hax" : "Hax POS"}
+      className={cn("block shrink-0 overflow-visible", className)}
+    >
+      <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+        <Art letter={tone === "white" ? "#FFFFFF" : HAX_BLUE} part={part} />
+      </g>
+    </svg>
   );
 }
 

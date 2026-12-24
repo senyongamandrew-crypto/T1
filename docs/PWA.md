@@ -49,7 +49,7 @@ find it again.
 | Piece | Where | Why it matters |
 | --- | --- | --- |
 | Manifest | `app/manifest.ts` → `/manifest.webmanifest` | `name`, `short_name`, `start_url: /home`, `scope: /`, `display: standalone`, theme and background colours, maskable icon, `prefer_related_applications: false`, `launch_handler: navigate-existing` |
-| Icons | `public/icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, `icon.svg` | 192 + 512 (one maskable) is the minimum Chrome accepts; 180 is what iOS uses |
+| Icons | `public/icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `icon.svg`, `favicon-32.png` | 192 + 512 (one maskable) is the minimum Chrome accepts; 180 is what iOS uses; all of them are rendered by `npm run brand:assets` from `scripts/brand-source.mjs` |
 | Service worker | `public/sw.js` | Pre-caches `/home`, `/sell`, `/stock`, `/ledgers`, `/growth`, `/offline`, the manifest and the icons — the installed app opens with no signal |
 | Registration | `components/providers/sw-registrar.tsx` | Registers `/sw.js` at scope `/`, production only (a stale shell would hide HMR in dev) |
 | Install UI | `components/pwa/install-prompt.tsx` | Captures `beforeinstallprompt`, drops the strip once installed, gives iOS the Share steps |

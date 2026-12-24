@@ -212,7 +212,7 @@ The target device is a 1–2 GB Android on 3G.
 | `scripts/check-i18n.ts` | registry ↔ loaders ↔ JSON agree, no invented keys, `{placeholder}` parity, no dead keys, no hardcoded receipt/reminder English, coverage badge is truthful, and `--todo <code>` prints the next keys to translate |
 | `scripts/check-db.ts` | seeds a real (fake) IndexedDB, runs every query shape the UI uses, then drains the sync queue and asserts the conflict survives — and that it left a health report for the platform |
 | `scripts/check-platform.ts` | the governance surface: 5 tables, 7 enums, one policy per verb that only a platform helper can satisfy, the Dexie mirrors, all 20 guarded write paths, and a live run proving a suspended shop cannot sell/expense/repay/receive/edit while a maintenance window still takes an emergency cash sale |
-| `scripts/make-icons.mjs` | renders the PWA icon set from one SVG |
+| `scripts/brand-source.mjs` · `brand-assets.mjs` | the wordmark, smile and tile as geometry — and the only thing that draws them: SVG, the PNG icon set, the React mark and the Hub tile all come from it |
 
 These exist because the interesting failures in an offline app are data
 failures, and they reproduce faster in Node than in a browser.
