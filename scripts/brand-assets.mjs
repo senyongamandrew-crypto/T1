@@ -19,6 +19,7 @@
  *   public/apple-touch-icon.png          180px, iOS adds its own rounding
  *   public/favicon-32.png                32px tab icon, from the compact tile
  *   docs/brand/hax-wordmark.png          the lockup for the README and slides
+ *   docs/brand/hax-brand-sheet.png       lockup + tile + the mark at 96/64/48/32
  *   components/shell/hax-art.ts          the same primitives, typed, for React
  *   hub/src/ui/brand.ts                  the tile for the Hub's own template layer
  */
@@ -82,6 +83,36 @@ await sharp(Buffer.from(lockupSvg({ tone: "color", padding: 24 })), { density: 3
   .png({ compressionLevel: 9 })
   .toFile(path.join(docs, "hax-wordmark.png"));
 console.log("  wrote docs/brand/hax-wordmark.png");
+
+/**
+ * One sheet for the whole identity: the lockup, the app tile, and the compact
+ * mark at the sizes a tab, a task switcher and a header actually ask for. It is
+ * generated rather than assembled by hand, so it cannot show a retired mark.
+ */
+const sheetLockup = await sharp(Buffer.from(lockupSvg({ padding: 16 })))
+  .resize({ height: 260 })
+  .png()
+  .toBuffer();
+const sheetTile = await sharp(Buffer.from(iconSvg())).resize(220, 220).png().toBuffer();
+const smallMarks = [];
+let left = 340;
+for (const size of [96, 64, 48, 32]) {
+  smallMarks.push({
+    input: await sharp(Buffer.from(markSvg())).resize(size, size).png().toBuffer(),
+    top: 490 - size / 2,
+    left,
+  });
+  left += size + 28;
+}
+await sharp({ create: { width: 800, height: 680, channels: 3, background: "#FFFFFF" } })
+  .composite([
+    { input: sheetLockup, top: 70, left: 60 },
+    { input: sheetTile, top: 380, left: 60 },
+    ...smallMarks,
+  ])
+  .png({ compressionLevel: 9 })
+  .toFile(path.join(docs, "hax-brand-sheet.png"));
+console.log("  wrote docs/brand/hax-brand-sheet.png");
 
 /* -------------------------------------------------------------------------- */
 /*  The typed primitives the React shell draws                                */
