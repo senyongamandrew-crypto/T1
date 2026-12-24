@@ -195,13 +195,33 @@ hard-coded in the components.
 │   └── seed.sql                      # Postgres demo tenant
 │
 ├── types/domain.ts                   # row shapes shared by both databases
-├── scripts/                          # icon renderer + headless QA
+├── scripts/                          # brand renderer + headless QA
 └── public/                           # icons, service worker
 ```
 
 **Rule of thumb:** `app/` routes, `features/` screens, `components/` chrome,
 `lib/` logic. A feature never imports another feature — only `lib/` and
 `components/`.
+
+---
+
+## The mark
+
+<p align="center">
+  <img src="docs/brand/hax-wordmark.png" alt="hax pos" width="380">
+</p>
+
+Lowercase `hax` in sky blue (`#2BA9E1`), monoline with round terminals; a yellow
+crescent (`#F5CE2E`) tucked under `ha` that reads as a smile and as the till's
+"paid" stamp; `pos` in the same blue, smaller and lighter, sitting in the
+lower-right pocket of the `x`. On a home screen it is the same drawing in white
+on a blue tile.
+
+It is geometry, not a file someone exported: `scripts/brand-source.mjs` holds the
+letters, the smile and the tile, and `npm run brand:assets` renders every surface
+from it — the SVG lockups in `public/brand/`, the PNG icon set the browser
+installs, the asset in this README, and the inline marks the shop shell and the
+Hub draw. Change a curve once and it changes everywhere, at every size.
 
 ---
 

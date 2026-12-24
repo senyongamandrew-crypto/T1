@@ -22,7 +22,7 @@
  * VERSION is bumped whenever the shell list or the strategy changes; the activate
  * handler then deletes every cache that does not start with it.
  */
-const VERSION = "hax-v3";
+const VERSION = "hax-v4";
 const SHELL_CACHE = `${VERSION}-shell`;
 const STATIC_CACHE = `${VERSION}-static`;
 

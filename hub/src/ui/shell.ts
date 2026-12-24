@@ -10,6 +10,7 @@ import { ROLE_LABEL } from "../core/hub";
 import type { HubState, Screen } from "../state/store";
 import { cls, html, initialsOf, Raw } from "./dom";
 import { icon, raw } from "./components";
+import { brandTile } from "./brand";
 
 const NAV: { screen: Screen; label: string; short: string; icon: string }[] = [
   { screen: "overview", label: "Overview", short: "Home", icon: "overview" },
@@ -35,13 +36,7 @@ export function navCount(state: HubState, screen: Screen): number | null {
 }
 
 export function brandMark(size = 34): Raw {
-  return html`<span class="brandmark" style="--size:${size}px" aria-hidden="true">
-  <svg viewBox="0 0 32 32" width="${size}" height="${size}">
-    <rect x="1.5" y="1.5" width="29" height="29" rx="8.5" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".45"/>
-    <path d="M9 8.5v15M23 8.5v15M9 16h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
-    <circle cx="23" cy="8.5" r="2.4" fill="var(--signal)"/>
-  </svg>
-</span>`;
+  return html`<span class="brandmark" style="--size:${size}px" aria-hidden="true">${raw(brandTile(size))}</span>`;
 }
 
 /* -------------------------------------------------------------------------- */

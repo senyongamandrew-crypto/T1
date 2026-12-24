@@ -13,6 +13,7 @@ import { cn, initialsOf } from "@/lib/utils";
 import { visibleNav } from "./nav-items";
 import { useModules } from "@/lib/hooks/use-modules";
 import { BusinessSwitcher } from "./business-switcher";
+import { HaxWordmark } from "./brand-mark";
 import { LanguagePicker } from "./language-picker";
 import { RoleBadge } from "./role-badge";
 
@@ -48,8 +49,8 @@ export function SideNav() {
       {/* Brand + tenant switcher */}
       <div className="border-b border-sidebar-border px-3 py-3">
         <div className="mb-2 flex items-center justify-between px-1.5">
-          <div className="flex items-baseline gap-1.5">
-            <span className="font-display text-[21px] font-bold tracking-tight text-sidebar-foreground">hax</span>
+          <div className="flex items-center gap-2">
+            <HaxWordmark height={30} part="hax" />
             <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-sidebar-muted">
               {t("common.tagline")}
             </span>

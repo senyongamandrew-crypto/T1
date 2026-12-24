@@ -27,3 +27,6 @@ yarn-error.log*
 .vercel
 .turbo
 coverage/
+
+# Download bundles built for the user, not sources.
+*.zip

@@ -20,8 +20,11 @@ export const metadata: Metadata = {
   },
   formatDetection: { telephone: false },
   icons: {
-    icon: [{ url: withBasePath("/icon.svg"), type: "image/svg+xml" }],
-    apple: [{ url: withBasePath("/icon-192.png"), sizes: "192x192" }],
+    icon: [
+      { url: withBasePath("/icon.svg"), type: "image/svg+xml" },
+      { url: withBasePath("/favicon-32.png"), sizes: "32x32", type: "image/png" },
+    ],
+    apple: [{ url: withBasePath("/apple-touch-icon.png"), sizes: "180x180" }],
   },
 };
 

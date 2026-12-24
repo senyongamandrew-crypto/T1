@@ -76,7 +76,9 @@ section("The icons are the size they claim");
 for (const [file, expected] of [
   ["public/icon-192.png", 192],
   ["public/icon-512.png", 512],
+  ["public/icon-maskable-512.png", 512],
   ["public/apple-touch-icon.png", 180],
+  ["public/favicon-32.png", 32],
 ] as const) {
   const size = exists(file) ? pngSize(file) : null;
   ok(
@@ -86,6 +88,47 @@ for (const [file, expected] of [
   );
 }
 ok("an SVG icon is offered for the tab", exists("public/icon.svg"));
+
+section("The mark comes from one place");
+/*
+ * Every surface draws the same geometry: the SVG files, the PNG set, the React
+ * mark in the shell and the Hub's tile. The one failure this cannot catch by
+ * eye is a mark that drifts, so the paths in the icon file are checked against
+ * the generated React primitives — if someone edits one and forgets to run
+ * `npm run brand:assets`, the build says so.
+ */
+ok(
+  "one geometry module draws every mark",
+  exists("scripts/brand-source.mjs") && !exists("scripts/make-icons.mjs"),
+);
+for (const file of [
+  "public/brand/hax-wordmark.svg",
+  "public/brand/hax-wordmark-white.svg",
+  "public/brand/hax-icon.svg",
+  "public/brand/hax-mark.svg",
+]) {
+  ok(`${file.replace("public/brand/", "")} exists`, exists(file));
+}
+const tileSvg = read("public/icon.svg");
+const iconPaths = [...tileSvg.matchAll(/<path d="([^"]+)"/g)].map((m) => m[1]);
+const reactArt = read("components/shell/hax-art.ts");
+ok(
+  "the inline React mark is generated from the icon's own paths",
+  iconPaths.length >= 8 && iconPaths.every((d) => reactArt.includes(JSON.stringify(d))),
+  `${iconPaths.length} paths`,
+);
+ok(
+  "the Hub draws the same tile",
+  iconPaths.length > 0 && read("hub/src/ui/brand.ts").includes(iconPaths[0]),
+);
+ok(
+  "the theme colour is the tile blue",
+  /theme_color: "#2BA9E1"/.test(manifest) && tileSvg.includes("#2BA9E1"),
+);
+ok(
+  "the maskable entry points at the full-bleed icon, not the rounded one",
+  /icon-maskable-512\.png/.test(manifest) && /purpose: "maskable"/.test(manifest),
+);
 
 section("The service worker");
 const sw = read("public/sw.js");
