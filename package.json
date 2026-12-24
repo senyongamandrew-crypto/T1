@@ -30,6 +30,7 @@
     "check:platform": "tsx scripts/check-platform.ts",
     "check:control": "tsx scripts/check-control.ts",
     "build:static": "HAX_STATIC=1 next build",
+    "pack:app": "node scripts/pack-app.mjs",
     "check:pwa": "tsx scripts/check-pwa.ts",
     "check:tax": "tsx scripts/check-tax.ts",
     "check:rbac": "tsx scripts/check-rbac.ts",
