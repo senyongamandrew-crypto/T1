@@ -20,6 +20,16 @@
  *
  *   npx tsx scripts/check-features.ts
  */
+import fs from "node:fs";
+import path from "node:path";
+import {
+  applyCategoryPreset,
+  isFeatureEnabled,
+  migrateFeatureConfig,
+  setFeature,
+  toggleFeature,
+  type ShopFeatureConfig,
+} from "../lib/features/config";
 import {
   CATEGORY_IDS,
   CATEGORY_PRESETS,
@@ -179,6 +189,102 @@ ok("unknown keys are dropped, known ones kept in registry order", (() => {
   return cleaned.length === 2 && cleaned[0] === "barcode_scanning" && cleaned[1] === "fast_pin_switch";
 })());
 ok("a non-array sanitises to nothing", sanitiseFeatures("barcode_scanning").length === 0 && sanitiseFeatures(null).length === 0);
+
+section("The switch hides, it never deletes");
+const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), "utf8");
+/** Source with comments stripped: prose about stock is not a query against it. */
+const code = (file: string) =>
+  read(file)
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "")
+    .replace(/\/\/.*$/gm, "");
+
+const writer = code("lib/db/features.ts");
+const configSource = code("lib/features/config.ts");
+const hookSource = code("lib/hooks/use-features.ts");
+ok("no delete anywhere in the feature writer", !/\.(delete|bulkDelete|clear)\(/.test(writer));
+ok("no delete anywhere in the feature config", !/\.(delete|bulkDelete|clear)\(/.test(configSource));
+ok(
+  "the writer never reaches for a stock, ticket or sales table",
+  !/\b(products|product_units|stock_levels|stock_batches|stock_movements|sales|sale_items|service_tickets|float_shifts|customers_credit_ledger)\b/.test(
+    writer,
+  ),
+);
+
+const base: ShopFeatureConfig = {
+  categoryId: "retail",
+  enabledFeatures: ["barcode_scanning"],
+  updatedAt: "2026-01-01T00:00:00.000Z",
+};
+const flipped = toggleFeature(base, "weight_selling", "2026-01-02T00:00:00.000Z");
+const changedKeys = new Set(
+  [...Object.keys(base), ...Object.keys(flipped)].filter(
+    (key) =>
+      (base as unknown as Record<string, unknown>)[key] !==
+      (flipped as unknown as Record<string, unknown>)[key],
+  ),
+);
+ok(
+  "a toggle changes enabledFeatures (and its stamp) — nothing else",
+  changedKeys.size === 2 && changedKeys.has("enabledFeatures") && changedKeys.has("updatedAt"),
+  [...changedKeys].join(", "),
+);
+ok("the original config is not mutated by a toggle", base.enabledFeatures.join() === "barcode_scanning");
+
+section("The gate is asked in one place");
+/** The body of `useFeature` alone — the switchboard also asks "is it on?" elsewhere. */
+const useFeatureBody = hookSource.slice(
+  hookSource.indexOf("export function useFeature("),
+  hookSource.indexOf("export type FeatureState"),
+);
+ok("useFeature() answers through isFeatureEnabled()", /isFeatureEnabled\(config, key\)/.test(useFeatureBody));
+ok(
+  "the storage layer exposes the same answer to non-React callers",
+  /export function featureOn/.test(writer) && /isFeatureEnabled\(/.test(writer),
+);
+
+const gated: ShopFeatureConfig = { ...base, enabledFeatures: ["barcode_scanning"], entitledFeatures: [] };
+ok("an empty allow-list hides everything", !isFeatureEnabled(gated, "barcode_scanning"));
+ok(
+  "an omitted allow-list hides nothing",
+  isFeatureEnabled({ ...base, enabledFeatures: ["barcode_scanning"] }, "barcode_scanning"),
+);
+ok(
+  "a plan cannot switch a feature on the owner does not own",
+  setFeature(gated, "weight_selling", true) === gated,
+);
+
+section("Every shop gets a switchboard");
+ok("a shop with no config is seeded from its trade", migrateFeatureConfig(undefined, "salon").migrated === true);
+ok(
+  "…and the seed is the preset, not an empty list",
+  migrateFeatureConfig(undefined, "salon").config.enabledFeatures.join() === applyCategoryPreset("salon").join(),
+);
+ok(
+  "an existing config is not rewritten on boot",
+  migrateFeatureConfig(
+    { categoryId: "retail", enabledFeatures: ["barcode_scanning"], updatedAt: "2026-01-01T00:00:00.000Z" },
+    "retail",
+  ).migrated === false,
+);
+ok(
+  "an owner who switched everything off is left alone",
+  migrateFeatureConfig(
+    { categoryId: "retail", enabledFeatures: [], updatedAt: "2026-01-01T00:00:00.000Z" },
+    "retail",
+  ).config.enabledFeatures.length === 0,
+);
+ok(
+  "a change of trade re-seeds the switches",
+  migrateFeatureConfig(
+    { categoryId: "retail", enabledFeatures: ["barcode_scanning"], updatedAt: "2026-01-01T00:00:00.000Z" },
+    "pharmacy",
+  ).config.enabledFeatures.join() === applyCategoryPreset("pharmacy").join(),
+);
+ok(
+  "the session provider seeds before anything reads a feature",
+  /ensureFeatureConfig\(/.test(read("components/providers/session-provider.tsx")),
+);
 
 console.log(failures === 0 ? "\n✅ feature registry: all checks passed" : `\n❌ feature registry: ${failures} failure(s)`);
 process.exit(failures === 0 ? 0 : 1);

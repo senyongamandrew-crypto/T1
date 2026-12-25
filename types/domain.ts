@@ -20,6 +20,7 @@ import type {
   UserRole,
 } from "@/lib/domain";
 import type { TaxBasis, TaxClass, TaxScope } from "@/lib/tax/engine";
+import type { ShopFeatureConfig } from "@/lib/features/config";
 
 /** Every mutable, syncable row carries this block. */
 export type SyncColumns = {
@@ -96,6 +97,13 @@ export type BusinessSettings = {
    * build opening a newer settings blob simply shows fewer panels.
    */
   addons?: string[];
+  /**
+   * The shop's feature switchboard: the fifteen features the owner switched on
+   * and the allow-list the plan entitles. Absent on a shop that predates the
+   * registry — `ensureFeatureConfig()` seeds it from the category on load, and a
+   * switch only ever hides UI, never deletes a row.
+   */
+  featureConfig?: ShopFeatureConfig;
   /** True once the wizard has been completed (or explicitly skipped). */
   onboarding_complete?: boolean;
   /**
