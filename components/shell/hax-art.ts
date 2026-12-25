@@ -29,8 +29,8 @@ export const HAX_BOX = { x: -13.5, y: -165.5, w: 296, h: 225 } as const;
 /** Where the lockup sits inside the 512 square of the app icon. */
 export const HAX_ICON_PLACEMENT = { tx: 116.411, ty: 307.005, scale: 1.038 } as const;
 
-export const HAX_BLUE = "#2BA9E1";
-export const HAX_YELLOW = "#F5CE2E";
+export const HAX_BLUE = "#2CA9E1";
+export const HAX_YELLOW = "#F5C518";
 
 export const HAX_PRIMITIVES: readonly HaxPrimitive[] = [
   { kind: "path", width: 27, role: "letter", part: "hax", d: "M0 -138.5 L0 -13.5" },

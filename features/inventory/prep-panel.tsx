@@ -133,7 +133,7 @@ export function PrepPanel() {
 
       <section className="hax-card space-y-2">
         <h3 className="flex items-center gap-2 text-[13px] font-semibold">
-          <TriangleAlert className="size-4 text-amber-600" /> Check pantry / reconcile
+          <TriangleAlert className="size-4 text-warning" /> Check pantry / reconcile
         </h3>
         <p className="text-[11px] text-muted-foreground">
           Raw materials at or below zero. The till never blocks on these — a sale that cannot happen because

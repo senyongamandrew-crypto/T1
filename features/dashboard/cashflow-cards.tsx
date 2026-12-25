@@ -160,7 +160,7 @@ export function CashflowCards({
       {/* Credit is a receivable, so it gets its own rule ----------------- */}
       <Link
         href="/ledgers"
-        className="flex items-center gap-3 border-t border-border bg-warning/[0.05] px-3.5 py-3 transition-colors hover:bg-warning/[0.09]"
+        className="flex items-center gap-3 border-t border-warning/35 bg-warning/[0.12] px-3.5 py-3 transition-colors hover:bg-warning/[0.16]"
       >
         <HandCoins className="size-4 shrink-0 text-warning" aria-hidden />
         <span className="min-w-0 flex-1">

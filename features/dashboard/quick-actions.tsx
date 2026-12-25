@@ -68,7 +68,7 @@ function ActionTile({
         className={cn(
           base,
           primary
-            ? "border-brand bg-brand hover:bg-brand/90"
+            ? "border-brand bg-brand hover:bg-brand-strong"
             : "bg-card hover:border-foreground/25 hover:bg-muted/50",
         )}
       >

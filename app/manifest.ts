@@ -34,7 +34,7 @@ export default function manifest(): MetadataRoute.Manifest {
     launch_handler: { client_mode: "navigate-existing" },
     orientation: "portrait",
     background_color: "#FBFAF7",
-    theme_color: "#2BA9E1",
+    theme_color: "#2CA9E1",
     lang: "en-UG",
     dir: "ltr",
     categories: ["business", "finance", "productivity"],

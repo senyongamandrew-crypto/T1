@@ -165,6 +165,40 @@ section("design system");
   }
 }
 
+section("one palette, taken from the app icon");
+{
+  const css = read("app/globals.css");
+  // Sky #2CA9E1 / #38BDF8 and gold #F5C518 are the icon's own colours; every
+  // screen reaches them through these tokens, never through a utility colour.
+  ok("the brand is the icon's sky", /--brand: 198\.6 75\.1% 52\.7%/.test(css));
+  ok("icons and the active tab are the light sky", /--brand-light: 198\.4 93\.2% 59\.6%/.test(css));
+  ok("the pressed fill is #2194C7", /--brand-strong: 198\.4 71\.6% 45\.5%/.test(css));
+  ok("gold is the warm accent", /--warning: 47 91\.7% 52\.7%/.test(css));
+  ok(
+    "the dark theme is navy-slate, not charcoal",
+    /--background: 208\.6 48\.8% 8\.4%/.test(css) &&
+      /--card: 208 45\.5% 12\.9%/.test(css) &&
+      /--border: 207\.5 42\.9% 22%/.test(css),
+  );
+  ok(
+    "the bottom bar has its own tokens",
+    /--nav: 207\.7 50% 10\.2%/.test(css) && /--nav-foreground: 207\.8 22\.4% 64\.1%/.test(css),
+  );
+  const nav = allUi.get("components/shell/bottom-nav.tsx") ?? "";
+  ok(
+    "…and the bar uses them",
+    /bg-nav\b/.test(nav) && /text-nav-active/.test(nav) && /text-nav-foreground/.test(nav),
+  );
+  const greens = [...allUi]
+    .filter(([, src]) => /emerald|(text|bg|border)-green-/.test(src))
+    .map(([file]) => file);
+  ok("no emerald or green utility survived the rebrand", greens.length === 0, greens.join(", "));
+  const ambers = [...allUi]
+    .filter(([, src]) => /(text|bg|border)-amber-/.test(src))
+    .map(([file]) => file);
+  ok("amber is the gold token, not a utility", ambers.length === 0, ambers.join(", "));
+}
+
 section("panels are named and empty states are actionable");
 {
   const sections = [...allUi].filter(([, src]) => /<Section\b/.test(src));

@@ -331,7 +331,7 @@ export function RecipeCard({ productId }: { productId: string }) {
       </div>
 
       {problem && rows.length > 0 ? (
-        <p className="mt-1 flex items-start gap-1 text-[10.5px] text-amber-700 dark:text-amber-300">
+        <p className="mt-1 flex items-start gap-1 text-[10.5px] text-warning">
           <TriangleAlert className="mt-0.5 size-3 shrink-0" /> {problem}
         </p>
       ) : null}

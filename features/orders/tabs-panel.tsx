@@ -146,7 +146,7 @@ export function TabsPanel() {
                   <div className="text-[13px] font-bold">{tab.code}</div>
                   <div className="tabular text-[11px] text-muted-foreground">{ugx(tabTotal(lines))}</div>
                   {due > 0 ? (
-                    <div className="mt-0.5 text-[10px] font-bold uppercase text-amber-600">{due} unsent</div>
+                    <div className="mt-0.5 text-[10px] font-bold uppercase text-warning">{due} unsent</div>
                   ) : (
                     <div className="mt-0.5 text-[10px] uppercase text-muted-foreground">all sent</div>
                   )}

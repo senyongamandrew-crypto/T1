@@ -56,8 +56,8 @@ import {
 } from "@/lib/db/bays";
 
 const colourStyle: Record<string, string> = {
-  green: "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30",
-  amber: "border-amber-500 bg-amber-50 dark:bg-amber-950/30",
+  green: "border-success/60 bg-success/10",
+  amber: "border-warning/60 bg-warning/10",
   red: "border-red-500 bg-red-50 dark:bg-red-950/30",
   grey: "border-slate-400 bg-slate-100 dark:bg-slate-900/40",
 };
@@ -487,7 +487,7 @@ function SplitDialog({ job, onClose, ctx }: { job: BayJob | null; onClose: () =>
             >
               <Plus className="size-3.5" /> Add a person
             </Button>
-            <span className={cn("text-[12px] font-semibold", total === 100 ? "text-emerald-600" : "text-red-600")}>
+            <span className={cn("text-[12px] font-semibold", total === 100 ? "text-success" : "text-destructive")}>
               {total}% of 100
             </span>
           </div>

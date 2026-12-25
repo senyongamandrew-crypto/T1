@@ -123,7 +123,7 @@ ok(
 );
 ok(
   "the theme colour is the tile blue",
-  /theme_color: "#2BA9E1"/.test(manifest) && tileSvg.includes("#2BA9E1"),
+  /theme_color: "#2CA9E1"/.test(manifest) && tileSvg.includes("#2CA9E1"),
 );
 ok(
   "the maskable entry points at the full-bleed icon, not the rounded one",

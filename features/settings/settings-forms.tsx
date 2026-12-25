@@ -332,7 +332,7 @@ export function AddStaffForm({ onDone }: { onDone: () => void }) {
             id="st-role"
             value={role}
             onChange={(e) => setRole(e.target.value as Exclude<UserRole, "owner">)}
-            className="mt-1 h-10 w-full rounded-lg border bg-background px-2.5 text-sm"
+            className="mt-1 h-10 w-full rounded-lg border border-input bg-field px-2.5 text-sm"
           >
             {ASSIGNABLE_ROLES.map((r) => (
               <option key={r} value={r}>
@@ -358,7 +358,7 @@ export function AddStaffForm({ onDone }: { onDone: () => void }) {
               id="st-branch"
               value={branchId}
               onChange={(e) => setBranchId(e.target.value)}
-              className="mt-1 h-10 w-full rounded-lg border bg-background px-2.5 text-sm"
+              className="mt-1 h-10 w-full rounded-lg border border-input bg-field px-2.5 text-sm"
             >
               {branches.map((b) => (
                 <option key={b.id} value={b.id}>

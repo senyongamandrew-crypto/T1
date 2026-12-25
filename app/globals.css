@@ -6,18 +6,27 @@
    HAX · DESIGN TOKENS
    A counter tool, not a dashboard template.
 
-   The palette is borrowed from things a shopkeeper already trusts: the
-   off-white of a paper ledger, the ink of a receipt, the green of a stamped
-   "paid". One brand colour, three money states, hairlines instead of shadows.
-   Nothing here glows, gradients or blurs.
+   The palette is the app icon's: the sky blue of the "hax pos" tile and the
+   warm gold of its smile. One brand colour, gold for what is owed or waiting,
+   red only for loss — hairlines instead of shadows. Nothing glows or blurs.
 
-     surface   #F8F9FA  page                 #FFFFFF  card / slip
-     ink       #111827  text                 #6B7280  secondary text
-     hairline  #E5E7EB  1px dividers         #111827  strong rules
-     brand     #0F5132  deep forest green
-     money     #047857 paid/profit · #B45309 owed · #B91C1C overdue/short
+   Dark (the default in the field):
+     page     #0B1620 midnight navy-slate   card      #122230
+     raised   #182C3E input / popover       hairline  #203A50
+     brand    #2CA9E1 sky (hover #2194C7)   on dark   #38BDF8
+     gold     #F5C518 pending · ebanja      text      #F1F5F9 / #94A3B8
+     nav      #0D1B27 bar · #38BDF8 active · #8FA5B8 rest
 
-   Two axes on <html>:
+   Light (paper):
+     page     #F8F9FA   card #FFFFFF        hairline #E5E7EB
+     brand    #0B74A8 — the sky, dark enough for white text at 4.5:1
+     gold     #8A6200 — gold as *text* on paper; the fill stays #F5C518
+
+   Contrast is a rule, not a taste: a filled sky button carries navy (#07131D)
+   text in the dark theme (7:1) and white in the light theme (5:1). Never white
+   on #2CA9E1 — that is 2.7:1 and this app is used in sunlight.
+
+   Three axes on <html>:
      1. appearance  light | dark      (class="dark")
      2. contrast    standard | outdoor (class="outdoor") — direct sunlight
    ========================================================================= */
@@ -31,33 +40,37 @@
     --card-foreground: 221 39% 11%;
     --popover: 0 0% 100%;
     --popover-foreground: 221 39% 11%;
+    /* A field is a slot cut into the card: it must be visible on it. */
+    --field: 0 0% 100%;
 
-    /* ---- brand: deep forest green ---- */
-    --brand: 154 69% 19%;             /* #0F5132 */
+    /* ---- brand: hax sky blue, darkened for paper ---- */
+    --brand: 199.9 87.7% 35.1%;             /* #0B74A8 — 5.1:1 with white */
     --brand-foreground: 0 0% 100%;
-    --brand-soft: 152 38% 94%;        /* tinted paper */
-    --brand-ink: 154 60% 15%;         /* text on brand-soft */
+    --brand-soft: 200 84% 95.1%;        /* tinted paper */
+    --brand-ink: 201 90% 27.5%;         /* text on brand-soft, 7.6:1 on it */
+    --brand-light: 199.9 87.7% 35.1%;       /* icons on light surfaces: same blue */
+    --brand-strong: 199.7 88.2% 29.8%;      /* hover / active fill */
 
     /* ---- ink (masthead, receipt chrome) ---- */
     --ink: 221 39% 11%;
     --ink-soft: 220 9% 40%;
 
     /* ---- neutral system ---- */
-    --primary: 154 69% 19%;
+    --primary: 199.9 87.7% 35.1%;
     --primary-foreground: 0 0% 100%;
     --secondary: 210 16% 96%;
     --secondary-foreground: 221 39% 11%;
     --muted: 210 16% 96%;
     --muted-foreground: 220 9% 40%;   /* #5B6472 — 4.9:1 on #F8F9FA */
-    --accent: 152 38% 94%;
-    --accent-foreground: 154 60% 15%;
+    --accent: 200 84% 95.1%;
+    --accent-foreground: 201 90% 27.5%;
 
-    /* ---- money states only ---- */
+    /* ---- money states: gold = owed/waiting, red = loss ---- */
     --destructive: 0 72% 41%;         /* #B91C1C overdue, shortage, void */
     --destructive-foreground: 0 0% 100%;
-    --success: 160 84% 24%;           /* #047857 paid, profit, in stock */
+    --success: 199.9 87.7% 35.1%;           /* paid, profit, in stock — the brand blue */
     --success-foreground: 0 0% 100%;
-    --warning: 30 92% 30%;            /* #B45309 owed, pending, low stock */
+    --warning: 42.6 100% 27.1%;           /* #8A6200 — gold, dark enough to read */
     --warning-foreground: 0 0% 100%;
     --info: 217 33% 30%;              /* slate — guidance, never money */
     --info-foreground: 0 0% 100%;
@@ -65,18 +78,21 @@
     /* ---- hairlines ---- */
     --border: 220 13% 91%;            /* #E5E7EB */
     --input: 220 13% 88%;
-    --ring: 154 69% 19%;
+    --ring: 199.9 87.7% 35.1%;
 
     /* ---- app chrome ---- */
     --sidebar: 0 0% 100%;
     --sidebar-foreground: 221 39% 11%;
     --sidebar-muted: 220 9% 40%;
     --sidebar-border: 220 13% 91%;
+    --nav: 0 0% 100%;
+    --nav-foreground: 215 16% 47%;    /* inactive tabs */
+    --nav-active: 199.9 87.7% 35.1%;
 
     /* ---- payment rails ---- */
     --mtn: 44 96% 50%;
     --airtel: 4 90% 46%;
-    --cash: 160 84% 24%;
+    --cash: 199.9 87.7% 35.1%;
     --bank: 212 74% 30%;               /* Absa/Stanbic blue — settled money, not a wallet */
 
     --radius: 0.5rem;                 /* 8px — sharp enough to read as a tool */
@@ -89,52 +105,60 @@
   }
 
   .dark {
-    --background: 222 30% 7%;
-    --foreground: 210 20% 96%;
-    --card: 222 26% 10%;
-    --card-foreground: 210 20% 96%;
-    --popover: 222 26% 11%;
-    --popover-foreground: 210 20% 96%;
+    /* Cool navy-slate, not charcoal: the page is the icon's sky, at night. */
+    --background: 208.6 48.8% 8.4%;         /* #0B1620 page */
+    --foreground: 210 40% 96.1%;        /* #F1F5F9 */
+    --card: 208 45.5% 12.9%;              /* #122230 card */
+    --card-foreground: 210 40% 96%;
+    --popover: 208.4 44.2% 16.9%;           /* #182C3E raised */
+    --popover-foreground: 210 40% 96%;
 
-    --brand: 152 44% 46%;
-    --brand-foreground: 154 60% 8%;
-    --brand-soft: 154 24% 16%;
-    --brand-ink: 152 55% 78%;
+    /* The icon's sky. Navy text on it — white would be 2.7:1. */
+    --brand: 198.6 75.1% 52.7%;             /* #2CA9E1 */
+    --brand-foreground: 207.3 61.1% 7.1%;   /* #07131D */
+    --brand-soft: 202 57% 15%;        /* a 14% sky tint over the page */
+    --brand-ink: 199 95% 74%;         /* #7DD3FC on brand-soft */
+    --brand-light: 198.4 93.2% 59.6%;       /* #38BDF8 icons, links, active tab */
+    --brand-strong: 198.4 71.6% 45.5%;      /* #2194C7 hover / active fill */
 
-    --ink: 210 20% 96%;
-    --ink-soft: 215 12% 68%;
+    --ink: 210 40% 96%;
+    --ink-soft: 215 20% 65%;          /* #94A3B8 */
 
-    --primary: 152 44% 46%;
-    --primary-foreground: 154 60% 8%;
-    --secondary: 222 18% 16%;
-    --secondary-foreground: 210 20% 94%;
-    --muted: 222 18% 14%;
-    --muted-foreground: 215 12% 66%;
-    --accent: 154 24% 16%;
-    --accent-foreground: 152 55% 80%;
+    --primary: 198.6 75.1% 52.7%;
+    --primary-foreground: 205 61% 7%;
+    --secondary: 208.4 44.2% 16.9%;
+    --secondary-foreground: 210 40% 94%;
+    --muted: 209.2 46.8% 15.5%;
+    --muted-foreground: 215 20.2% 65.1%;  /* #94A3B8 — 7.1:1 on the page */
+    --accent: 202 57% 15%;
+    --accent-foreground: 199 95% 78%;
 
-    --destructive: 0 66% 58%;
+    /* Paid reads as the brand sky; gold is what is owed or waiting. */
+    --destructive: 0 72% 59%;
     --destructive-foreground: 0 0% 100%;
-    --success: 158 48% 52%;
-    --success-foreground: 160 40% 6%;
-    --warning: 34 88% 58%;
-    --warning-foreground: 30 40% 8%;
-    --info: 215 22% 74%;
-    --info-foreground: 222 30% 8%;
+    --success: 198.4 93.2% 59.6%;           /* #38BDF8 */
+    --success-foreground: 207.3 61.1% 7.1%;
+    --warning: 47 91.7% 52.7%;            /* #F5C518 — the smile's gold */
+    --warning-foreground: 207.3 61.1% 7.1%;
+    --info: 208 30% 72%;
+    --info-foreground: 205 61% 7%;
 
-    --border: 222 16% 20%;
-    --input: 222 16% 24%;
-    --ring: 152 44% 46%;
+    --border: 207.5 42.9% 22%;            /* #203A50 */
+    --input: 208.4 44.2% 16.9%;             /* #182C3E */
+    --ring: 198.4 93.2% 59.6%;
 
-    --sidebar: 222 28% 9%;
-    --sidebar-foreground: 210 20% 94%;
-    --sidebar-muted: 215 12% 62%;
-    --sidebar-border: 222 16% 18%;
+    --sidebar: 207.7 50% 10.2%;           /* #0D1B27 */
+    --sidebar-foreground: 210 40% 94%;
+    --sidebar-muted: 207.8 22.4% 64.1%;     /* #8FA5B8 */
+    --sidebar-border: 207.5 42.9% 22%;
+    --nav: 207.7 50% 10.2%;               /* bottom bar: one step below the page */
+    --nav-foreground: 207.8 22.4% 64.1%;    /* #8FA5B8 inactive tabs */
+    --nav-active: 198.4 93.2% 59.6%;        /* #38BDF8 the tab you are on */
 
     --mtn: 44 96% 54%;
     --airtel: 4 84% 60%;
     --bank: 212 80% 62%;
-    --cash: 158 48% 52%;
+    --cash: 198.4 93.2% 59.6%;
 
     color-scheme: dark;
   }
@@ -142,6 +166,7 @@
   /* Outdoor / sunlight mode — maximum legibility, heavier rules */
   .outdoor {
     --background: 0 0% 100%;
+    --field: 0 0% 100%;
     --foreground: 0 0% 0%;
     --card: 0 0% 100%;
     --card-foreground: 0 0% 0%;
@@ -151,7 +176,7 @@
     --secondary-foreground: 0 0% 0%;
     --border: 210 8% 70%;
     --input: 210 8% 62%;
-    --primary: 154 69% 15%;
+    --primary: 200 90% 24%;
     --primary-foreground: 0 0% 100%;
     --ink: 0 0% 0%;
     --ink-soft: 0 0% 18%;
@@ -159,14 +184,28 @@
     --sidebar-foreground: 0 0% 0%;
     --sidebar-muted: 0 0% 24%;
     --sidebar-border: 210 8% 74%;
-    --accent: 152 40% 90%;
-    --accent-foreground: 154 70% 12%;
-    --brand: 154 72% 15%;
-    --brand-ink: 154 70% 10%;
+    --accent: 199 89% 92%;
+    --accent-foreground: 200 90% 20%;
+    --brand: 200 90% 24%;             /* deeper sky: ink on a white page */
+    --brand-foreground: 0 0% 100%;
+    --brand-soft: 199 89% 92%;
+    --brand-ink: 200 90% 18%;
+    --brand-light: 200 90% 24%;
+    --brand-strong: 200 90% 18%;
+    --ring: 200 90% 24%;
+    --nav: 0 0% 100%;
+    --nav-foreground: 215 19% 30%;
+    --nav-active: 200 90% 24%;
+    --success: 200 90% 24%;
+    --success-foreground: 0 0% 100%;
+    --warning: 43 100% 24%;
+    --warning-foreground: 0 0% 100%;
+    --cash: 200 90% 24%;
   }
 
   .dark.outdoor {
     --background: 0 0% 0%;
+    --field: 0 0% 10%;
     --foreground: 0 0% 100%;
     --card: 0 0% 6%;
     --card-foreground: 0 0% 100%;
@@ -176,15 +215,28 @@
     --secondary-foreground: 0 0% 100%;
     --border: 0 0% 36%;
     --input: 0 0% 42%;
-    --primary: 152 52% 52%;
-    --primary-foreground: 0 0% 0%;
+    --primary: 198 93% 62%;
+    --primary-foreground: 205 61% 6%;
     --ink: 0 0% 100%;
     --ink-soft: 0 0% 78%;
     --sidebar: 0 0% 3%;
     --sidebar-foreground: 0 0% 100%;
     --sidebar-muted: 0 0% 76%;
     --sidebar-border: 0 0% 28%;
-    --brand-ink: 152 55% 80%;
+    --brand: 198 93% 62%;
+    --brand-foreground: 205 61% 6%;
+    --brand-ink: 198 93% 82%;
+    --brand-light: 198 93% 66%;
+    --brand-strong: 199 72% 48%;
+    --ring: 198 93% 66%;
+    --nav: 0 0% 3%;
+    --nav-foreground: 0 0% 78%;
+    --nav-active: 198 93% 66%;
+    --success: 198 93% 66%;
+    --success-foreground: 205 61% 6%;
+    --warning: 47 95% 60%;
+    --warning-foreground: 205 61% 6%;
+    --cash: 198 93% 66%;
   }
 
   * {

@@ -61,11 +61,22 @@ const config: Config = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        // A slot cut into the card: inputs, selects, search boxes.
+        field: "hsl(var(--field))",
         brand: {
           DEFAULT: "hsl(var(--brand))",
           foreground: "hsl(var(--brand-foreground))",
           soft: "hsl(var(--brand-soft))",
           ink: "hsl(var(--brand-ink))",
+          // #38BDF8 on dark: icons, links, the tab you are on.
+          light: "hsl(var(--brand-light))",
+          // #2194C7: the pressed state of a sky fill.
+          strong: "hsl(var(--brand-strong))",
+        },
+        nav: {
+          DEFAULT: "hsl(var(--nav))",
+          foreground: "hsl(var(--nav-foreground))",
+          active: "hsl(var(--nav-active))",
         },
         ink: {
           DEFAULT: "hsl(var(--ink))",

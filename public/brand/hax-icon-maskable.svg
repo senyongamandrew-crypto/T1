@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="hax pos">
   <title>hax pos</title>
-  <rect width="512" height="512" fill="#2BA9E1" />
+  <rect width="512" height="512" fill="#2CA9E1" />
   <g transform="translate(139.676 297.838) scale(0.865)">
     <path d="M0 -138.5 L0 -13.5" fill="none" stroke="#FFFFFF" stroke-width="27" stroke-linecap="round" stroke-linejoin="round" />
     <path d="M0 -48 C0 -70.5 14 -86.5 28 -86.5 C44 -86.5 54 -68.5 54 -46 L54 -13.5" fill="none" stroke="#FFFFFF" stroke-width="27" stroke-linecap="round" stroke-linejoin="round" />
@@ -8,7 +8,7 @@
     <path d="M166 -86.5 L166 -13.5" fill="none" stroke="#FFFFFF" stroke-width="27" stroke-linecap="round" stroke-linejoin="round" />
     <path d="M197 -86.5 L265 -13.5" fill="none" stroke="#FFFFFF" stroke-width="27" stroke-linecap="round" stroke-linejoin="round" />
     <path d="M265 -86.5 L197 -13.5" fill="none" stroke="#FFFFFF" stroke-width="27" stroke-linecap="round" stroke-linejoin="round" />
-    <path d="M38 26 Q104 66 160 14" fill="none" stroke="#F5CE2E" stroke-width="21" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M38 26 Q104 66 160 14" fill="none" stroke="#F5C518" stroke-width="21" stroke-linecap="round" stroke-linejoin="round" />
     <path d="M0 -66 L0 34" fill="none" stroke="#FFFFFF" stroke-width="21.111" stroke-linecap="round" stroke-linejoin="round" transform="translate(200 40) scale(0.36)" />
     <path d="M204 -60 C190 -74 166 -70 166 -52 C166 -32 206 -38 206 -14 C206 8 182 10 166 -4" fill="none" stroke="#FFFFFF" stroke-width="21.111" stroke-linecap="round" stroke-linejoin="round" transform="translate(200 40) scale(0.36)" />
     <circle cx="36" cy="-33" r="33" fill="none" stroke="#FFFFFF" stroke-width="21.111" stroke-linecap="round" stroke-linejoin="round" transform="translate(200 40) scale(0.36)" />

@@ -41,9 +41,9 @@ import type { OrderSlip, OrderSlipItem } from "@/types/domain";
 
 const bandStyle: Record<string, string> = {
   calm: "border-border bg-card",
-  warm: "border-amber-400 bg-amber-50 dark:bg-amber-950/30",
+  warm: "border-warning/60 bg-warning/10",
   late: "border-red-500 bg-red-50 dark:bg-red-950/30",
-  done: "border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30",
+  done: "border-success/60 bg-success/10",
 };
 
 const advanceLabel = (status: OrderSlip["status"]) => {
@@ -155,9 +155,9 @@ export function PassBoard({ stationFilter }: { stationFilter?: string | null }) 
                         band === "late"
                           ? "bg-red-600 text-white"
                           : band === "warm"
-                            ? "bg-amber-500 text-black"
+                            ? "bg-warning text-warning-foreground"
                             : band === "done"
-                              ? "bg-emerald-600 text-white"
+                              ? "bg-success text-success-foreground"
                               : "bg-muted text-foreground",
                       )}
                     >
@@ -178,7 +178,7 @@ export function PassBoard({ stationFilter }: { stationFilter?: string | null }) 
                       {item.course === "STARTER" ? (
                         <span className="ml-1.5 rounded bg-muted px-1 text-[10px] font-bold uppercase">starter</span>
                       ) : item.course === "DRINK" ? (
-                        <span className="ml-1.5 rounded bg-sky-100 px-1 text-[10px] font-bold uppercase text-sky-900 dark:bg-sky-950 dark:text-sky-100">
+                        <span className="ml-1.5 rounded bg-brand/15 px-1 text-[10px] font-bold uppercase text-brand-ink dark:text-brand-light">
                           bar
                         </span>
                       ) : null}
@@ -191,7 +191,7 @@ export function PassBoard({ stationFilter }: { stationFilter?: string | null }) 
                   ))}
                 </ul>
                 {slip.notes ? (
-                  <p className="mt-2 rounded-md bg-amber-100 px-2 py-1 text-[11.5px] font-semibold text-amber-950 dark:bg-amber-900/50 dark:text-amber-50">
+                  <p className="mt-2 rounded-md border border-warning/35 bg-warning/15 px-2 py-1 text-[11.5px] font-semibold text-warning">
                     {slip.notes}
                   </p>
                 ) : null}
