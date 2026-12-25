@@ -326,65 +326,94 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
   },
 
   /* -------------------------------------------------------------- new 10 */
+  /*
+   * Each of these is a shop whose day does not look like a duka's. The two
+   * lists are the answer to "what does this till need on by default?", taken
+   * from what the trade actually does at the counter — not from what would be
+   * nice to have. A capability named in the trade's description that the
+   * registry has no feature for yet (shelf locations, loyalty, kitchen slips,
+   * recipe deduction, warranty dates, trade-in values, per-page pricing,
+   * tester stock, cold-vs-takeaway pricing, service bays, pump litres) is
+   * deliberately absent here rather than faked as a switch.
+   */
   {
+    // Scanning is the whole point of a till that never stops; fast cashier
+    // switching is the second counter on a Saturday.
     id: "supermarket",
     name: "Supermarket / minimart",
-    recommendedFeatures: ["barcode_scanning", "multi_pack_units", "expiry_tracking"],
-    optionalFeatures: ["weight_selling", "crate_deposits", "customer_credit_tabs", "fast_pin_switch"],
+    recommendedFeatures: ["barcode_scanning", "multi_pack_units", "expiry_tracking", "fast_pin_switch"],
+    optionalFeatures: ["weight_selling", "crate_deposits", "customer_credit_tabs"],
   },
   {
+    // Tables and open tabs, a kitchen that writes off spoilage, and waiters
+    // sharing one phone between them.
     id: "restaurant",
     name: "Restaurant / café & bar",
-    recommendedFeatures: ["table_tabs", "prep_waste_logs"],
-    optionalFeatures: ["weight_selling", "crate_deposits", "customer_credit_tabs", "commission_tracking"],
+    recommendedFeatures: ["table_tabs", "prep_waste_logs", "fast_pin_switch"],
+    optionalFeatures: ["customer_credit_tabs", "weight_selling", "crate_deposits", "commission_tracking"],
   },
   {
+    // Sold by the kilo, cut that morning: weight rungs, a date on the meat, and
+    // the spoilage log used daily.
     id: "butchery_bakery",
     name: "Butchery / bakery & fresh produce",
-    recommendedFeatures: ["weight_selling", "expiry_tracking", "prep_waste_logs"],
-    optionalFeatures: ["barcode_scanning", "multi_pack_units", "customer_credit_tabs", "fast_pin_switch"],
+    recommendedFeatures: ["weight_selling", "multi_pack_units", "expiry_tracking", "prep_waste_logs"],
+    optionalFeatures: ["barcode_scanning", "customer_credit_tabs", "fast_pin_switch"],
   },
   {
+    // Every box has a serial and a warranty date; returns are checked against
+    // both before money moves.
     id: "electronics",
     name: "Electronics / phones & accessories",
-    recommendedFeatures: ["imei_serial_tracking", "barcode_scanning"],
+    recommendedFeatures: ["imei_serial_tracking", "expiry_tracking", "barcode_scanning"],
     optionalFeatures: ["multi_pack_units", "service_tickets", "customer_credit_tabs", "fast_pin_switch"],
   },
   {
+    // "Does it fit a 2011 Premio?" is the sale; mechanics buy on account and
+    // come back with the core.
     id: "auto_parts",
     name: "Auto parts / spare parts & tyres",
-    recommendedFeatures: ["vehicle_compatibility", "barcode_scanning"],
-    optionalFeatures: ["multi_pack_units", "service_tickets", "customer_credit_tabs", "fast_pin_switch"],
+    recommendedFeatures: ["vehicle_compatibility", "customer_credit_tabs", "barcode_scanning"],
+    optionalFeatures: ["multi_pack_units", "service_tickets", "fast_pin_switch"],
   },
   {
+    // A book is stock; a photocopy is a service sold per page. Both sit on the
+    // same counter, so both kinds of line exist.
     id: "stationery_printing",
     name: "Stationery / bookshop & printing / cyber café",
-    recommendedFeatures: ["barcode_scanning", "service_tickets", "multi_pack_units"],
+    recommendedFeatures: ["service_tickets", "barcode_scanning", "multi_pack_units"],
     optionalFeatures: ["expiry_tracking", "customer_credit_tabs", "fast_pin_switch"],
   },
   {
+    // A shade, a scent and a size are three packs of one product; skincare
+    // carries a date.
     id: "cosmetics",
     name: "Cosmetics / beauty supply & perfumery",
-    recommendedFeatures: ["expiry_tracking", "barcode_scanning"],
-    optionalFeatures: ["weight_selling", "multi_pack_units", "commission_tracking", "customer_credit_tabs", "fast_pin_switch"],
+    recommendedFeatures: ["multi_pack_units", "expiry_tracking", "barcode_scanning"],
+    optionalFeatures: ["weight_selling", "commission_tracking", "customer_credit_tabs", "fast_pin_switch"],
   },
   {
+    // A single bottle and a crate are two units of one product, and the crate
+    // comes back — the empties are money held by the customer.
     id: "liquor",
     name: "Liquor store / depot & wines & spirits",
-    recommendedFeatures: ["crate_deposits", "barcode_scanning"],
-    optionalFeatures: ["expiry_tracking", "multi_pack_units", "customer_credit_tabs", "fast_pin_switch"],
+    recommendedFeatures: ["crate_deposits", "multi_pack_units", "fast_pin_switch"],
+    optionalFeatures: ["expiry_tracking", "barcode_scanning", "customer_credit_tabs"],
   },
   {
+    // A ticket per bag, a deposit at drop-off and a balance at pickup.
     id: "laundry_tailoring",
     name: "Laundry / dry cleaning & tailoring",
-    recommendedFeatures: ["service_tickets", "imei_serial_tracking"],
-    optionalFeatures: ["barcode_scanning", "customer_credit_tabs", "commission_tracking", "fast_pin_switch"],
+    recommendedFeatures: ["service_tickets", "customer_credit_tabs"],
+    optionalFeatures: ["imei_serial_tracking", "commission_tracking", "fast_pin_switch", "barcode_scanning"],
   },
   {
+    // A bay is a ticket, the attendant is paid on the work, and the car is
+    // identified by its plate.
     id: "carwash_garage",
     name: "Car wash / garage & fuel / lubricants",
-    recommendedFeatures: ["service_tickets", "vehicle_compatibility"],
-    optionalFeatures: ["weight_selling", "customer_credit_tabs", "commission_tracking", "fast_pin_switch"],
+    recommendedFeatures: ["service_tickets", "vehicle_compatibility", "commission_tracking"],
+    optionalFeatures: ["weight_selling", "customer_credit_tabs", "fast_pin_switch"],
   },
 ];
 

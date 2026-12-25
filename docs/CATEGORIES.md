@@ -81,6 +81,39 @@ shop that repairs phones *and* sells airtime *and* runs a float keeps on the
 shelf. Presets exist to remove typing, not to invent an inventory; the onboarding
 wizard asks, and an empty catalogue is the correct answer to "we don't know yet".
 
+### The twenty-one trades
+
+Above the module layer sits the **trade preset** the owner picks on Step 1 of
+onboarding (or later in *Settings → Business category & features*). Eleven were
+there from the start; ten were added for the shops that keep asking, and each
+one carries what its day actually needs rather than a duka's defaults:
+
+| Trade (Step 1 name) | Recommended on arrival | The counter it describes |
+| --- | --- | --- |
+| Supermarket / minimart | scanner, pack sizes, expiry, fast PIN switch | A queue that cannot wait; the second till is a second cashier on the same phone |
+| Restaurant / café & bar | table tabs, prep/spoilage log, fast PIN switch | Tabs settle at the end, the kitchen writes off what it did not sell |
+| Butchery / bakery & fresh produce | weight selling, pack sizes, expiry, prep/spoilage | Cut to order by the kilo, dated the morning it was weighed |
+| Electronics / phones & accessories | IMEI/serial, expiry, scanner | Every box has a serial and a warranty date before money moves |
+| Auto parts / spare parts & tyres | vehicle compatibility, customer credit, scanner | "Does it fit a 2011 Premio?" — and the mechanic buys on account |
+| Stationery / bookshop & printing | service tickets, scanner, pack sizes | A book is stock, a photocopy is a service sold per page |
+| Cosmetics / beauty supply & perfumery | pack sizes, expiry, scanner | Shade, scent and size are packs of one product; skincare has a date |
+| Liquor store / depot & wines & spirits | crate deposits, pack sizes, fast PIN switch | Single bottle or crate, and the empties come back |
+| Laundry / dry cleaning & tailoring | service tickets, customer credit | A ticket per bag, a deposit at drop-off, a balance at pickup |
+| Car wash / garage & fuel / lubricants | service tickets, vehicle compatibility, commission | A bay is a ticket, the attendant is paid on the work |
+
+**What these presets do not pretend to have.** Several capabilities named in the
+trade descriptions have no feature in the registry yet — shelf/aisle locations
+and loyalty, kitchen and bar order slips, recipe-level ingredient deduction,
+warranty registration, trade-in values, per-page/per-minute service pricing,
+tester stock, cold-vs-takeaway pricing, service bays and pump litres. They are
+left out on purpose: a switch that hides nothing is worse than no switch,
+because the owner pays for a promise the till cannot keep. The parts that map
+cleanly do exist and are gated — the scanner, pack sizes, weight units,
+expiry/batch, credit tabs, tickets, deposits, commission and the float.
+
+`scripts/check-features.ts` pins one row of this table per trade, so a preset
+cannot drift back to a generic till without a test going red.
+
 ---
 
 ## 3 · What each new shape needed
