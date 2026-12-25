@@ -183,6 +183,28 @@ section("panels are named and empty states are actionable");
   );
 }
 
+section("a shop's logo is a picture, not typed text");
+{
+  // Settings used to ask the owner to type a symbol into a text box, while
+  // onboarding had a real file picker — two answers to one question. Both now
+  // render the shared LogoPicker, which crops and shrinks the file on the phone.
+  const settingsForms = allUi.get("features/settings/settings-forms.tsx") ?? "";
+  const wizard = allUi.get("features/onboarding/onboarding-wizard.tsx") ?? "";
+  const picker = allUi.get("components/shared/logo-picker.tsx") ?? "";
+  ok("Settings renders the shared picker", /<LogoPicker\b/.test(settingsForms));
+  ok("Onboarding renders the same picker", /<LogoPicker\b/.test(wizard));
+  ok("neither screen re-implements a FileReader upload", !/readAsDataURL/.test(settingsForms + wizard));
+  ok(
+    "the picker takes the picture from the device",
+    /type="file"/.test(picker) && /accept="image\/\*"/.test(picker),
+  );
+  ok("it crops and shrinks before storing", /logoFromFile\(/.test(picker) && !/xhr|fetch\(/.test(picker));
+  ok(
+    "a business logo is no longer a text input",
+    !/id="biz-emoji"/.test(settingsForms) && !/value=\{form\.logo_emoji\}/.test(settingsForms),
+  );
+}
+
 console.log(
   `\n${failures === 0 ? "✅ ui OK" : `❌ ${failures} failure${failures === 1 ? "" : "s"}`} — ` +
     `${allUi.size} components · ${appPages.length} routes · ${libFiles.length} lib files`,
