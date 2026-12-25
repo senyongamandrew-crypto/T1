@@ -30,6 +30,15 @@ import type { ProductCondition, WarrantyPolicy } from "@/types/domain";
 import { ugxPlain } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { marginPct } from "@/lib/inventory/costing";
+import { packLabelForSave, packName, retailForPack } from "@/lib/inventory/packs";
+import {
+  PackEditor,
+  packError,
+  packFromPreset,
+  packFromUnit,
+  packPieces,
+  type PackValue,
+} from "./pack-editor";
 import { COST_SCALE } from "@/lib/inventory/units";
 import {
   UNIT_PRESETS,
@@ -152,6 +161,14 @@ export function ProductSheet({
   const [preset, setPreset] = React.useState<UnitPresetCode>("piece_pack_carton");
   const [baseUnit, setBaseUnit] = React.useState<ProductUnit>("pcs");
   const [rungs, setRungs] = React.useState<DraftRung[]>([]);
+  /**
+   * The pack dropdown above the ladder. Started on the product's own default
+   * pack when editing, on a carton when adding, and free to be re-typed: the
+   * "Carton (24 pcs)" a shop buys in is one field away from the "Carton (100 pcs)"
+   * the preset offers.
+   */
+  const [packDraft, setPackDraft] = React.useState<PackValue>(() => packFromPreset("crate"));
+  const [packTouched, setPackTouched] = React.useState(false);
   const [bulkCost, setBulkCost] = React.useState("");
   const [bulkMultiplier, setBulkMultiplier] = React.useState(1);
   const [marginTarget, setMarginTarget] = React.useState(20);
@@ -307,6 +324,8 @@ export function ProductSheet({
       savedDeposit.current = 0;
       setDepositUgx("");
       setOpeningRung(shape.rows[0]?.base_unit_multiplier ?? 1);
+      setPackDraft(packFromPreset("crate"));
+      setPackTouched(false);
       setCondition("new");
       setPolicyId("");
       savedCore.current = null;
@@ -388,6 +407,14 @@ export function ProductSheet({
           draft.units[0]?.base_unit_multiplier ??
           1,
       );
+      // Start the pack editor on what this product already sells as its default.
+      const startUnit = draft.units.find((u) => u.is_default_sale_unit) ?? draft.units[0];
+      setPackDraft(
+        startUnit
+          ? packFromUnit({ unit_name: startUnit.unit_name, base_unit_multiplier: startUnit.base_unit_multiplier })
+          : packFromPreset("crate"),
+      );
+      setPackTouched(false);
       setLoading(false);
     })();
     return () => {
@@ -482,6 +509,47 @@ export function ProductSheet({
       },
     ]);
     setPreset("custom");
+  };
+
+  /**
+   * Put the pack in the editor onto the ladder.
+   *
+   * The fast path is the dropdown: pick "Crate / Carton (24)", press Add, and the
+   * ladder grows a `Crate / Carton (24 pcs)` rung priced at the same shillings a
+   * piece the shop already charges. The slow path is the same two fields typed
+   * by hand for a delivery nobody offers a preset for.
+   *
+   * Sizes are unique: a ladder cannot hold two 24s (`validateLadder` refuses it),
+   * so asking for one that exists says so instead of writing a row the database
+   * will reject.
+   */
+  const addPackFromEditor = () => {
+    setPackTouched(true);
+    if (packError(packDraft)) return;
+    const pieces = packPieces(packDraft);
+    if (rungs.some((r) => Math.round(r.base_unit_multiplier) === pieces)) {
+      toast.info(t("pack.exists"));
+      return;
+    }
+    const fallbackPerPiece = baseCostMicros > 0 ? Math.ceil((baseCostMicros / COST_SCALE) * 1.25) : 0;
+    setRungs((prev) => [
+      ...prev,
+      {
+        key: newKey(),
+        unit_name: packName(packLabelForSave(packDraft.label), pieces),
+        base_unit_multiplier: pieces,
+        retail_price: retailForPack(prev, pieces, fallbackPerPiece),
+        wholesale_price: null,
+        wholesale_min_qty: null,
+        barcode: null,
+        is_default_sale_unit: false,
+        // Untouched: if a bulk cost is on screen the margin table prices it.
+        touched: false,
+      },
+    ]);
+    // The ladder is no longer one of the five shapes.
+    setPreset("custom");
+    toast.success(t("pack.added"), { description: packName(packLabelForSave(packDraft.label), pieces) });
   };
 
   const setDefault = (key: string) => {
@@ -753,6 +821,45 @@ export function ProductSheet({
                 </button>
               ))}
             </div>
+            ) : null}
+            {multiPack ? (
+              <div className="mt-2 rounded-lg border border-brand/30 bg-brand/5 p-2">
+                <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wide text-brand">
+                    {t("pack.quick")}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground">{t("pack.quickHint")}</span>
+                </div>
+                <PackEditor
+                  id="product-pack"
+                  value={packDraft}
+                  onChange={setPackDraft}
+                  disabled={isService}
+                  // The bulk cost already answers "what does 24 cost?" — show it.
+                  packageCost={
+                    baseCostMicros > 0 && packPieces(packDraft) > 0
+                      ? (baseCostMicros / COST_SCALE) * packPieces(packDraft)
+                      : null
+                  }
+                  showError={packTouched}
+                  // The ladder is already on screen; the dropdown names it too.
+                  productPacks={rungs
+                    .filter((r) => Math.round(r.base_unit_multiplier) >= 1)
+                    .map((r) => ({ label: r.unit_name.replace(/\(\s*\d+\s*(?:pcs|pieces)?\s*\)/gi, "").trim() || r.unit_name, pieces: Math.round(r.base_unit_multiplier) }))}
+                  action={
+                    <Button
+                      type="button"
+                      variant="brand"
+                      size="sm"
+                      disabled={isService}
+                      onClick={addPackFromEditor}
+                      className="h-8 min-h-8 px-2.5 text-[11.5px]"
+                    >
+                      <Plus className="size-3.5" /> {t("pack.add")}
+                    </Button>
+                  }
+                />
+              </div>
             ) : null}
             <p className="mt-1 text-[10.5px] leading-snug text-muted-foreground">{t("prod.baseHint")}</p>
           </div>
