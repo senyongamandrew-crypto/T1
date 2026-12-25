@@ -15,8 +15,8 @@
  */
 
 /** The mark, in two colours and the white the tile needs. */
-export const BLUE = "#2BA9E1";
-export const YELLOW = "#F5CE2E";
+export const BLUE = "#2CA9E1";
+export const YELLOW = "#F5C518";
 export const WHITE = "#FFFFFF";
 
 /* -------------------------------------------------------------------------- */

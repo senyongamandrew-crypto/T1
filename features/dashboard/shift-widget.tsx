@@ -133,8 +133,8 @@ export function ShiftWidget({
         <div className="space-y-3">
           {/* who / when / float */}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-            <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wide text-success">
-              <span className="size-1.5 rounded-full bg-success" aria-hidden />
+            <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wide text-brand-light">
+              <span className="size-1.5 rounded-full bg-brand-light" aria-hidden />
               {t("dash.shiftOpen")}
             </span>
             <span>

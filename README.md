@@ -211,8 +211,8 @@ hard-coded in the components.
   <img src="docs/brand/hax-wordmark.png" alt="hax pos" width="380">
 </p>
 
-Lowercase `hax` in sky blue (`#2BA9E1`), monoline with round terminals; a yellow
-crescent (`#F5CE2E`) tucked under `ha` that reads as a smile and as the till's
+Lowercase `hax` in sky blue (`#2CA9E1`), monoline with round terminals; a gold
+crescent (`#F5C518`) tucked under `ha` that reads as a smile and as the till's
 "paid" stamp; `pos` in the same blue, smaller and lighter, sitting in the
 lower-right pocket of the `x`. On a home screen it is the same drawing in white
 on a blue tile.
@@ -227,27 +227,38 @@ Hub draw. Change a curve once and it changes everywhere, at every size.
 
 ## Design system
 
-The interface is a counter tool, not a website: deep forest green (`#0F5132`)
-on white paper, charcoal ink, hairlines instead of floating cards. It is
-modelled on the ledgers Ugandan shopkeepers already keep — every figure sits in
-a column, every row is a line in the book.
+The interface is a counter tool, not a website: the app icon's sky blue
+(`#2CA9E1`) and gold (`#F5C518`) on cool navy-slate in the dark theme, on paper
+white in the light one, hairlines instead of floating cards. It is modelled on
+the ledgers Ugandan shopkeepers already keep — every figure sits in a column,
+every row is a line in the book.
 
 | Token | Light | Dark |
 | --- | --- | --- |
-| `--brand` | `#0F5132` | `#37B47E` |
-| `--brand-soft` | `#E9F4EE` | tinted ink |
-| `--background` | `#F8F9FA` | `#0E1319` |
-| `--card` | `#FFFFFF` | `#151B22` |
+| `--brand` (sky) | `#0B74A8` | `#2CA9E1` |
+| `--brand-light` (icons, active tab) | `#0B74A8` | `#38BDF8` |
+| `--brand-strong` (hover) | `#09638F` | `#2194C7` |
+| `--brand-soft` | `#E8F6FD` | 14% sky over the page |
+| `--background` | `#F8F9FA` | `#0B1620` |
+| `--card` | `#FFFFFF` | `#122230` |
+| `--input` / raised | `#E5E7EB` | `#182C3E` |
 | `--ink` | `#111827` | `#F1F5F9` |
-| `--border` (hairline) | `#E5E7EB` | `#26303B` |
-| `--success` (paid, profit) | `#047857` | `#34D399` |
-| `--warning` (ebanja due) | `#B45309` | `#FBBF24` |
+| `--muted-foreground` | `#5B6472` | `#94A3B8` |
+| `--border` (hairline) | `#E5E7EB` | `#203A50` |
+| `--nav` (bottom bar) | `#FFFFFF` | `#0D1B27` |
+| `--success` (paid, profit) | `#0B74A8` | `#38BDF8` |
+| `--warning` (ebanja, pending) | `#8A6200` | `#F5C518` |
 | `--destructive` (overdue, shortage) | `#B91C1C` | `#F87171` |
+
+A filled sky button carries **navy** text in the dark theme (`#07131D`, 7:1) and
+**white** in the light theme (`#0B74A8`, 5.1:1). White on `#2CA9E1` is 2.7:1 and
+is deliberately not used.
 
 Rules the code follows, so the look does not drift:
 
-- **Flat surfaces.** One primary colour, semantic colour only for money states,
-  no gradients, glows, blur or decorative illustration.
+- **Flat surfaces.** One primary colour (sky blue) and one warm accent (gold for
+  money owed or waiting); red only for loss. No gradients, glows, blur or
+  decorative illustration.
 - **Rows, not cards.** Structure comes from 1 px `#E5E7EB` hairlines and
   `.hax-list` / `.hax-row`. Nothing nests a card inside a card.
 - **Real numbers only.** No sparkline, gauge or ring is drawn unless it is fed

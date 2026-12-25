@@ -55,8 +55,8 @@ import {
 } from "@/lib/pumps/meter";
 
 const bandClass: Record<string, string> = {
-  green: "bg-emerald-600 text-white",
-  amber: "bg-amber-500 text-black",
+  green: "bg-success text-success-foreground",
+  amber: "bg-warning text-warning-foreground",
   red: "bg-red-600 text-white",
 };
 
@@ -352,7 +352,7 @@ function ShiftDialog({ view, ctx, onClose }: { view: NozzleView | null; ctx: Pum
             </div>
             {problem ? <p className="text-[11px] text-red-600">{problem}</p> : null}
             {approval ? (
-              <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
+              <p className="text-[11px] text-success">
                 Opening meter overridden with {approval.approved_by_name}'s PIN.
               </p>
             ) : null}

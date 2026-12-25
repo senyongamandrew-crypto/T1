@@ -26,7 +26,7 @@ export function BottomNav() {
   return (
     <nav
       aria-label={t("nav.primary")}
-      className="fixed inset-x-0 bottom-0 z-40 border-t bg-background shadow-nav lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-sidebar-border bg-nav shadow-nav lg:hidden"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       <ul
@@ -55,7 +55,7 @@ export function BottomNav() {
                 }}
                 className={cn(
                   "group relative flex flex-1 flex-col items-center justify-center gap-1 pt-1.5 transition-colors",
-                  active ? "text-brand" : "text-muted-foreground",
+                  active ? "text-nav-active" : "text-nav-foreground",
                   !allowed && "opacity-40",
                 )}
               >
@@ -63,7 +63,7 @@ export function BottomNav() {
                   <Icon
                     className={cn(
                       "size-[21px]",
-                      active ? "stroke-[2.2px] text-brand" : "stroke-[1.7px]",
+                      active ? "stroke-[2.2px] text-nav-active" : "stroke-[1.7px]",
                     )}
                   />
                   {badge > 0 && (
@@ -81,7 +81,7 @@ export function BottomNav() {
                   {t(item.labelKey)}
                 </span>
                 {active && (
-                  <span className="absolute inset-x-4 top-0 h-[2px] bg-brand" />
+                  <span className="absolute inset-x-4 top-0 h-[2px] bg-nav-active" />
                 )}
               </Link>
             </li>
