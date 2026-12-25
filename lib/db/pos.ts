@@ -39,6 +39,7 @@ import {
   warrantyPlanForSale,
 } from "@/lib/db/warranty";
 import { TradeInError, releasePatch, restockPatch, tradeInForTender } from "@/lib/db/trade-ins";
+import { deductRecipesForSale, type SaleDeduction } from "@/lib/db/recipes";
 import {
   buildCoreEntries,
   coreLinesFor,
@@ -210,6 +211,11 @@ export type CompletedSale = {
   warranties: WarrantyRecord[];
   /** The trade-in credit that paid part of this bill, when one did. */
   tradeIn: { ticket_no: string; amount: number; device_model: string } | null;
+  /**
+   * What this bill's recipes (a plate, a loaf, a drink) took off the shelf, and
+   * the raw materials it drove below zero. Empty when the shop runs no recipes.
+   */
+  recipes: SaleDeduction;
   /** Milliseconds spent writing — surfaced in the UI as proof of the budget. */
   elapsedMs: number;
 };
@@ -1130,6 +1136,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
   let loyaltyResult: CompletedSale["loyalty"] = null;
   let coreEntries: CoreLedgerEntry[] = [];
   let paidSessions: TimedSession[] = [];
+  let recipeDeduction: SaleDeduction = { lines: [], pantry: [] };
   const tradeInState: { ticket: TradeInTicket | null } = { ticket: null };
 
   await db.transaction(
@@ -1140,6 +1147,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       db.efris_tax_records, db.tax_postings, db.audit_logs, db.outbox, db.meta,
       db.crate_deposits, db.loyalty_ledger, db.warranty_records, db.trade_ins,
       db.core_ledger_entries, db.timed_sessions,
+      db.recipes, db.recipe_ingredients, db.businesses,
     ],
     async () => {
       receiptNo = await nextReceiptNo(seqKey, branch.code, branch.id);
@@ -1259,6 +1267,17 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
         await db.timed_sessions.bulkPut(paidSessions);
       }
 
+      /**
+       * The recipe's raw materials, after the sold lines have moved.
+       *
+       * A plate is not a sack: the dish left the shelf as a menu item and its
+       * ingredients leave now. This never blocks the sale — a raw material at
+       * zero goes negative and is reported back as "Check Pantry".
+       */
+      if (!input.parked) {
+        recipeDeduction = await deductRecipesForSale({ ctx, items, receiptNo, at, saleId });
+      }
+
       // The credit is spent: the ticket is closed against this sale, so the same
       // device cannot pay for a second bill. The customer on the sale is the
       // customer who handed it over, when the bill did not name one.
@@ -1345,6 +1364,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     escrow,
     customer,
     loyalty: loyaltyResult,
+    recipes: recipeDeduction,
     warranties: warrantyRows,
     tradeIn: tradeInState.ticket
       ? {

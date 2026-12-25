@@ -91,15 +91,15 @@ one carries what its day actually needs rather than a duka's defaults:
 | Trade (Step 1 name) | Recommended on arrival | The counter it describes |
 | --- | --- | --- |
 | Supermarket / minimart | scanner, pack sizes, expiry, fast PIN switch, shelf locations, loyalty points | A queue that cannot wait; the second till is a second cashier on the same phone, four thousand lines have a bin code, and the basket that comes back every week earns its discount |
-| Restaurant / café & bar | table tabs, prep/spoilage log, fast PIN switch | Tabs settle at the end, the kitchen writes off what it did not sell |
-| Butchery / bakery & fresh produce | weight selling, pack sizes, expiry, prep/spoilage | Cut to order by the kilo, dated the morning it was weighed |
+| Restaurant / café & bar | table tabs, kitchen slips, recipe deduction, prep/spoilage log, fast PIN switch | Tabs settle at the end, new items are fired to the grill without re-printing what is cooking, a plate takes its raw materials off the shelf, and the kitchen writes off what it did not sell |
+| Butchery / bakery & fresh produce | weight selling, pack sizes, expiry, prep/spoilage, recipe deduction | Cut to order by the kilo, dated the morning it was weighed, and a batch of sausages takes its beef off the shelf |
 | Electronics / phones & accessories | IMEI/serial, expiry, scanner, warranty registration, trade-in valuation | Every box has a serial, a warranty record is issued at checkout and looked up by that serial later, and the old phone a customer hands over becomes stock at its appraised cost |
 | Auto parts / spare parts & tyres | vehicle compatibility, customer credit, scanner, core exchange ledger | "Does it fit a 2011 Premio?" — the mechanic buys on account, and the old alternator's deposit is held until he brings it back |
 | Stationery / bookshop & printing | service tickets, scanner, pack sizes | A book is stock, a photocopy is a service sold per page |
 | Cosmetics / beauty supply & perfumery | pack sizes, expiry, scanner, tester tracking | Shade, scent and size are packs of one product; skincare has a date, and the counter tester is not theft |
 | Liquor store / depot & wines & spirits | crate deposits, cold & bar pricing, pack sizes, fast PIN switch | Single bottle or crate, cold from the chiller or warm to carry, and the empties come back |
 | Laundry / dry cleaning & tailoring | service tickets, customer credit | A ticket per bag, a deposit at drop-off, a balance at pickup |
-| Car wash / garage & fuel / lubricants | service tickets, vehicle compatibility, commission | A bay is a ticket, the attendant is paid on the work |
+| Car wash / garage & fuel / lubricants | service tickets, vehicle compatibility, commission, service bays | A bay is a ticket, the attendant is paid on the work, and the board says which vehicle is in which bay |
 
 ### Serving conditions — warm, cold, at the bar
 
@@ -147,15 +147,15 @@ The switch is `tester_tracking` (recommended for `cosmetics`, optional for
 `salon`). Where it is off, no "Open as tester" button is drawn, the Operations
 board is not offered, and every existing row stays exactly as it was.
 
-**What these presets do not pretend to have.** Several capabilities named in the
-trade descriptions have no feature in the registry yet — kitchen and bar
-order slips, recipe-level ingredient deduction, service bays and pump litres.
-They are left out on purpose: a switch that hides nothing is worse than no
-switch, because the owner pays for a promise the till cannot keep. The parts
-that map cleanly do exist and are gated — the scanner, pack sizes, weight units,
-expiry/batch, credit tabs, tickets, crate deposits, cold & bar pricing, tester
-tracking, commission, the float, warranty registration, trade-in valuation, the
-core exchange ledger and per-page/per-minute metered services.
+**Every capability a trade description names has a switch.** The list that used
+to sit here — kitchen and bar order slips, recipe-level ingredient deduction,
+service bays, pump litres — has been built, engine and all. What a trade
+description promises is now something the owner can turn on and the till can
+keep: the scanner, pack sizes, weight units, expiry/batch, credit tabs, tickets,
+crate deposits, cold & bar pricing, counter testers, commission, the float, warranty
+records, trade-in valuation, the core exchange ledger, per-page/per-minute
+metered services, kitchen slips, recipe deduction, service bays and pump meters.
+Nothing is named that has no schema behind it.
 
 ### Core exchange — the money held for an old part
 

@@ -29,7 +29,21 @@ import type {
   LoyaltyLedger,
   CoreDepositRule,
   CoreLedgerEntry,
+  BayJob,
+  BayTariff,
+  FuelTank,
   MeteredService,
+  OrderSlip,
+  OrderSlipItem,
+  OrderStation,
+  PumpNozzle,
+  PumpShiftReading,
+  Recipe,
+  RecipeIngredient,
+  ServiceBay,
+  StaffCommission,
+  TableTab,
+  TableTabLine,
   TimedSession,
   TradeInTicket,
   WarrantyPolicy,
@@ -71,6 +85,7 @@ import {
   STORES_V17,
   STORES_V18,
   STORES_V19,
+  STORES_V20,
 } from "./schema";
 
 export class HaxDatabase extends Dexie {
@@ -103,6 +118,22 @@ export class HaxDatabase extends Dexie {
   core_ledger_entries!: Table<CoreLedgerEntry, string>;
   metered_services!: Table<MeteredService, string>;
   timed_sessions!: Table<TimedSession, string>;
+  /** v20: the pass (stations, tabs, slips) and the recipe book. */
+  order_stations!: Table<OrderStation, string>;
+  table_tabs!: Table<TableTab, string>;
+  table_tab_lines!: Table<TableTabLine, string>;
+  order_slips!: Table<OrderSlip, string>;
+  order_slip_items!: Table<OrderSlipItem, string>;
+  recipes!: Table<Recipe, string>;
+  recipe_ingredients!: Table<RecipeIngredient, string>;
+  /** v20: the forecourt and the pumps. */
+  service_bays!: Table<ServiceBay, string>;
+  bay_tariffs!: Table<BayTariff, string>;
+  bay_jobs!: Table<BayJob, string>;
+  fuel_tanks!: Table<FuelTank, string>;
+  pump_nozzles!: Table<PumpNozzle, string>;
+  pump_shift_readings!: Table<PumpShiftReading, string>;
+  staff_commissions!: Table<StaffCommission, string>;
   payments!: Table<Payment, string>;
   customers!: Table<Customer, string>;
   customers_credit_ledger!: Table<CreditEntry, string>;
@@ -217,6 +248,10 @@ export class HaxDatabase extends Dexie {
     // sells neither has two empty tables, and switching the feature off never
     // touches a stored price list or a minute already billed.
     this.version(19).stores(STORES_V19);
+    // v20 is additive: the kitchen pass, the recipe book, the service bays and
+    // the fuel pumps. A shop that runs none of them has thirteen empty tables,
+    // and switching one off never touches a slip, a recipe, a bay or a meter.
+    this.version(20).stores(STORES_V20);
   }
 }
 

@@ -75,6 +75,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { InventoryData } from "./use-inventory-data";
+import { RecipeCard } from "./recipe-card";
 
 /** Preset names are UI copy, so they live in the dictionary, not the module. */
 const PRESET_LABEL = {
@@ -1337,6 +1338,14 @@ export function ProductSheet({
             </div>
           )}
         </div>
+
+        {/* A menu item is sold at one price and bought at many: the recipe
+            panel prices the plate from today's raw materials, live. */}
+        {editing && productId ? (
+          <div className="border-t px-4 py-3">
+            <RecipeCard productId={productId} />
+          </div>
+        ) : null}
 
         <div className="sticky bottom-0 flex items-center gap-2 border-t bg-card px-4 py-3">
           <div className="min-w-0 flex-1">

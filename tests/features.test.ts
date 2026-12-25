@@ -59,12 +59,13 @@ test("a preset is the starting selection for its trade, and a copy of it", () =>
     "multi_pack_units",
     "expiry_tracking",
   ]);
-  // A bay is a ticket, the car is identified by its plate, and the attendant is
-  // paid on the work — registry order, so commission lands second.
+  // A bay is a ticket, the car is identified by its plate, the attendant is paid
+  // on the work, and the bay board is what the gate watches — registry order.
   assert.deepEqual(applyCategoryPreset("carwash_garage"), [
     "vehicle_compatibility",
     "commission_tracking",
     "service_tickets",
+    "service_bays",
   ]);
 
   // Every one of the 21 trades starts with something; nobody gets an empty till.
