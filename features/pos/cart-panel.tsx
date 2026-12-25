@@ -95,6 +95,11 @@ export function CartPanel({
                       {shortUnitLabel(line.unit)}
                     </div>
                   )}
+                  {line.job ? (
+                    <div className="mt-0.5 text-[10px] leading-snug text-muted-foreground">
+                      {line.job.note}
+                    </div>
+                  ) : null}
                   {line.serving && (
                     <div className="mt-0.5 inline-flex items-center rounded bg-brand-soft px-1 py-px text-[9.5px] font-bold uppercase tracking-wide text-brand-ink">
                       {t(SERVING_CHIP[line.serving])}
@@ -120,6 +125,9 @@ export function CartPanel({
                   </div>
                 </div>
 
+                {/* A job is one price for one run: plus would silently charge a
+                    second run at the first run's tier. */}
+                {line.job ? null : (
                 <div className="flex shrink-0 items-center rounded-lg border">
                   <button
                     type="button"
@@ -139,6 +147,7 @@ export function CartPanel({
                     <Plus className="size-3" />
                   </button>
                 </div>
+                )}
 
                 <button
                   type="button"

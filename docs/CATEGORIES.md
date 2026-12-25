@@ -149,13 +149,13 @@ board is not offered, and every existing row stays exactly as it was.
 
 **What these presets do not pretend to have.** Several capabilities named in the
 trade descriptions have no feature in the registry yet — kitchen and bar
-order slips, recipe-level ingredient deduction, per-page/per-minute service
-pricing, service bays and pump litres. They are left out on purpose: a switch
-that hides nothing is worse than no switch, because the owner pays for a promise
-the till cannot keep. The parts that map cleanly do exist and are gated — the
-scanner, pack sizes, weight units, expiry/batch, credit tabs, tickets, crate
-deposits, cold & bar pricing, tester tracking, commission, the float, warranty
-registration, trade-in valuation and the core exchange ledger.
+order slips, recipe-level ingredient deduction, service bays and pump litres.
+They are left out on purpose: a switch that hides nothing is worse than no
+switch, because the owner pays for a promise the till cannot keep. The parts
+that map cleanly do exist and are gated — the scanner, pack sizes, weight units,
+expiry/batch, credit tabs, tickets, crate deposits, cold & bar pricing, tester
+tracking, commission, the float, warranty registration, trade-in valuation, the
+core exchange ledger and per-page/per-minute metered services.
 
 ### Core exchange — the money held for an old part
 
@@ -232,6 +232,35 @@ are untouched, and a sale made without points is a sale as before.
 
 `scripts/check-features.ts` pins a row of each table per trade, so a preset
 cannot drift back to a generic till without a test going red.
+
+### Metered services — a page and a minute
+
+A photocopy is not one price: it is a quantity break, a modifier and a floor.
+Twenty pages cost less each than two, colour costs more than black, A3 costs more
+than A4, and the shop will not start the machine for fifty shillings. The other
+half of the counter sells **time** — a PC, a console, a charging bay — where the
+price is a rate and the quantity is minutes nobody can count in advance.
+
+Both are the same shape: a price list, and a job priced against it
+(`lib/metered/pricing.ts`, `lib/metered/session.ts`).
+
+| Rule | How it is kept |
+| --- | --- |
+| The ladder is chosen by the page count | `unitRateFor` picks the highest break reached; the base rate is the rung below the first break. The tier is part of the receipt's sentence, so the customer can see which rate they got |
+| The order of operations is fixed | tier → colour % → A3 % → × pages → floor → **round up** to the rounding step. The floor is compared on the goods, not on an already-rounded total, so a 500 minimum is 500 and not 600 |
+| Paper is counted on sheets | `sheetsFor` halves a double-sided run (rounded up), and consumables are counted per **sheet**, grouped by product — two jobs in one basket take one trip off the ream |
+| The till deducts the paper | `completeSale` merges a job's consumables into the same per-product shelf check as the goods, plans FEFO once, and writes a `sale_out` movement naming the job. A job that needs 250 sheets is refused against 250, not per line |
+| A metered line is work, not a box | The price list's product must be `track_stock: false`; a consumable must track stock. The till refuses either half the wrong way round |
+| Time is derived, never accumulated | `elapsedSeconds` = now (or `paused_at`/`stopped_at`) − `started_at` − `total_paused_sec`. Closing the browser or losing power cannot lose a minute, because no counter is stored and no tick is trusted |
+| Minutes are billed, seconds are shown | `billableMinutes` rounds every started minute up, the floor is the price list's, and the rounding step is frozen onto the session when it starts |
+| Stopping freezes the price | `stopTimedSession` writes `total_ugx` once; the till refuses a cart line that disagrees with it, and a void hands the session back as `STOPPED_UNPAID` rather than deleting the minutes |
+| A write-off is signed | Only a role that may void can close a session with nothing owed, and the reason is stored on the row — a report never counts a write-off as takings |
+| Nothing is deleted | A retired price list is `is_active: false`; past bills quote the price they charged, and a session keeps its own snapshot |
+
+The switch is `metered_services` (recommended for `stationery_printing`, optional
+elsewhere). Off, the till draws no calculator and no station board, Operations
+offers no sessions tab, and *Settings → Per-page & per-minute pricing* is hidden
+— every price list and every past session stays exactly as it was.
 
 ---
 

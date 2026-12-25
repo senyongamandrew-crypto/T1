@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   ArrowLeftRight,
+  Calculator,
   PackageOpen,
   RotateCcw,
   ScanLine,
@@ -10,6 +11,7 @@ import {
   ShoppingBag,
   ShoppingCart,
   Ticket,
+  Timer,
   WifiOff,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -31,7 +33,7 @@ import {
 import type { CompletedSale } from "@/lib/db/pos";
 import type { EscrowTransaction, ProductSellingUnit, ServingCondition } from "@/types/domain";
 import { priceForCondition } from "@/lib/pos/serving";
-import { addToCart, removeLine, stepLine, cartBaseQty, multiplierOf } from "@/lib/pos/cart";
+import { addJobToCart, addToCart, removeLine, stepLine, cartBaseQty, multiplierOf } from "@/lib/pos/cart";
 import { usePosData } from "./use-pos-data";
 import { ProductBrowser } from "./product-grid";
 import { CartPanel, cartTotals, type CartLine } from "./cart-panel";
@@ -44,6 +46,9 @@ import { DepositsSheet } from "./deposits-sheet";
 import { VoidSaleSheet } from "./void-sale-sheet";
 import { WarrantyLookupDialog } from "@/features/warranty/warranty-panel";
 import { TradeInSheet } from "@/features/trade-in/trade-in-sheet";
+import { PrintCalculatorDialog, type MeteredCartJob } from "@/features/metered/print-calculator";
+import { SessionsBoard } from "@/features/metered/sessions-board";
+import { sessionCharge } from "@/lib/metered/session";
 import { LoyaltyBar, type LoyaltyCustomer } from "@/features/loyalty/loyalty-bar";
 import { useLoyaltyConfig } from "@/features/loyalty/use-loyalty";
 import { PinLockScreen, StaffSwitchBar } from "./staff-switch";
@@ -83,6 +88,10 @@ export function PosScreen() {
   // counter answers without leaving the till.
   const warrantyOn = useFeature("warranty_records");
   const tradeInOn = useFeature("trade_ins");
+  // A page or a minute is priced by a price list, not a sticker: the calculator
+  // and the station board come and go with the switch, and the price lists that
+  // fed them stay put.
+  const meteredOn = useFeature("metered_services");
   // A core is a deposit on the old part: the till shows it on the line and the
   // receipt charges it, and the returns board chases it.
   const coreOn = useFeature("core_exchange_ledger");
@@ -124,6 +133,8 @@ export function PosScreen() {
   const [voidsOpen, setVoidsOpen] = React.useState(false);
   const [warrantyOpen, setWarrantyOpen] = React.useState(false);
   const [tradeInOpen, setTradeInOpen] = React.useState(false);
+  const [printOpen, setPrintOpen] = React.useState(false);
+  const [sessionsOpen, setSessionsOpen] = React.useState(false);
   /** The customer the phone lookup found, with their live ledger balance. */
   const [loyaltyCustomer, setLoyaltyCustomer] = React.useState<LoyaltyCustomer | null>(null);
 
@@ -210,6 +221,45 @@ export function PosScreen() {
     setLines((prev) => stepLine(prev, key, 1));
   const dec = (key: string) => setLines((prev) => stepLine(prev, key, -1));
   const remove = (key: string) => setLines((prev) => removeLine(prev, key));
+
+  /**
+   * A metered job goes in as its own line: the page count is inside the price,
+   * so it must never merge with the tile's product or with another job.
+   */
+  const addMeteredJob = (job: MeteredCartJob) =>
+    setLines((prev) =>
+      addJobToCart({
+        lines: prev,
+        product: job.product,
+        unit: job.product.sell_unit,
+        unitPrice: job.unitPrice,
+        note: job.note,
+        consumables: job.consumables,
+        sessionId: null,
+      }),
+    );
+
+  /**
+   * A stopped session is billed at the figure frozen on it — never recomputed
+   * here, or the customer would pay for the time it took to walk to the till.
+   */
+  const billSession = (session: Parameters<typeof sessionCharge>[0] & {
+    id: string;
+    station_name: string;
+    total_ugx: number;
+    service_name: string;
+  }, product: PosProduct) =>
+    setLines((prev) =>
+      addJobToCart({
+        lines: prev,
+        product,
+        unit: product.sell_unit,
+        unitPrice: session.total_ugx,
+        note: `${session.station_name} · ${sessionCharge(session, new Date().toISOString()).minutes} min`,
+        consumables: [],
+        sessionId: session.id,
+      }),
+    );
 
   /* Scanning / typing a barcode ------------------------------------------ */
   /**
@@ -338,6 +388,27 @@ export function PosScreen() {
               {t("tradeIn.open")}
             </button>
           ) : null}
+          {/* "How much is 24 colour pages?" — answered before the machine runs. */}
+          {meteredOn ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setPrintOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[10.5px] font-bold uppercase tracking-wide text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+              >
+                <Calculator className="size-3.5" aria-hidden />
+                {t("metered.open")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSessionsOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[10.5px] font-bold uppercase tracking-wide text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+              >
+                <Timer className="size-3.5" aria-hidden />
+                {t("metered.board")}
+              </button>
+            </>
+          ) : null}
           {/* A mistake found two minutes after the customer leaves has to be
               fixable at the same counter, by the person allowed to fix it. */}
           {can("sale.void") ? (
@@ -432,6 +503,31 @@ export function PosScreen() {
       <VoidSaleSheet open={voidsOpen} onOpenChange={setVoidsOpen} />
       <WarrantyLookupDialog open={warrantyOpen} onOpenChange={setWarrantyOpen} />
       <TradeInSheet open={tradeInOpen} onOpenChange={setTradeInOpen} />
+      <PrintCalculatorDialog
+        open={printOpen}
+        onOpenChange={setPrintOpen}
+        products={data?.products ?? []}
+        onAdd={addMeteredJob}
+      />
+      <Dialog open={sessionsOpen} onOpenChange={setSessionsOpen}>
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Timer className="size-4" aria-hidden />
+              {t("metered.boardTitle")}
+            </DialogTitle>
+            <DialogDescription>{t("metered.boardHint")}</DialogDescription>
+          </DialogHeader>
+          <SessionsBoard
+            compact
+            products={data?.products ?? []}
+            onBill={(session, _service, product) => {
+              billSession(session, product);
+              setSessionsOpen(false);
+            }}
+          />
+        </DialogContent>
+      </Dialog>
 
       {/* escrow queue ------------------------------------------------------ */}
       <EscrowQueue escrows={data.heldEscrows} />

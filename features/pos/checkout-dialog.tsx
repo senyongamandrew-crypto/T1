@@ -296,6 +296,11 @@ export function CheckoutDialog({
           // The IMEI(s) that carry the warranty. `completeSale` refuses a policy
           // line without exactly one serial per unit.
           serials: l.product.warranty_policy_id ? serialValue(l) : [],
+          // A metered job explains its own price on the receipt, takes the paper
+          // it printed on off the ream, and settles the clock it was billed from.
+          meteredNote: l.job?.note ?? null,
+          consumables: l.job?.consumables ?? [],
+          sessionId: l.job?.sessionId ?? null,
         })),
         tenders,
         customer: escrowMode

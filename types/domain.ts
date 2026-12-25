@@ -487,6 +487,12 @@ export type SaleItem = SyncColumns & {
    * column — is where each promise is looked up.
    */
   serial_no?: string | null;
+  /**
+   * What a metered job was — "24 pages · colour · A4 · double-sided" — so the
+   * receipt line explains a price the customer cannot count off a shelf. Null
+   * on every line that is just goods.
+   */
+  metered_note?: string | null;
 };
 
 export type PaymentDirection = "in" | "out";
@@ -1332,6 +1338,122 @@ export type CoreLedgerEntry = SyncColumns & {
   /** The Manager whose PIN allowed a forfeiture or a no-core refund. */
   approved_by: string | null;
   approved_by_name: string | null;
+  note: string | null;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Metered services (per-page / per-minute work)                               */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Print shops and cyber cafés do not sell a product with a price — they sell
+ * **units of work**: a page, a side, a minute at a machine.
+ *
+ * So the price is a rule, not a sticker: a base rate, quantity breaks, a floor
+ * (the shop does not start the machine for 50 UGX), a rounding step (the till
+ * has no 50-shilling coin) and, optionally, the raw stock the work eats — one
+ * sheet of paper per printed side. The line on the bill is a service product,
+ * priced by the calculator; the consumables are deducted from the shelf in the
+ * same transaction that takes the money.
+ */
+export const METERED_BILLING_MODES = ["PER_UNIT_TIERED", "PER_MINUTE"] as const;
+export type MeteredBillingMode = (typeof METERED_BILLING_MODES)[number];
+
+/** One quantity break: from `min_qty` units up, each unit costs `unit_rate_ugx`. */
+export type MeteredTier = {
+  min_qty: number;
+  unit_rate_ugx: number;
+};
+
+/**
+ * Raw stock the work consumes, per **billed page** (a sheet, when the job is
+ * double-sided): one A4 sheet per printed page, one staple per booklet.
+ */
+export type MeteredConsumable = {
+  product_id: string;
+  qty_per_unit: number;
+};
+
+/** Paper size the work is printed on. A3 is a different sheet, not a bigger A4. */
+export const METERED_PAPER_SIZES = ["A4", "A3"] as const;
+export type MeteredPaperSize = (typeof METERED_PAPER_SIZES)[number];
+
+export type MeteredService = SyncColumns & {
+  id: string;
+  business_id: string;
+  /** A printer or a cyber café machine belongs to one counter. */
+  branch_id: string;
+  name: string;
+  /**
+   * The product this work is sold as — a `track_stock: false` service row
+   * ("Photocopy A4", "Computer time"), so the bill, the receipt and the tax
+   * engine see one ordinary sale line.
+   */
+  product_id: string;
+  billing_mode: MeteredBillingMode;
+  /** UGX per unit before any tier — the price of page 1. */
+  base_rate_ugx: number;
+  /** The shop does not start the machine for less than this. */
+  min_charge_ugx: number;
+  /** The bill is rounded **up** to this step (100 = a whole hundred shillings). */
+  rounding_step: number;
+  /** Quantity breaks, ascending. Empty = the base rate applies at every count. */
+  tiers: MeteredTier[];
+  /** Colour adds this percentage to whatever the tier rate is (0–500). */
+  colour_uplift_pct: number;
+  /** A3 paper adds this percentage (0–500). */
+  a3_uplift_pct: number;
+  /** Per-minute work: what one minute costs. Ignored by the tiered calculator. */
+  rate_per_minute_ugx: number;
+  consumable_links: MeteredConsumable[];
+  /** Off retires the price list without touching a session or a past bill. */
+  is_active: boolean;
+};
+
+export const TIMED_SESSION_STATUSES = [
+  "RUNNING",
+  "PAUSED",
+  "STOPPED_UNPAID",
+  "PAID",
+] as const;
+export type TimedSessionStatus = (typeof TIMED_SESSION_STATUSES)[number];
+
+/**
+ * One person at one machine, billed by the minute.
+ *
+ * The elapsed time is **never stored** — it is recomputed from `started_at`,
+ * `paused_at` and `total_paused_sec` on every render, so closing the browser,
+ * losing power or a phone dying mid-session cannot corrupt the clock. What is
+ * stored is what a person decided: when the session started, when it was paused,
+ * and what it was billed when it stopped.
+ */
+export type TimedSession = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  /** The per-minute service this station sells. */
+  service_id: string;
+  /** Frozen on the row: the price list may change while someone is playing. */
+  service_name: string;
+  /** "PC 3", "Console 1", "Charging bay". The shop's own words. */
+  station_name: string;
+  customer_name: string | null;
+  started_at: string;
+  /** Set while paused, null while running. */
+  paused_at: string | null;
+  /** Seconds accumulated by earlier pauses on this session. */
+  total_paused_sec: number;
+  rate_per_minute_ugx: number;
+  min_charge_ugx: number;
+  rounding_step: number;
+  status: TimedSessionStatus;
+  /** What the till will charge — 0 until the session is stopped. */
+  total_ugx: number;
+  stopped_at: string | null;
+  /** The bill that paid for this session, once it is PAID. */
+  sale_id: string | null;
+  started_by: string;
+  started_by_name: string;
   note: string | null;
 };
 

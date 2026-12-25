@@ -67,6 +67,7 @@ import type {
   StockLevel,
   StockMovement,
   TaxPosting,
+  TimedSession,
   TradeInTicket,
   WarrantyRecord,
 } from "@/types/domain";
@@ -112,6 +113,24 @@ export type SaleLineInput = {
    * charges what the customer was promised.
    */
   deposit?: number;
+  /**
+   * Raw stock this line's work ate — the sheets the printer took off the ream.
+   * Never a cart line of its own: the page is what is priced, so the paper is
+   * deducted like a sale movement without being sold. Quantities are already in
+   * the consumable's base units.
+   */
+  consumables?: { product: Product; quantity: number }[];
+  /**
+   * What the job was, in the customer's words (“24 pages · colour · A4 ·
+   * double-sided”), kept on the receipt line. The price is on the line; this is
+   * the sentence that explains it.
+   */
+  meteredNote?: string | null;
+  /**
+   * The stopped timed session this line settles. The session already froze its
+   * charge; the till checks the line agrees with it and nothing else.
+   */
+  sessionId?: string | null;
 };
 
 export type TenderInput = {
@@ -317,6 +336,30 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     };
   });
 
+  /* --------------------------------------------------------- consumables */
+  // Group the raw stock the work ate before the shelf is touched: two print
+  // jobs in one basket take one trip off the ream, and a job that needs 250
+  // sheets must be checked against 250, not against each job's slice.
+  const consumables = new Map<string, { product: Product; quantity: number; label: string }>();
+  for (const line of lines) {
+    for (const used of line.consumables ?? []) {
+      const qty = Math.ceil(Math.max(0, used.quantity));
+      if (qty <= 0) continue;
+      if (!used.product.track_stock) {
+        throw new PosError(
+          "stock",
+          `${used.product.name} is used up by this job but does not track stock, so the till cannot deduct it.`,
+        );
+      }
+      const seen = consumables.get(used.product.id);
+      consumables.set(used.product.id, {
+        product: used.product,
+        quantity: (seen?.quantity ?? 0) + qty,
+        label: seen?.label ?? line.meteredNote?.trim() ?? line.product.name,
+      });
+    }
+  }
+
   // The bill before any discount, then the discount, then what is actually owed.
   // Keeping the three separate is what lets `CHECK (total = subtotal -
   // discount_total)` hold and the receipt read the way a customer expects.
@@ -457,6 +500,46 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     }
   }
 
+  /* -------------------------------------------------------- timed sessions */
+  // A session was priced by the clock when it stopped. The till does not
+  // re-derive that number: it checks the line the cashier is billing says the
+  // same thing, so a stale cart cannot charge yesterday's rate.
+  const sessionIds = [
+    ...new Set(lines.map((l) => l.sessionId).filter((id): id is string => Boolean(id))),
+  ];
+  let billedSessions: TimedSession[] = [];
+  if (sessionIds.length > 0) {
+    if (input.parked) throw new PosError("invalid", "A held sale cannot settle a timed session.");
+    for (const id of sessionIds) {
+      const session = await db.timed_sessions.get(id);
+      if (!session || session.deleted_at !== null) {
+        throw new PosError("invalid", "That timed session no longer exists.");
+      }
+      if (session.branch_id !== ctx.branch_id) {
+        throw new PosError("invalid", "That timed session belongs to another branch.");
+      }
+      if (session.status !== "STOPPED_UNPAID") {
+        throw new PosError(
+          "invalid",
+          `${session.station_name} is still ${
+            session.status === "RUNNING" ? "running" : "paused"
+          }. Stop the session before billing it.`,
+        );
+      }
+      const line = priced.filter((p) => p.line.sessionId === id);
+      if (line.length !== 1) {
+        throw new PosError("invalid", "A timed session must be exactly one line on the bill.");
+      }
+      if (line[0].unitPrice !== session.total_ugx) {
+        throw new PosError(
+          "invalid",
+          `${session.station_name} was stopped at ${session.total_ugx.toLocaleString()} UGX — this line says ${line[0].unitPrice.toLocaleString()}. Stop and send it to the cart again.`,
+        );
+      }
+      billedSessions.push(session);
+    }
+  }
+
   const creditAmount = clean.filter((t) => t.method === "credit").reduce((s, t) => s + t.amount, 0);
   const escrowAmount = clean.filter((t) => t.method === "escrow").reduce((s, t) => s + t.amount, 0);
   const cashLike = clean.filter((t) => t.method !== "credit" && t.method !== "escrow");
@@ -571,6 +654,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     // One per unit sold; a two-phone line names both, because the warranty table
     // is where each promise is looked up, not this receipt column.
     serial_no: (p.line.serials ?? []).filter(Boolean).join(" · ") || null,
+    metered_note: p.line.meteredNote?.trim() || null,
     sync_status: "pending",
     version: 1,
     created_at: at,
@@ -663,6 +747,11 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       if (!p.line.product.track_stock) continue;
       perProduct.set(p.line.product.id, (perProduct.get(p.line.product.id) ?? 0) + p.baseQty);
     }
+    // The paper is not a cart line, but it leaves the same shelf: one check,
+    // one FEFO plan, one level update for goods and paper together.
+    for (const [productId, used] of consumables) {
+      perProduct.set(productId, (perProduct.get(productId) ?? 0) + used.quantity);
+    }
 
     const levelsByProduct = new Map<string, StockLevel | undefined>();
     for (const [productId, baseQty] of perProduct) {
@@ -674,11 +763,16 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       const current = level?.quantity ?? 0;
       // The shelf is counted in base units, so a half-kilo is checked against
       // the same number a sack is: no pack size gets its own private stock.
-      const product = priced.find((p) => p.line.product.id === productId)!.line.product;
+      const product =
+        priced.find((p) => p.line.product.id === productId)?.line.product ??
+        consumables.get(productId)!.product;
       if (product.track_stock && current < baseQty) {
+        const forJob = consumables.get(productId);
         throw new PosError(
           "stock",
-          `${product.name}: only ${Math.max(0, current)} left at ${branch.name}.`,
+          forJob
+            ? `${product.name}: only ${Math.max(0, current)} left — this job needs ${baseQty}.`
+            : `${product.name}: only ${Math.max(0, current)} left at ${branch.name}.`,
         );
       }
 
@@ -769,6 +863,39 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
               ? ` · ${p.line.quantity} × ${p.unit.unit_name}`
               : ""
         }`,
+        created_by: ctx.staff.id,
+        created_by_name: ctx.staff.full_name,
+        occurred_at: at,
+        device_id: null,
+        sync_status: "pending",
+        version: 1,
+        created_at: at,
+        updated_at: at,
+        deleted_at: null,
+        last_device_id: null,
+      });
+    }
+
+    // One movement per consumable, on the same running balance: the ream is
+    // lighter by the sheets this job printed, and the ledger says why.
+    for (const [productId, used] of consumables) {
+      const before = running.get(productId) ?? levelsByProduct.get(productId)?.quantity ?? 0;
+      const after = before - used.quantity;
+      running.set(productId, after);
+      movements.push({
+        id: newId("mv"),
+        business_id: ctx.business_id,
+        branch_id: ctx.branch_id,
+        product_id: productId,
+        movement_type: "sale_out",
+        quantity: -used.quantity,
+        unit_cost: levelsByProduct.get(productId)?.avg_cost_per_base_unit ?? 0,
+        batch_id: null,
+        quantity_after: after,
+        reference_type: "sale",
+        reference_id: saleId,
+        reason: null,
+        note: `Sale · ${used.label}`,
         created_by: ctx.staff.id,
         created_by_name: ctx.staff.full_name,
         occurred_at: at,
@@ -1002,6 +1129,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
   /** Filled inside the transaction, returned with the sale. */
   let loyaltyResult: CompletedSale["loyalty"] = null;
   let coreEntries: CoreLedgerEntry[] = [];
+  let paidSessions: TimedSession[] = [];
   const tradeInState: { ticket: TradeInTicket | null } = { ticket: null };
 
   await db.transaction(
@@ -1011,13 +1139,15 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       db.customers, db.customers_credit_ledger, db.escrow_transactions,
       db.efris_tax_records, db.tax_postings, db.audit_logs, db.outbox, db.meta,
       db.crate_deposits, db.loyalty_ledger, db.warranty_records, db.trade_ins,
-      db.core_ledger_entries,
+      db.core_ledger_entries, db.timed_sessions,
     ],
     async () => {
       receiptNo = await nextReceiptNo(seqKey, branch.code, branch.id);
       sale.receipt_no = receiptNo;
       for (const row of warrantyRows) row.receipt_no = receiptNo;
-      for (const m of movements) m.note = `Sale ${receiptNo}`;
+      // The receipt number goes on every movement that has not said something
+      // more specific — a print job's paper movement names the job.
+      for (const m of movements) if (!m.note) m.note = `Sale ${receiptNo}`;
       for (const d of deposits) d.receipt_no = receiptNo;
 
       // The core ledger rows quote the receipt the customer is holding, so they
@@ -1115,6 +1245,20 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       }
       if (warrantyRows.length) await db.warranty_records.bulkPut(warrantyRows);
 
+      // The bill settles the clock. The frozen `total_ugx` is untouched — the
+      // receipt quotes the same figure the cashier read out at the station.
+      if (billedSessions.length > 0) {
+        paidSessions = billedSessions.map((session) => ({
+          ...session,
+          status: "PAID" as const,
+          sale_id: saleId,
+          updated_at: at,
+          version: session.version + 1,
+          sync_status: "pending" as const,
+        }));
+        await db.timed_sessions.bulkPut(paidSessions);
+      }
+
       // The credit is spent: the ticket is closed against this sale, so the same
       // device cannot pay for a second bill. The customer on the sale is the
       // customer who handed it over, when the bill did not name one.
@@ -1175,6 +1319,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
         ),
         ...warrantyRows.map((row) => outbox("warranty_records", row.id, row)),
         ...coreEntries.map((row) => outbox("core_ledger_entries", row.id, row)),
+        ...paidSessions.map((row) => outbox("timed_sessions", row.id, row)),
         ...(tradeInState.ticket ? [outbox("trade_ins", tradeInState.ticket.id, tradeInState.ticket)] : []),
         ...(escrow ? [outbox("escrow_transactions", escrow.id, escrow)] : []),
         ...(input.parked ? [] : [outbox("efris_tax_records", efris.id, efris)]),
@@ -1461,6 +1606,22 @@ export async function voidSale(input: VoidSaleInput): Promise<VoidedSale> {
     at,
   );
 
+  // A timed session was billed by this receipt. Voiding the bill hands the
+  // clock back as unpaid — the minutes were used, so the session is not erased,
+  // it simply owes money again and can be billed again or written off.
+  const settledSessions = (
+    await db.timed_sessions.where("sale_id").equals(sale.id).toArray()
+  ).filter((row) => row.deleted_at === null && row.status === "PAID" && row.total_ugx > 0);
+  const reopenedSessions: TimedSession[] = settledSessions.map((row) => ({
+    ...row,
+    status: "STOPPED_UNPAID",
+    sale_id: null,
+    note: `Bill ${sale.receipt_no} voided · ${reason}`,
+    updated_at: at,
+    version: row.version + 1,
+    sync_status: "pending" as const,
+  }));
+
   // A trade-in credit lived on the voided bill. The device is back on the shelf
   // (the lines above put it there); the credit goes back on its ticket, unspent,
   // so it can pay for the customer's next bill instead of vanishing.
@@ -1488,10 +1649,11 @@ export async function voidSale(input: VoidSaleInput): Promise<VoidedSale> {
     [
       db.sales, db.stock_levels, db.stock_movements, db.tax_postings, db.customers_credit_ledger,
       db.crate_deposits, db.loyalty_ledger, db.audit_logs, db.outbox,
-      db.warranty_records, db.trade_ins, db.core_ledger_entries,
+      db.warranty_records, db.trade_ins, db.core_ledger_entries, db.timed_sessions,
     ],
     async () => {
       await db.sales.put(nextSale);
+      if (reopenedSessions.length) await db.timed_sessions.bulkPut(reopenedSessions);
       for (const update of levelUpdates) {
         await db.stock_levels.update(update.id, { quantity: update.quantity, updated_at: at });
       }
@@ -1514,6 +1676,7 @@ export async function voidSale(input: VoidSaleInput): Promise<VoidedSale> {
         ...voidedWarranties.map((row) => outbox("warranty_records", row.id, row)),
         ...releasedTickets.map((row) => outbox("trade_ins", row.id, row)),
         ...releasedCores.map((row) => outbox("core_ledger_entries", row.id, row)),
+        ...reopenedSessions.map((row) => outbox("timed_sessions", row.id, row)),
         outbox("audit_logs", auditId, audit),
       ]);
     },

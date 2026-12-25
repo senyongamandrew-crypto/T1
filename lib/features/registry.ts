@@ -3,7 +3,7 @@
  *
  * Two layers, one file, one source of truth:
  *
- *   · **`FEATURES`** — the nineteen shapes of work Hax can switch on. A feature
+ *   · **`FEATURES`** — the twenty-three shapes of work Hax can switch on. A feature
  *     is not a screen: it is a fact about the trade ("this shop weighs what it
  *     sells", "this shop holds a customer's phone for a week"). The till, the
  *     stock sheet and the settings list all need to name it the same way, so the
@@ -19,7 +19,7 @@
  * feature is never recommended by any trade (which would mean it ships dead).
  *
  * This sits beside `lib/categories/modules.ts`, not on top of it: the nine
- * modules are what the current screens already render, and these nineteen are the
+ * modules are what the current screens already render, and these twenty-three are the
  * wider catalogue the settings and onboarding surfaces will be built from. Where
  * the two overlap — expiry, batches, units, service tickets, float shifts,
  * grading, credit, waste — they describe the same behaviour under the name the
@@ -28,7 +28,7 @@
 
 /* ------------------------------------------------------------------ types */
 
-/** The twenty-one features. Every switch in the product is one of these. */
+/** The twenty-three features. Every switch in the product is one of these. */
 export type FeatureKey =
   | "barcode_scanning"
   | "multi_pack_units"
@@ -51,7 +51,8 @@ export type FeatureKey =
   | "loyalty_points"
   | "warranty_records"
   | "trade_ins"
-  | "core_exchange_ledger";
+  | "core_exchange_ledger"
+  | "metered_services";
 
 /**
  * Where a feature belongs when the product asks "what else can this shop do".
@@ -235,6 +236,13 @@ export const FEATURES: Record<FeatureKey, FeatureDefinition> = {
       "Hold a refundable deposit for an old part, track who owes what and when, refund it on return and scrap the part that comes back.",
     group: "operations",
   },
+  metered_services: {
+    key: "metered_services",
+    label: "Per-page & per-minute pricing",
+    description:
+      "Price a print job by page with quantity breaks, paper and colour, deduct the paper it eats, and run timed sessions at PCs and consoles.",
+    group: "pos",
+  },
   warranty_records: {
     key: "warranty_records",
     label: "Warranty registration",
@@ -395,6 +403,7 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
       "warranty_records",
       "trade_ins",
       "core_exchange_ledger",
+      "metered_services",
     ],
   },
 
@@ -404,9 +413,9 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
    * lists are the answer to "what does this till need on by default?", taken
    * from what the trade actually does at the counter — not from what would be
    * nice to have. A capability named in the trade's description that the
-   * registry has no feature for yet (kitchen slips, recipe deduction, per-page
-   * pricing, service bays, pump litres) is deliberately absent here rather than
-   * faked as a switch.
+   * registry has no feature for yet (kitchen slips, recipe deduction, service
+   * bays, pump litres) is deliberately absent here rather than faked as a
+   * switch.
    */
   {
     // Scanning is the whole point of a till that never stops; fast cashier
@@ -481,7 +490,12 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
     // same counter, so both kinds of line exist.
     id: "stationery_printing",
     name: "Stationery / bookshop & printing / cyber café",
-    recommendedFeatures: ["service_tickets", "barcode_scanning", "multi_pack_units"],
+    recommendedFeatures: [
+      "service_tickets",
+      "barcode_scanning",
+      "multi_pack_units",
+      "metered_services",
+    ],
     optionalFeatures: ["expiry_tracking", "customer_credit_tabs", "fast_pin_switch"],
   },
   {
