@@ -27,6 +27,9 @@ import type { PaymentMethod } from "@/lib/domain";
 import type { CartLine } from "./cart-panel";
 import { cartTotals } from "./cart-panel";
 import { allocateDiscount } from "@/lib/pos/cart";
+import { redeemPlan } from "@/lib/loyalty/points";
+import { Sparkles } from "lucide-react";
+import type { Customer, LoyaltyConfig } from "@/types/domain";
 
 /**
  * The rails a Ugandan counter actually takes, in the order a cashier reaches for
@@ -56,6 +59,7 @@ export function CheckoutDialog({
   moneyRailsBlocked = false,
   discount = 0,
   approval = null,
+  loyalty = null,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -64,6 +68,11 @@ export function CheckoutDialog({
   discount?: number;
   /** The manager whose PIN allowed the discount, if one was needed. */
   approval?: { id: string; full_name: string } | null;
+  /**
+   * The customer the till's phone lookup found, their ledger balance and the
+   * branch's rules. Null when the shop runs no programme or nobody was looked up.
+   */
+  loyalty?: { customer: Customer; balance: number; config: LoyaltyConfig } | null;
   onComplete: (result: CompletedSale, escrowMeta?: { pin: string; orderRef: string }) => void;
   /**
    * Maintenance window: MoMo/Airtel collection and escrow need the cloud to
@@ -75,8 +84,25 @@ export function CheckoutDialog({
   const { t } = useI18n();
   const labels = useLabels();
   const { business, branch, staff, role, session, activeSession } = useSession();
-  const totals = cartTotals(lines, discount);
-  const shares = allocateDiscount(lines, discount);
+  // Points are a discount on the bill, alongside the manager's discount — so
+  // `total = subtotal - discount_total` still holds, the tax follows the money,
+  // and a receipt never shows a bill that does not add up.
+  const plan = loyalty
+    ? redeemPlan({
+        balance: loyalty.balance,
+        billTotal: cartTotals(lines, 0).total,
+        config: loyalty.config,
+      })
+    : null;
+  const [redeemOn, setRedeemOn] = React.useState(false);
+  const grossBill = cartTotals(lines, 0).total;
+  const loyaltyValue = redeemOn && plan?.available
+    ? Math.min(plan.valueUgx, Math.max(0, grossBill - discount))
+    : 0;
+  const redeemPoints = loyaltyValue > 0 && loyalty ? Math.floor(loyaltyValue / loyalty.config.redeem_value_ugx) : 0;
+  const allDiscount = discount + redeemPoints * (loyalty?.config.redeem_value_ugx ?? 0);
+  const totals = cartTotals(lines, allDiscount);
+  const shares = allocateDiscount(lines, allDiscount);
 
   const [amounts, setAmounts] = React.useState<Partial<Record<PaymentMethod, string>>>({});
   const [refs, setRefs] = React.useState<Partial<Record<PaymentMethod, string>>>({});
@@ -112,7 +138,14 @@ export function CheckoutDialog({
     setFulfilment("pickup");
     setRider("");
     setNote("");
-  }, [open, totals.total]);
+    setRedeemOn(false);
+  }, [open, loyalty?.customer.id]);
+
+  // A redemption that no longer fits the bill (a line was removed) turns itself
+  // off rather than silently discounting less than the dialog promised.
+  React.useEffect(() => {
+    if (redeemOn && (!plan?.available || loyaltyValue === 0)) setRedeemOn(false);
+  }, [redeemOn, plan?.available, loyaltyValue]);
 
   const amountOf = (method: PaymentMethod) => parseAmount(amounts[method] ?? "");
   const cashV = amountOf("cash");
@@ -182,12 +215,14 @@ export function CheckoutDialog({
           discount: shares[i] ?? 0,
         })),
         tenders,
-        customer:
-          creditV > 0 && !escrowMode
-            ? { name: customerName.trim(), phone: customerPhone }
-            : escrowMode
-              ? { name: buyerName.trim(), phone: buyerPhone }
+        customer: escrowMode
+          ? { name: buyerName.trim(), phone: buyerPhone }
+          : loyalty
+            ? { id: loyalty.customer.id, name: loyalty.customer.name, phone: loyalty.customer.phone }
+            : creditV > 0
+              ? { name: customerName.trim(), phone: customerPhone }
               : null,
+        loyalty: redeemPoints > 0 ? { points: redeemPoints, discountUgx: loyaltyValue } : null,
         note: note.trim() || null,
         fulfilment,
         deliveredBy: rider.trim() || null,
@@ -254,6 +289,38 @@ export function CheckoutDialog({
               {ugx(totals.total)}
             </div>
           </div>
+
+          {!escrowMode && loyalty && plan ? (
+            <div className="rounded-lg border border-brand/30 bg-brand-soft/50 p-2.5">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={redeemOn}
+                  disabled={!plan.available}
+                  onChange={(event) => setRedeemOn(event.target.checked)}
+                  className="size-3.5"
+                />
+                <span className="flex min-w-0 flex-1 items-center gap-1 text-[11.5px] font-bold text-brand-ink">
+                  <Sparkles className="size-3.5 shrink-0" />
+                  <span className="min-w-0">
+                    {t("loyalty.redeemToggle", { points: plan.points, amount: ugx(plan.valueUgx) })}
+                  </span>
+                </span>
+                <span className="shrink-0 text-[10px] font-semibold text-brand-ink/80 tabular">
+                  {loyalty.balance} {t("loyalty.pts")}
+                </span>
+              </label>
+              {!plan.available ? (
+                <p className="mt-1 pl-5 text-[10px] leading-snug text-muted-foreground">
+                  {plan.reason === "below_minimum"
+                    ? t("loyalty.reasonBelowMin", { min: loyalty.config.min_redeem_points })
+                    : plan.reason === "bill_too_small"
+                      ? t("loyalty.reasonBillSmall", { value: ugx(loyalty.config.redeem_value_ugx) })
+                      : t("loyalty.reasonNoPoints")}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
           {!escrowMode ? (
             <>

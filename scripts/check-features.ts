@@ -1,12 +1,12 @@
 /**
  * The feature registry, pinned.
  *
- * `lib/features/registry.ts` is a table with a contract around it: eighteen
+ * `lib/features/registry.ts` is a table with a contract around it: nineteen
  * features, twenty-one trades, and every trade saying plainly which features it
  * needs and which it merely offers. TypeScript already refuses an unknown key or
  * a missing `Record` entry. This script covers the things a type cannot see:
  *
- *   1. **The counts** — 18 features, 21 categories, no duplicate ids.
+ *   1. **The counts** — 19 features, 21 categories, no duplicate ids.
  *   2. **The presets are readable** — recommended and optional never overlap,
  *      neither list repeats a key, no preset is empty, and the custom/hybrid
  *      shop offers every feature it does not recommend (that is what "custom"
@@ -56,7 +56,7 @@ const ok = (label: string, cond: boolean, detail = "") => {
 const section = (name: string) => console.log(`\n── ${name} ${"─".repeat(Math.max(0, 56 - name.length))}`);
 
 section("The counts");
-ok("exactly 18 features", FEATURE_KEYS.length === 18, `${FEATURE_KEYS.length} features`);
+ok("exactly 19 features", FEATURE_KEYS.length === 19, `${FEATURE_KEYS.length} features`);
 ok("exactly 21 categories", CATEGORY_PRESETS.length === 21, `${CATEGORY_PRESETS.length} categories`);
 ok("the 11 existing trades are still here", [
   "retail",
@@ -581,6 +581,110 @@ section("Every bottle has a home, and the shelf says when it is low");
   ok("the docs no longer list shelf locations as absent", !/shelf\/aisle locations/i.test(read("docs/CATEGORIES.md")));
 }
 
+section("Points are a ledger, not a number on a card");
+{
+  const domain = read("types/domain.ts");
+  const engine = code("lib/loyalty/points.ts");
+  const ledger = code("lib/db/loyalty.ts");
+  const pos = code("lib/db/pos.ts");
+  const checkout = code("features/pos/checkout-dialog.tsx");
+  const history = code("features/loyalty/loyalty-history-sheet.tsx");
+  const rules = code("features/settings/loyalty-rules-card.tsx");
+  const sql = read("supabase/migrations/0019_loyalty_points.sql");
+  const docs = read("docs/CATEGORIES.md");
+
+  ok(
+    "the ledger carries the spec's fields, and money is a snapshot on the sale",
+    /export type LoyaltyLedger = SyncColumns & \{/.test(domain) &&
+      /export const LOYALTY_ENTRY_TYPES = \["EARN", "REDEEM", "ADJUST", "EXPIRE"\] as const/.test(domain) &&
+      /balance_after: number/.test(domain) &&
+      /loyalty_points_redeemed\?: number/.test(domain) &&
+      /loyalty_discount_ugx\?: number/.test(domain),
+  );
+  ok(
+    "the rules are five numbers and two exclusions",
+    /export type LoyaltyConfig = SyncColumns & \{/.test(domain) &&
+      /earn_rate_ugx: number/.test(domain) &&
+      /redeem_value_ugx: number/.test(domain) &&
+      /min_redeem_points: number/.test(domain) &&
+      /excluded_category_ids: string\[\]/.test(domain) &&
+      /exclude_wholesale_sales: boolean/.test(domain),
+  );
+  ok(
+    "the engine is pure arithmetic — no database, no clock, no rounding drift",
+    !/from "@\/lib\/db/.test(engine) &&
+      /export function eligibleSpend/.test(engine) &&
+      /export function pointsForSpend/.test(engine) &&
+      /export function redeemPlan/.test(engine) &&
+      /export const LOYALTY_LIMITS/.test(engine),
+  );
+  ok(
+    "a balance is only ever the sum of its rows",
+    /export function balanceOf/.test(engine) &&
+      /export function nextBalance/.test(engine) &&
+      /nextBalance\(/.test(ledger) &&
+      !/balance_after: balance_after \+/.test(ledger),
+  );
+  ok(
+    "the ledger has no edit or delete path at all",
+    !/loyalty_ledger\.(update|delete|bulkDelete|clear)/.test(ledger) &&
+      !/loyalty_ledger\.(update|delete|bulkDelete|clear)/.test(pos),
+  );
+  ok(
+    "a void appends ADJUST rows against the sale: earned clawed back, spent returned",
+    /export function buildVoidEntries/.test(ledger) &&
+      /push\(-earned,/.test(ledger) &&
+      /push\(-spent,/.test(ledger) &&
+      /"ADJUST",/.test(ledger) &&
+      /export async function voidSale/.test(pos) &&
+      /buildVoidEntries\(/.test(pos) &&
+      /movement_type: "return_in"/.test(pos),
+  );
+  ok(
+    "a manual ADJUST needs a written reason and a manager's PIN",
+    /export async function adjustPoints/.test(ledger) &&
+      /reason\.length < 5/.test(ledger) &&
+      /approved_by/.test(ledger) &&
+      /ManagerOverrideDialog/.test(history),
+  );
+  ok(
+    "the till earns inside the sale's own transaction, and rolls back if the points do not fit",
+    /loyalty_ledger\.bulkPut/.test(pos) &&
+      /buildRedeemEntry/.test(pos) &&
+      /buildEarnEntry/.test(pos) &&
+      /balance_after/.test(pos),
+  );
+  ok(
+    "redemption arrives as a discount, so cash, MoMo and credit still settle the split",
+    /loyalty\?: \{ points: number; discountUgx: number \}/.test(pos) &&
+      /redeemPlan/.test(checkout) &&
+      /setRedeemOn/.test(checkout) &&
+      !/payment_method: "loyalty_points"/.test(pos),
+  );
+  ok(
+    "the customer profile is the ledger, row by row",
+    /historyNewestFirst|sortHistory/.test(code("features/loyalty/use-loyalty.ts")) &&
+      /<table/.test(history) &&
+      /balance_after/.test(history),
+  );
+  ok(
+    "the rules are edited in Settings, behind the switch",
+    /saveLoyaltyConfig/.test(rules) && /excluded_category_ids/.test(rules) && /exclude_wholesale_sales/.test(rules),
+  );
+  ok(
+    "Postgres refuses an edit, and refuses a row whose sign contradicts its type",
+    /create table if not exists loyalty_ledger/.test(sql) &&
+      /for insert/.test(sql) &&
+      !/create policy loyalty_ledger_tenant_update/.test(sql) &&
+      !/create policy loyalty_ledger_tenant_delete/.test(sql) &&
+      /check \(/.test(sql),
+  );
+  ok(
+    "the docs describe it and no longer list loyalty as absent",
+    /### Loyalty points/.test(docs) && !/yet — loyalty/.test(docs),
+  );
+}
+
 section("The sales floor asks the gate");
 /**
  * The switches are only worth having if the screens read them. Each entry is a
@@ -606,6 +710,8 @@ const GATES: [string, string][] = [
   ["commission_tracking", "features/operations/float-panel.tsx"],
   ["shelf_locations", "features/inventory/stock-screen.tsx"],
   ["shelf_locations", "features/pos/product-grid.tsx"],
+  ["loyalty_points", "features/pos/pos-screen.tsx"],
+  ["loyalty_points", "features/settings/loyalty-rules-card.tsx"],
 ];
 ok(
   "every gated key is a real feature",

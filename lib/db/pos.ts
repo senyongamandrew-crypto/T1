@@ -17,15 +17,30 @@ import { buildTaxPostings, loadTaxRules } from "./tax";
 import { basketPostings, lineTax } from "@/lib/tax/apply";
 import { newId } from "@/lib/utils";
 import { assertCanWrite } from "@/lib/platform/state";
+import { can } from "@/lib/rbac";
 import { hashPin, maskPin } from "@/lib/pos/pin";
 import { toBaseUnits, unitPriceForQuantity } from "@/lib/inventory/units";
 import { planShelfTake, reconstructedBatch } from "@/lib/inventory/stock";
+import {
+  buildEarnEntry,
+  buildRedeemEntry,
+  buildVoidEntries,
+  loadLoyaltyConfig,
+} from "@/lib/db/loyalty";
+import {
+  eligibleSpend,
+  nextBalance,
+  pointsForSpend,
+  valueOfPoints,
+} from "@/lib/loyalty/points";
 import type { PaymentMethod, UserRole } from "@/lib/domain";
 import type {
   CrateDeposit,
   CreditEntry,
   SaleChannel,
   Customer,
+  LoyaltyConfig,
+  LoyaltyLedger,
   EfrisRecord,
   EscrowTransaction,
   Payment,
@@ -37,6 +52,7 @@ import type {
   StockBatch,
   StockLevel,
   StockMovement,
+  TaxPosting,
 } from "@/types/domain";
 
 type Staff = { id: string; full_name: string };
@@ -124,6 +140,12 @@ export type CheckoutInput = {
   deliveredBy?: string | null;
   /** Park the sale instead of completing it (no stock, no money). */
   parked?: boolean;
+  /**
+   * Points the customer chose to spend on this bill. `points` and `discountUgx`
+   * must agree at the branch's rate — the till passes both so a stale dialog
+   * cannot spend 100 points for 900 UGX of discount.
+   */
+  loyalty?: { points: number; discountUgx: number } | null;
 };
 
 export type CompletedSale = {
@@ -137,6 +159,8 @@ export type CompletedSale = {
   creditEntry: CreditEntry | null;
   escrow: EscrowTransaction | null;
   customer: Customer | null;
+  /** What the points did on this bill — zeroes when the shop runs no programme. */
+  loyalty: { earned: number; redeemed: number; discountUgx: number; balanceAfter: number } | null;
   /** Milliseconds spent writing — surfaced in the UI as proof of the budget. */
   elapsedMs: number;
 };
@@ -219,6 +243,14 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     const baseQty = toBaseUnits(Math.round(line.quantity), multiplier);
     const fallbackPrice = unit ? unitPriceForQuantity(unit, line.quantity) : line.product.sell_price;
     const unitPrice = Math.round(line.unitPrice ?? fallbackPrice);
+    // Was this line priced at the wholesale tier? The loyalty rule needs to
+    // know, and the only honest signal is the price the till actually charged.
+    const wholesale =
+      Boolean(unit) &&
+      unit!.wholesale_price != null &&
+      Math.round(line.quantity) >= (unit!.wholesale_min_qty ?? 0) &&
+      (unit!.wholesale_min_qty ?? 0) > 0 &&
+      unitPrice === Math.round(unit!.wholesale_price!);
     const discount = Math.max(0, Math.round(line.discount ?? 0));
     // A deposit is money held, not money earned: it is per piece, it is
     // refundable, and it never enters `line_total`, the discount or the tax.
@@ -245,6 +277,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       baseQty,
       unitPrice,
       unitCost,
+      wholesale,
       discount,
       lineTotal,
       taxed,
@@ -269,6 +302,44 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
   // The bill the customer pays is the goods plus the empties they carry away.
   // `subtotal` stays the goods, so a sales report never counts a deposit twice.
   const total = priced.reduce((s, p) => s + p.taxed.breakdown.gross, 0) + depositTotal;
+
+  /* --------------------------------------------------------------- loyalty */
+  // The rules are read once, before the write, so a branch with no programme
+  // costs one indexed read and nothing else. A parked sale earns nothing —
+  // held goods are not a purchase yet.
+  const loyaltyConfig: LoyaltyConfig | null = input.parked ? null : await loadLoyaltyConfig(ctx.branch_id);
+  const loyaltyWanted = Boolean(input.loyalty && input.loyalty.points > 0);
+  if (loyaltyWanted && !loyaltyConfig) {
+    throw new PosError("invalid", "This branch has no loyalty programme, so there are no points to spend.");
+  }
+  if (loyaltyWanted && loyaltyConfig && !loyaltyConfig.is_active) {
+    throw new PosError("invalid", "The loyalty programme is paused for this branch.");
+  }
+  const redeemPoints = loyaltyWanted ? Math.round(input.loyalty!.points) : 0;
+  const redeemValue = loyaltyWanted ? Math.round(input.loyalty!.discountUgx) : 0;
+  if (redeemPoints > 0) {
+    if (redeemValue !== valueOfPoints(redeemPoints, loyaltyConfig!)) {
+      throw new PosError("invalid", "Those points are worth a different amount than the bill shows.");
+    }
+    // The points must already be on the bill as discount, and never more than it.
+    if (redeemValue > discountTotal) {
+      throw new PosError("invalid", "The points discount is larger than the discount on this bill.");
+    }
+    if (redeemValue > total) {
+      throw new PosError("invalid", "The points discount is larger than the bill.");
+    }
+  }
+
+  // What this bill earns: only the money actually paid for qualifying goods —
+  // a line sold at a wholesale tier, or in an excluded category, earns nothing.
+  const loyaltyLines = priced.map((p) => ({
+    gross: p.taxed.breakdown.gross,
+    categoryId: p.line.product.category_id ?? null,
+    wholesale: p.wholesale,
+  }));
+  const earnSpend =
+    loyaltyConfig && loyaltyConfig.is_active ? eligibleSpend(loyaltyLines, loyaltyConfig) : 0;
+  const earnPoints = loyaltyConfig ? pointsForSpend(earnSpend, loyaltyConfig) : 0;
 
   const clean = tenders
     .map((t) => ({
@@ -375,6 +446,10 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     payment_status: input.escrow ? "paid" : paymentStatus,
     cost_total: costTotal,
     deposit_total: depositTotal,
+    // What the bill charged in points, frozen with the receipt. A void reads it
+    // back; a reprinted receipt still shows how the customer paid.
+    loyalty_points_redeemed: redeemPoints,
+    loyalty_discount_ugx: redeemValue,
     note: input.note ?? null,
     sale_at: at,
     voided_at: null,
@@ -632,19 +707,32 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
   /* ---------------------------------------------------------------- credit */
   let customer: Customer | null = null;
   let creditEntry: CreditEntry | null = null;
+  // A loyalty bill needs a customer too: points belong to a person, not a till.
+  // The same block resolves (or creates) the row for a tab and for points.
+  const needsCustomer = creditAmount > 0 || Boolean(loyaltyConfig && (earnPoints > 0 || redeemPoints > 0));
 
-  if (creditAmount > 0 && input.customer) {
-    const phone = input.customer.phone!.replace(/[^\d]/g, "");
+  if (needsCustomer && input.customer) {
+    // A known customer is found by id; only a stranger needs a phone to be
+    // matched or created. The id path matters at the till: the phone bar already
+    // resolved the person, and re-deriving them from digits would be a second
+    // chance to pick the wrong row.
+    const phone = (input.customer.phone ?? "").replace(/[^\d]/g, "");
     customer =
       (input.customer.id ? await db.customers.get(input.customer.id) : undefined) ??
-      (await db.customers.where("[business_id+phone]").equals([ctx.business_id, phone]).first()) ??
+      (phone.length >= 9
+        ? await db.customers.where("[business_id+phone]").equals([ctx.business_id, phone]).first()
+        : undefined) ??
       null;
 
     if (!customer) {
+      const name = input.customer.name?.trim() ?? "";
+      if (name.length < 2 || phone.length < 9) {
+        throw new PosError("invalid", "A points sale needs the customer's name and phone number.");
+      }
       customer = {
         id: newId("cus"),
         business_id: ctx.business_id,
-        name: input.customer.name!.trim(),
+        name,
         phone,
         location: null,
         credit_limit: 100_000,
@@ -661,6 +749,13 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     } else {
       customer = { ...customer, last_activity_at: at, updated_at: at };
     }
+
+    if (creditAmount <= 0) {
+      // Points only — no tab, so no credit entry and no due date.
+      sale.customer_id = customer.id;
+      sale.customer_name = customer.name;
+      customer = { ...customer };
+    } else {
 
     const previous = await db.customers_credit_ledger
       .where("customer_id")
@@ -694,6 +789,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
 
     sale.customer_id = customer.id;
     sale.customer_name = customer.name;
+    }
   }
 
   /* ---------------------------------------------------------------- escrow */
@@ -791,13 +887,16 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     synced_at: null,
   });
 
+  /** Filled inside the transaction, returned with the sale. */
+  let loyaltyResult: CompletedSale["loyalty"] = null;
+
   await db.transaction(
     "rw",
     [
       db.sales, db.sale_items, db.payments, db.stock_levels, db.stock_batches, db.stock_movements,
       db.customers, db.customers_credit_ledger, db.escrow_transactions,
       db.efris_tax_records, db.tax_postings, db.audit_logs, db.outbox, db.meta,
-      db.crate_deposits,
+      db.crate_deposits, db.loyalty_ledger,
     ],
     async () => {
       receiptNo = await nextReceiptNo(seqKey, branch.code, branch.id);
@@ -821,6 +920,68 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       }
       if (customer) await db.customers.put(customer);
       if (creditEntry) await db.customers_credit_ledger.put(creditEntry);
+
+      /**
+       * The points, in the sale's own transaction.
+       *
+       * Redeem first, then earn, so the chain reads the way the customer lived
+       * it: "I had 120, spent 100, paid 2 000, earned 2 — I hold 22." A bill
+       * that tries to spend more than the ledger holds is refused here, which
+       * rolls the whole sale back rather than writing a negative balance.
+       */
+      if (loyaltyConfig && customer && !input.parked) {
+        const prior = await db.loyalty_ledger.where("customer_id").equals(customer.id).toArray();
+        let balance = nextBalance(prior);
+        if (redeemPoints > balance) {
+          throw new PosError(
+            "invalid",
+            `${customer.name} holds ${balance} points — this bill asks for ${redeemPoints}.`,
+          );
+        }
+        const rows: LoyaltyLedger[] = [];
+        if (redeemPoints > 0) {
+          balance -= redeemPoints;
+          rows.push(
+            buildRedeemEntry({
+              ctx,
+              customerId: customer.id,
+              customerName: customer.name,
+              saleId,
+              points: redeemPoints,
+              balanceAfter: balance,
+              valueUgx: redeemValue,
+              reason: `Points spent on ${receiptNo}`,
+              occurredAt: at,
+            }),
+          );
+        }
+        if (earnPoints > 0) {
+          balance += earnPoints;
+          rows.push(
+            buildEarnEntry({
+              ctx,
+              customerId: customer.id,
+              customerName: customer.name,
+              saleId,
+              points: earnPoints,
+              balanceAfter: balance,
+              valueUgx: valueOfPoints(earnPoints, loyaltyConfig),
+              reason: `Earned on ${receiptNo}`,
+              occurredAt: at,
+              expiryDays: loyaltyConfig.expiry_days,
+            }),
+          );
+        }
+        if (rows.length > 0) {
+          await db.loyalty_ledger.bulkPut(rows);
+          loyaltyResult = {
+            earned: earnPoints,
+            redeemed: redeemPoints,
+            discountUgx: redeemValue,
+            balanceAfter: balance,
+          };
+        }
+      }
       if (escrow) await db.escrow_transactions.put(escrow);
       if (!input.parked) await db.efris_tax_records.put(efris);
       if (taxPostings.length) await db.tax_postings.bulkPut(taxPostings);
@@ -863,6 +1024,9 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
         ...payments.map((p) => outbox("payments", p.id, p)),
         ...movements.map((m) => outbox("stock_movements", m.id, m)),
         ...(creditEntry ? [outbox("customers_credit_ledger", creditEntry.id, creditEntry)] : []),
+        ...(await db.loyalty_ledger.where("sale_id").equals(saleId).toArray()).map((row) =>
+          outbox("loyalty_ledger", row.id, row),
+        ),
         ...(escrow ? [outbox("escrow_transactions", escrow.id, escrow)] : []),
         ...(input.parked ? [] : [outbox("efris_tax_records", efris.id, efris)]),
         ...taxPostings.map((p) => outbox("tax_postings", p.id, p)),
@@ -884,7 +1048,294 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     creditEntry,
     escrow,
     customer,
+    loyalty: loyaltyResult,
     elapsedMs,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Void                                                                        */
+/* -------------------------------------------------------------------------- */
+
+export type VoidSaleInput = {
+  ctx: PosCtx;
+  sale: Sale;
+  /** Why the till took the sale back. Printed in the audit trail. */
+  reason: string;
+};
+
+export type VoidedSale = {
+  sale: Sale;
+  /** Base units put back on the shelf. */
+  unitsReturned: number;
+  /** Points the ledger moved to make the customer whole again. */
+  loyalty: { reversed: number; returned: number };
+  creditReversed: number;
+};
+
+/**
+ * Take a completed sale back.
+ *
+ * A void is not a delete and not an edit: it is a set of **new** rows that undo
+ * what the sale did, so the history of the mistake remains readable.
+ *
+ *   · the goods come back to the shelf (`return_in`, one movement per line),
+ *   · the tax postings are mirrored negative, so the period nets out,
+ *   · a tab is reduced by exactly what the sale added to it,
+ *   · deposits the customer paid are released,
+ *   · and the points are put back where they belong: **earned points are taken
+ *     away, spent points are returned**. A voided bill must never leave a
+ *     customer holding loyalty they did not pay for — or missing points they did.
+ *
+ * The sale's row is turned to `voided` rather than removed; `sale.void` is an
+ * Owner/Manager permission, and the audit row names both the cashier and why.
+ */
+export async function voidSale(input: VoidSaleInput): Promise<VoidedSale> {
+  assertCanWrite("sale");
+  const { ctx, sale } = input;
+  if (!can(ctx.role, "sale.void")) {
+    throw new PosError("invalid", "Only an Owner or Manager can void a sale.");
+  }
+  const reason = input.reason.trim();
+  if (reason.length < 5) {
+    throw new PosError("invalid", "Write why the sale is being voided.");
+  }
+  if (sale.status === "voided") throw new PosError("invalid", "That sale is already voided.");
+  if (sale.status !== "completed") {
+    throw new PosError("invalid", "Only a completed sale can be voided. A held sale is cancelled, not voided.");
+  }
+
+  const db = getDb();
+  const at = nowIso();
+  const items = await db.sale_items.where("sale_id").equals(sale.id).toArray();
+
+  // ---- stock back on the shelf, one movement per line
+  const levels = await db.stock_levels.where("branch_id").equals(sale.branch_id).toArray();
+  const levelByProduct = new Map(levels.map((level) => [level.product_id, level]));
+  const movements: StockMovement[] = [];
+  const levelUpdates: { id: string; quantity: number }[] = [];
+  let unitsReturned = 0;
+  for (const item of items) {
+    if (item.base_qty <= 0) continue;
+    const level = levelByProduct.get(item.product_id);
+    const before = level?.quantity ?? 0;
+    unitsReturned += item.base_qty;
+    if (level) levelUpdates.push({ id: level.id, quantity: before + item.base_qty });
+    movements.push({
+      id: newId("mv"),
+      business_id: sale.business_id,
+      branch_id: sale.branch_id,
+      product_id: item.product_id,
+      movement_type: "return_in",
+      quantity: item.base_qty,
+      unit_cost: item.unit_cost,
+      batch_id: null,
+      quantity_after: before + item.base_qty,
+      reference_type: "sale",
+      reference_id: sale.id,
+      reason: "Sale voided",
+      note: `Void ${sale.receipt_no} · ${reason}`,
+      created_by: ctx.staff.id,
+      created_by_name: ctx.staff.full_name,
+      occurred_at: at,
+      device_id: null,
+      sync_status: "pending",
+      version: 1,
+      created_at: at,
+      updated_at: at,
+      deleted_at: null,
+      last_device_id: null,
+    });
+  }
+
+  // ---- tax: mirror the postings negative, so the period nets to zero
+  const postings = await db.tax_postings
+    .where("[source_type+source_id]")
+    .equals(["sale", sale.id])
+    .toArray();
+  const reversalPostings: TaxPosting[] = postings.map((posting) => ({
+    ...posting,
+    id: newId("txp"),
+    source_type: "refund",
+    net: -posting.net,
+    tax: -posting.tax,
+    gross: -posting.gross,
+    posted_at: at,
+    period: at.slice(0, 7),
+    note: `Void of ${sale.receipt_no} · ${reason}`,
+    sync_status: "pending",
+    version: 1,
+    created_at: at,
+    updated_at: at,
+    deleted_at: null,
+    last_device_id: null,
+  }));
+
+  // ---- credit: reduce the tab by exactly what this sale put on it
+  let creditReversed = 0;
+  let creditEntry: CreditEntry | null = null;
+  // `sale_id` is not an index on the tab ledger (the customer is), so the tab is
+  // read through the customer the sale was written to.
+  const saleCredit = sale.customer_id
+    ? await db.customers_credit_ledger.where("customer_id").equals(sale.customer_id).toArray()
+    : [];
+  const original = saleCredit.find((entry) => entry.sale_id === sale.id && entry.entry_type === "credit_sale") ?? null;
+  if (original) {
+    const prior = await db.customers_credit_ledger.where("customer_id").equals(original.customer_id).toArray();
+    const balance = prior.sort((a, b) => a.occurred_at.localeCompare(b.occurred_at)).at(-1)?.balance_after ?? 0;
+    creditReversed = original.amount;
+    creditEntry = {
+      id: newId("cl"),
+      business_id: sale.business_id,
+      branch_id: sale.branch_id,
+      customer_id: original.customer_id,
+      customer_name: original.customer_name,
+      entry_type: "adjustment",
+      amount: -original.amount,
+      balance_after: Math.max(0, balance - original.amount),
+      sale_id: sale.id,
+      payment_id: null,
+      due_date: null,
+      note: `Void of ${sale.receipt_no} · ${reason}`,
+      recorded_by: ctx.staff.id,
+      recorded_by_name: ctx.staff.full_name,
+      occurred_at: at,
+      sync_status: "pending",
+      version: 1,
+      created_at: at,
+      updated_at: at,
+      deleted_at: null,
+      last_device_id: null,
+    };
+  }
+
+  // ---- deposits: the empties never really left, so the hold is released
+  const deposits = await db.crate_deposits.where("sale_id").equals(sale.id).toArray();
+  const heldDeposits = deposits
+    .filter((deposit) => deposit.status === "held")
+    .map((deposit) => ({
+      ...deposit,
+      status: "refunded" as const,
+      refunded_at: at,
+      refunded_by: ctx.staff.id,
+      note: `Sale voided · ${reason}`,
+      updated_at: at,
+      version: deposit.version + 1,
+      sync_status: "pending" as const,
+    }));
+
+  // ---- loyalty: take back what was earned, give back what was spent
+  let loyaltyRows: LoyaltyLedger[] = [];
+  if (sale.customer_id) {
+    const entries = await db.loyalty_ledger.where("customer_id").equals(sale.customer_id).toArray();
+    loyaltyRows = buildVoidEntries({
+      ctx,
+      saleId: sale.id,
+      receiptNo: sale.receipt_no,
+      customerId: sale.customer_id,
+      customerName: sale.customer_name ?? "Customer",
+      existing: entries,
+      at,
+      reason,
+    });
+  }
+
+  const nextSale: Sale = {
+    ...sale,
+    status: "voided",
+    voided_at: at,
+    voided_by: ctx.staff.full_name,
+    void_reason: reason,
+    updated_at: at,
+    version: sale.version + 1,
+    sync_status: "pending",
+  };
+
+  const auditId = newId("aud");
+  const audit = {
+    id: auditId,
+    business_id: sale.business_id,
+    branch_id: sale.branch_id,
+    actor_id: ctx.staff.id,
+    actor_name: ctx.staff.full_name,
+    actor_role: ctx.role,
+    action: "void" as const,
+    table_name: "sales",
+    record_id: sale.id,
+    entity_label: `Receipt ${sale.receipt_no} voided · ${sale.total.toLocaleString()} UGX · ${reason}`,
+    before: { status: sale.status, total: sale.total },
+    after: {
+      status: "voided",
+      units_returned: unitsReturned,
+      credit_reversed: creditReversed,
+      loyalty_rows: loyaltyRows.length,
+      tax_postings_reversed: reversalPostings.length,
+    },
+    reason,
+    device_id: ctx.device_id ?? null,
+    session_id: ctx.session_id ?? null,
+    approved_by: ctx.approved_by?.id ?? null,
+    approved_by_name: ctx.approved_by?.full_name ?? null,
+    ip: null,
+    created_at: at,
+    sync_status: "pending" as const,
+  };
+
+  const outbox = (entity: string, entity_id: string, payload: unknown) => ({
+    id: newId("op"),
+    business_id: sale.business_id,
+    entity,
+    entity_id,
+    op: "upsert" as const,
+    payload,
+    status: "pending" as const,
+    attempts: 0,
+    last_error: null,
+    created_at: at,
+    synced_at: null,
+  });
+
+  await db.transaction(
+    "rw",
+    [
+      db.sales, db.stock_levels, db.stock_movements, db.tax_postings, db.customers_credit_ledger,
+      db.crate_deposits, db.loyalty_ledger, db.audit_logs, db.outbox,
+    ],
+    async () => {
+      await db.sales.put(nextSale);
+      for (const update of levelUpdates) {
+        await db.stock_levels.update(update.id, { quantity: update.quantity, updated_at: at });
+      }
+      if (movements.length) await db.stock_movements.bulkPut(movements);
+      if (reversalPostings.length) await db.tax_postings.bulkPut(reversalPostings);
+      if (creditEntry) await db.customers_credit_ledger.put(creditEntry);
+      if (heldDeposits.length) await db.crate_deposits.bulkPut(heldDeposits);
+      if (loyaltyRows.length) await db.loyalty_ledger.bulkPut(loyaltyRows);
+      await db.audit_logs.put(audit);
+      await db.outbox.bulkAdd([
+        outbox("sales", sale.id, nextSale),
+        ...movements.map((movement) => outbox("stock_movements", movement.id, movement)),
+        ...reversalPostings.map((posting) => outbox("tax_postings", posting.id, posting)),
+        ...(creditEntry ? [outbox("customers_credit_ledger", creditEntry.id, creditEntry)] : []),
+        ...heldDeposits.map((deposit) => outbox("crate_deposits", deposit.id, deposit)),
+        ...loyaltyRows.map((row) => outbox("loyalty_ledger", row.id, row)),
+        outbox("audit_logs", auditId, audit),
+      ]);
+    },
+  );
+
+  const earnedBack = loyaltyRows
+    .filter((row) => row.points < 0)
+    .reduce((sum, row) => sum + Math.abs(row.points), 0);
+  const returned = loyaltyRows
+    .filter((row) => row.points > 0)
+    .reduce((sum, row) => sum + row.points, 0);
+
+  return {
+    sale: nextSale,
+    unitsReturned,
+    loyalty: { reversed: earnedBack, returned },
+    creditReversed,
   };
 }
 
