@@ -31,7 +31,9 @@ import { useI18n } from "@/lib/i18n/provider";
 import { useSession } from "@/components/providers/session-provider";
 import { LanguagePicker } from "@/components/shell/language-picker";
 import { CategoryFeatureSetup } from "@/components/features/category-feature-setup";
-import { CATEGORY_LIST, presetsFromModules, profileOf, type Presets, type StarterItem } from "@/lib/onboarding/categories";
+import { TradePicker } from "@/components/features/trade-picker";
+import { presetsFromModules, type Presets, type StarterItem } from "@/lib/onboarding/categories";
+import { profileForTrade, shapeBehind } from "@/lib/categories/trades";
 import { createBusiness, type OnboardingStaff } from "@/lib/db/onboarding";
 import { applyCategoryPreset } from "@/lib/features/config";
 import type { FeatureKey } from "@/lib/features/registry";
@@ -43,7 +45,8 @@ import type { LocaleCode } from "@/locales/languages";
 type Draft = {
   name: string;
   ownerName: string;
-  category: BusinessCategory;
+  /** One of the twenty-one trades; the module shape is derived from it. */
+  tradeId: string;
   district: string;
   phone: string;
   tin: string;
@@ -71,11 +74,11 @@ export function OnboardingWizard({ firstRun }: { firstRun: boolean }) {
   const [step, setStep] = React.useState(1);
   const [busy, setBusy] = React.useState(false);
   const [draft, setDraft] = React.useState<Draft>(() => {
-    const profile = profileOf("retail");
+    const profile = profileForTrade("retail");
     return {
       name: "",
       ownerName: "",
-      category: "retail",
+      tradeId: "retail",
       district: "",
       phone: "",
       tin: "",
@@ -96,15 +99,19 @@ export function OnboardingWizard({ firstRun }: { firstRun: boolean }) {
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((d) => ({ ...d, [key]: value }));
 
-  /** Changing the category re-derives the presets and the starter catalogue. */
-  function chooseCategory(category: BusinessCategory) {
-    const profile = profileOf(category);
+  /**
+   * Changing the trade re-derives the module shape, the presets and the starter
+   * catalogue. The trade itself is what the feature registry keys on; the shape
+   * is only what the older panels read, and `shapeBehind()` is the one mapping.
+   */
+  function chooseTrade(tradeId: string) {
+    const profile = profileForTrade(tradeId);
     setDraft((d) => ({
       ...d,
-      category,
+      tradeId,
       logoEmoji: d.logoUrl ? d.logoEmoji : profile.emoji,
       presets: presetsFromModules(profile.essentials),
-      features: applyCategoryPreset(category),
+      features: applyCategoryPreset(tradeId),
       items: profile.starter.map((i) => ({ ...i })),
     }));
   }
@@ -126,7 +133,7 @@ export function OnboardingWizard({ firstRun }: { firstRun: boolean }) {
         profile: {
           name: draft.name,
           ownerName: draft.ownerName || draft.name,
-          category: draft.category,
+          category: shapeBehind(draft.tradeId),
           district: draft.district,
           phone: draft.phone,
           tin: draft.tin || null,
@@ -143,7 +150,7 @@ export function OnboardingWizard({ firstRun }: { firstRun: boolean }) {
             }
           : null,
         presets: draft.presets,
-        features: { categoryId: draft.category, enabledFeatures: draft.features },
+        features: { categoryId: draft.tradeId, enabledFeatures: draft.features },
         stock: { mode: draft.stockMode, items: draft.items },
         staff: draft.staff,
         deviceId: session?.device_id ?? "device_web",
@@ -190,7 +197,7 @@ export function OnboardingWizard({ firstRun }: { firstRun: boolean }) {
 
       <div className="mt-4 flex-1 space-y-3">
         {step === 1 ? (
-          <StepProfile draft={draft} set={set} onCategory={chooseCategory} phoneOk={phoneOk} />
+          <StepProfile draft={draft} set={set} onTrade={chooseTrade} phoneOk={phoneOk} />
         ) : null}
         {step === 2 ? (
           <div className="space-y-4">
@@ -199,9 +206,9 @@ export function OnboardingWizard({ firstRun }: { firstRun: boolean }) {
             {/* …then the trade's full feature list, with its own confirm bar. */}
             <div className="overflow-visible rounded-lg border bg-card">
               <CategoryFeatureSetup
-                key={draft.category}
+                key={draft.tradeId}
                 startAtStep={2}
-                initialCategoryId={draft.category}
+                initialCategoryId={draft.tradeId}
                 initialEnabledFeatures={draft.features}
                 confirmLabel={t("ob.next")}
                 onBack={() => setStep(1)}
@@ -280,12 +287,12 @@ type SetFn = <K extends keyof Draft>(key: K, value: Draft[K]) => void;
 function StepProfile({
   draft,
   set,
-  onCategory,
+  onTrade,
   phoneOk,
 }: {
   draft: Draft;
   set: SetFn;
-  onCategory: (c: BusinessCategory) => void;
+  onTrade: (tradeId: string) => void;
   phoneOk: boolean;
 }) {
   const { t } = useI18n();
@@ -344,28 +351,10 @@ function StepProfile({
 
       <div className="space-y-1.5">
         <Label>{t("ob.category")}</Label>
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-          {CATEGORY_LIST.map((c) => {
-            const active = draft.category === c.code;
-            return (
-              <button
-                key={c.code}
-                type="button"
-                onClick={() => onCategory(c.code)}
-                aria-pressed={active}
-                className={cn(
-                  "flex min-h-[62px] flex-col items-start gap-1 rounded-lg border-2 p-2.5 text-left transition-colors",
-                  active
-                    ? "border-foreground bg-muted/60"
-                    : "border-input bg-card hover:border-foreground/25",
-                )}
-              >
-                <span className="text-lg leading-none">{c.emoji}</span>
-                <span className="text-[11px] font-bold leading-tight">{t(c.labelKey)}</span>
-              </button>
-            );
-          })}
-        </div>
+        {/* One picker for the whole product: all twenty-one trades, from the
+            registry. Onboarding used to offer the eleven module shapes here and
+            then ask the same question again in step 2. */}
+        <TradePicker value={draft.tradeId} onChange={onTrade} />
         <p className="text-[10.5px] leading-snug text-muted-foreground">{t("ob.categoryHint")}</p>
       </div>
 
@@ -397,7 +386,7 @@ const PRESET_ROWS: { key: keyof Presets; label: "preset.expiry" | "preset.batche
 
 function StepPresets({ draft, set }: { draft: Draft; set: SetFn }) {
   const { t } = useI18n();
-  const profile = profileOf(draft.category);
+  const profile = profileForTrade(draft.tradeId);
 
   return (
     <section className="space-y-3">
@@ -522,7 +511,7 @@ function StepStock({
   setDraft: React.Dispatch<React.SetStateAction<Draft>>;
 }) {
   const { t } = useI18n();
-  const profile = profileOf(draft.category);
+  const profile = profileForTrade(draft.tradeId);
   const [staff, setStaff] = React.useState<OnboardingStaff>({
     fullName: "",
     phone: "",

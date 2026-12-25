@@ -34,6 +34,8 @@ import { LoyaltyRulesCard } from "./loyalty-rules-card";
 import { MeteredPriceListCard } from "@/features/metered/price-list-sheet";
 import { InstallCard } from "@/components/pwa/install-prompt";
 import { revokeDevice, setStaffActive } from "@/lib/db/settings";
+import { readFeatureConfig } from "@/lib/db/features";
+import { categoryName } from "@/lib/features/selection";
 
 export function SettingsScreen() {
   const { t, language, coverage, speechLocale } = useI18n();
@@ -113,7 +115,12 @@ export function SettingsScreen() {
             <Field label={t("settings.tin")} value={business?.tin ?? "—"} />
             <Field label={t("settings.district")} value={business?.district ?? "—"} />
             <Field label={t("settings.phone")} value={prettyPhone(business?.phone)} />
-            <Field label={t("settings.category")} value={business ? t(`bizcat.${business.category}` as "bizcat.retail") : "—"} />
+            {/* The trade, not the legacy module shape: the picker above speaks in
+                twenty-one trades, so the summary has to read back the same name. */}
+            <Field
+              label={t("settings.category")}
+              value={business ? categoryName(readFeatureConfig(business).categoryId) : "—"}
+            />
             <Field label={t("settings.address")} value={business?.address ?? "—"} />
             <Field label={t("settings.efrisDevice")} value={business?.efris_device_id ?? "—"} className="col-span-2" />
             <Field
