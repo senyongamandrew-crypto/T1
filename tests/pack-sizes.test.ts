@@ -230,3 +230,94 @@ test("a cashier cannot put a pack on the ladder", async () => {
     (err: unknown) => err instanceof CatalogError && err.code === "permission",
   );
 });
+
+test("a fresh product can be added as Carton (24 pcs) from the stock-cost row", async () => {
+  const { packEdit } = await import("../lib/inventory/packs.ts");
+  const { saveProduct } = await import("../lib/db/catalog.ts");
+  const { getDb } = await import("../lib/db/index.ts");
+  const { createBusiness } = await import("../lib/db/onboarding.ts");
+
+  const { businessId, branchId, ownerRoleId } = await createBusiness({
+    profile: {
+      name: "Nakawa Wholesale",
+      ownerName: "Amina Nakato",
+      category: "retail" as const,
+      district: "Kampala",
+      phone: "0771234567",
+      tin: null,
+      logoEmoji: "📦",
+      logoUrl: null,
+    },
+    branch: { name: "Main counter" },
+    locale: "en" as const,
+    collection: null,
+    presets: { expiry: false, batches: true, variants: false, bulk_to_unit: true },
+    stock: { mode: "catalog" as const },
+    staff: [],
+    deviceId: "dev_row",
+  });
+  const ctx = ctxFor(businessId, branchId, ownerRoleId, "owner");
+
+  // What the sheet opens on for a new product in a pack-selling shop.
+  const ladder = [
+    { key: "a", unit_name: "Single Piece", base_unit_multiplier: 1, retail_price: 1_500 },
+    { key: "b", unit_name: "10-Pack", base_unit_multiplier: 10, retail_price: 13_500 },
+    { key: "c", unit_name: "Carton (100 pcs)", base_unit_multiplier: 100, retail_price: 135_000 },
+  ];
+
+  // The owner taps the pieces box in "what this stock cost" and types 24.
+  const edit = packEdit(ladder, "c", { label: "Carton", pieces: 24 }, "pieces");
+  assert.equal(edit.kind, "rename");
+
+  const units = ladder.map((r) =>
+    r.key === "c" && edit.kind === "rename"
+      ? { ...r, unit_name: edit.unit_name, base_unit_multiplier: edit.base_unit_multiplier }
+      : r,
+  );
+
+  // COST PER PCS = 150 000 / 24 = 6 250, exactly as the row prints it.
+  const bulkCost = 150_000;
+  const perPiece = Math.round((bulkCost * 10_000) / 24) / 10_000;
+  assert.equal(perPiece, 6_250);
+
+  await saveProduct({
+    ctx,
+    productId: null,
+    draft: {
+      name: "Sugar 50kg",
+      sku: "SUGAR-50",
+      category_id: null,
+      supplier_id: null,
+      unit: "pcs" as const,
+      base_unit: "pcs" as const,
+      reorder_level: 5,
+      expiry_tracked: false,
+      tax_rate: 0,
+      vat_class: "exempt" as const,
+    },
+    units: units.map((r) => ({
+      id: null as never,
+      unit_name: r.unit_name,
+      base_unit_multiplier: r.base_unit_multiplier,
+      retail_price: r.retail_price,
+      wholesale_price: null,
+      wholesale_min_qty: null,
+      barcode: null,
+      is_default_sale_unit: r.key === "a",
+    })) as never,
+    opening: { quantity: 0, multiplier: 1, totalCost: 0, expiryDate: null, batchNumber: null },
+  });
+
+  const db = getDb();
+  const product = (await db.products.where("business_id").equals(businessId).toArray()).find(
+    (row) => row.sku === "SUGAR-50",
+  );
+  assert.ok(product);
+  const saved = await db.product_units.where("product_id").equals(product!.id).toArray();
+  const carton = saved.find((u) => u.base_unit_multiplier === 24);
+  assert.ok(carton, "the product sells a 24-piece carton");
+  assert.equal(carton!.unit_name, "Carton (24 pcs)");
+  assert.equal(saved.some((u) => u.base_unit_multiplier === 100), false, "no stale 100-pack was saved");
+  assert.equal(saved.find((u) => u.is_default_sale_unit)?.base_unit_multiplier, 1);
+  assert.equal(saved.length, 3);
+});

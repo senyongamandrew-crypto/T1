@@ -116,11 +116,19 @@ const ERROR_TEXT: Record<NonNullable<ReturnType<typeof packError>>, string> = {
   label: "Name the pack — Carton, Box, Crate, Bale…",
 };
 
+/**
+ * Where a change came from. The two differ in what they mean:
+ * "pieces"/"label" is the owner *redefining the pack already on screen*, while
+ * "preset" is them *pointing at another pack* — which is why Product & Packaging
+ * renames the selected rung for the first and selects/adds one for the second.
+ */
+export type PackChangeSource = "preset" | "pieces" | "label" | "custom";
+
 export type PackEditorProps = {
   /** DOM id base; the select gets `-preset`, the pieces box `-pieces`. */
   id: string;
   value: PackValue;
-  onChange: (next: PackValue) => void;
+  onChange: (next: PackValue, source: PackChangeSource) => void;
   /**
    * What one of these packs costs, when the screen knows it. Turns the editor
    * into the invoice check: package cost ÷ pieces, live, to the shilling.
@@ -133,6 +141,12 @@ export type PackEditorProps = {
   disabled?: boolean;
   /** Rendered to the right of the actions row — e.g. "Add pack". */
   action?: React.ReactNode;
+  /**
+   * One row, no summary: `[Package ▼] [Pieces]` with their tiny labels, for
+   * screens that already print the pack name and the cost per piece themselves
+   * (Product & Packaging's "what this stock cost" row).
+   */
+  compact?: boolean;
   className?: string;
 };
 
@@ -145,13 +159,19 @@ export function PackEditor({
   showError = false,
   disabled = false,
   action,
+  compact = false,
   className,
 }: PackEditorProps) {
   const { t } = useI18n();
   const error = packError(value);
   const pieces = packPieces(value);
   const perPiece = packageCost && pieces > 0 ? costPerPiece(packageCost, pieces) : null;
-  const custom = value.code === null;
+  // A preset only counts while the pieces still agree with it: a stale
+  // `code: "carton"` next to "24" would leave the dropdown reading
+  // "Carton (100)" while the receipt said 24.
+  const preset = value.code ? PACK_PRESETS.find((p) => p.code === value.code) : undefined;
+  const code = preset && preset.pieces === pieces ? preset.code : null;
+  const custom = code === null;
   /** This product's sizes, minus any that a preset already names the same way. */
   const ownPacks = productPacks.filter(
     (p) => p.pieces >= 1 && !PACK_PRESETS.some((preset) => preset.pieces === p.pieces && preset.label === p.label),
@@ -160,15 +180,19 @@ export function PackEditor({
     ownPacks.find(
       (p) => p.pieces === packPieces(value) && p.label.toLowerCase() === value.label.trim().toLowerCase(),
     )?.pieces ?? null;
-  const selectValue = value.code ?? (ownKey != null ? `pack:${ownKey}` : "custom");
+  // When no preset and no ladder row names this pack, the selected option still
+  // has to read like the pack — "Carton (24 pcs)" — not like a menu item.
+  const currentKey = code === null && ownKey == null ? "current" : null;
+  const selectValue = code ?? (ownKey != null ? `pack:${ownKey}` : "current");
 
   const pick = (code: string) => {
+    if (code === "current") return;
     if (code.startsWith("pack:")) {
       const pieces = Number(code.slice(5));
       const own = ownPacks.find((p) => p.pieces === pieces);
       if (own) {
         const preset = PACK_PRESETS.find((p) => p.pieces === pieces && p.label === own.label);
-        onChange({ code: preset?.code ?? null, label: own.label, pieces: String(pieces) });
+        onChange({ code: preset?.code ?? null, label: own.label, pieces: String(pieces) }, "preset");
       }
       return;
     }
@@ -178,10 +202,10 @@ export function PackEditor({
         // Default the label to what is on the ladder already, count stripped.
         label: value.label.replace(/\(\s*\d+\s*(?:pcs|pieces)?\s*\)/gi, "").trim() || "Carton",
         pieces: value.pieces || "24",
-      });
+      }, "custom");
       return;
     }
-    onChange(packFromPreset(code));
+    onChange(packFromPreset(code), "preset");
   };
 
   const typePieces = (raw: string) => {
@@ -190,8 +214,117 @@ export function PackEditor({
     // The dropdown keeps following the label: typing 12 beside "Dozen" is still
     // a dozen, and typing 24 beside "Crate / Carton" turns the preset back on.
     const match = PACK_PRESETS.find((p) => String(p.pieces) === digits && p.label === value.label);
-    onChange({ ...value, code: digits === "" ? value.code : (match?.code ?? null), pieces: digits });
+    onChange({ ...value, code: digits === "" ? value.code : (match?.code ?? null), pieces: digits }, "pieces");
   };
+
+  const errorRow = showError && error ? (
+    <p role="alert" className="text-[10.5px] font-semibold text-destructive">
+      {ERROR_TEXT[error]}
+    </p>
+  ) : null;
+
+  const labelField = custom ? (
+    <label className="block" htmlFor={`${id}-label`}>
+      <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+        {t("pack.label")}
+      </span>
+      <input
+        id={`${id}-label`}
+        type="text"
+        list={`${id}-labels`}
+        autoComplete="off"
+        value={value.label}
+        onChange={(e) => onChange({ ...value, label: e.target.value }, "label")}
+        disabled={disabled}
+        placeholder="Carton"
+        className="h-10 w-full rounded-lg border border-input bg-field px-2 text-[13px] font-semibold text-foreground focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25"
+      />
+      <datalist id={`${id}-labels`}>
+        {PACK_LABELS.map((label) => (
+          <option key={label} value={label} />
+        ))}
+      </datalist>
+    </label>
+  ) : null;
+
+  const select = (
+    <select
+      id={`${id}-preset`}
+      aria-label={t("pack.package")}
+      value={selectValue}
+      onChange={(e) => pick(e.target.value)}
+      disabled={disabled}
+      className="h-11 w-full rounded-lg border border-input bg-field px-1.5 text-[12.5px] font-semibold text-foreground focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25"
+    >
+      {currentKey ? (
+        // The selected option reads like the pack itself, so the field the owner
+        // is looking at says "Carton (24 pcs)" the moment they type 24.
+        <option value="current">{pieces > 0 ? packName(value.label, pieces) : t("pack.none")}</option>
+      ) : null}
+      {ownPacks.length > 0 ? (
+        <optgroup label={t("pack.own")}>
+          {ownPacks.map((pack) => (
+            <option key={`pack:${pack.pieces}`} value={`pack:${pack.pieces}`}>
+              {packName(pack.label, pack.pieces)}
+            </option>
+          ))}
+        </optgroup>
+      ) : null}
+      {PACK_PRESETS.map((preset) => (
+        <option key={preset.code} value={preset.code}>
+          {`${preset.label} (${preset.pieces})`}
+        </option>
+      ))}
+      <option value="custom">{t("pack.customPack")}</option>
+    </select>
+  );
+
+  const piecesField = (
+    <input
+      id={`${id}-pieces`}
+      type="text"
+      inputMode="numeric"
+      pattern="[0-9]*"
+      autoComplete="off"
+      enterKeyHint="done"
+      aria-label={t("pack.pieces")}
+      value={value.pieces}
+      onChange={(e) => typePieces(e.target.value)}
+      disabled={disabled}
+      placeholder="24"
+      aria-invalid={showError && error ? true : undefined}
+      className={cn(
+        "h-11 w-full rounded-lg border bg-field px-2 text-center text-[14px] font-bold tabular text-foreground",
+        "focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25",
+        showError && error ? "border-destructive" : "border-input",
+      )}
+    />
+  );
+
+  /* The compact row: exactly `[Package ▼] [Pieces]`, for the screen that prints
+     the pack name and the cost per piece itself. */
+  if (compact) {
+    return (
+      <div className={cn("min-w-0 space-y-1.5", className)}>
+        <div className="flex items-end gap-1.5">
+          <label className="min-w-0 flex-[3]" htmlFor={`${id}-preset`}>
+            <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+              {t("pack.package")}
+            </span>
+            {select}
+          </label>
+          <label className="shrink-0 basis-16" htmlFor={`${id}-pieces`}>
+            <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+              {t("pack.pieces")}
+            </span>
+            {piecesField}
+          </label>
+        </div>
+        {labelField}
+        {errorRow}
+      </div>
+    );
+  }
 
   return (
     <div className={cn("space-y-1.5", className)}>
@@ -200,79 +333,17 @@ export function PackEditor({
           <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
             {t("pack.package")}
           </span>
-          <select
-            id={`${id}-preset`}
-            value={selectValue}
-            onChange={(e) => pick(e.target.value)}
-            disabled={disabled}
-            className="h-10 w-full rounded-lg border border-input bg-field px-1.5 text-[12.5px] font-semibold text-foreground focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25"
-          >
-            {ownPacks.length > 0 ? (
-              <optgroup label={t("pack.own")}>
-                {ownPacks.map((pack) => (
-                  <option key={`pack:${pack.pieces}`} value={`pack:${pack.pieces}`}>
-                    {packName(pack.label, pack.pieces)}
-                  </option>
-                ))}
-              </optgroup>
-            ) : null}
-            {PACK_PRESETS.map((preset) => (
-              <option key={preset.code} value={preset.code}>
-                {`${preset.label} (${preset.pieces})`}
-              </option>
-            ))}
-            <option value="custom">{t("pack.customPack")}</option>
-          </select>
+          {select}
         </label>
-
         <label className="col-span-5" htmlFor={`${id}-pieces`}>
           <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
             {t("pack.pieces")}
           </span>
-          <input
-            id={`${id}-pieces`}
-            type="text"
-            inputMode="numeric"
-            pattern="[0-9]*"
-            autoComplete="off"
-            enterKeyHint="done"
-            value={value.pieces}
-            onChange={(e) => typePieces(e.target.value)}
-            disabled={disabled}
-            placeholder="24"
-            aria-invalid={showError && error ? true : undefined}
-            className={cn(
-              "h-10 w-full rounded-lg border bg-field px-2 text-[13px] font-semibold tabular text-foreground",
-              "focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25",
-              showError && error ? "border-destructive" : "border-input",
-            )}
-          />
+          {piecesField}
         </label>
       </div>
 
-      {custom ? (
-        <label className="block" htmlFor={`${id}-label`}>
-          <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
-            {t("pack.label")}
-          </span>
-          <input
-            id={`${id}-label`}
-            type="text"
-            list={`${id}-labels`}
-            autoComplete="off"
-            value={value.label}
-            onChange={(e) => onChange({ ...value, label: e.target.value })}
-            disabled={disabled}
-            placeholder="Carton"
-            className="h-10 w-full rounded-lg border border-input bg-field px-2 text-[13px] font-semibold text-foreground focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25"
-          />
-          <datalist id={`${id}-labels`}>
-            {PACK_LABELS.map((label) => (
-              <option key={label} value={label} />
-            ))}
-          </datalist>
-        </label>
-      ) : null}
+      {labelField}
 
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <p className="text-[10.5px] leading-snug text-muted-foreground">
@@ -292,11 +363,7 @@ export function PackEditor({
         {action}
       </div>
 
-      {showError && error ? (
-        <p role="alert" className="text-[10.5px] font-semibold text-destructive">
-          {ERROR_TEXT[error]}
-        </p>
-      ) : null}
+      {errorRow}
     </div>
   );
 }
