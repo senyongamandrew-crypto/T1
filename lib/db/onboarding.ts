@@ -36,6 +36,8 @@ import type {
   StockMovement,
   UserRoleRecord,
 } from "@/types/domain";
+import { migrateFeatureConfig } from "@/lib/features/config";
+import type { FeatureKey } from "@/lib/features/registry";
 import type { UserRole } from "@/lib/domain";
 
 const nowIso = () => new Date().toISOString();
@@ -73,6 +75,11 @@ export type OnboardingInput = {
   locale: LocaleCode;
   collection: { method: "mtn_momo" | "airtel_money"; number: string; merchantCode?: string | null } | null;
   presets: Presets;
+  /**
+   * The trade and switches chosen in the two-step feature picker. Omitted on a
+   * caller that predates it, in which case the session seeds recommendations.
+   */
+  features?: { categoryId: string; enabledFeatures: FeatureKey[] };
   /** Which catalogue to start with. */
   stock: { mode: "catalog" | "manual" | "skip"; items?: StarterItem[] };
   staff: OnboardingStaff[];
@@ -150,6 +157,21 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
       receipt_footer: "",
       collection: input.collection ?? undefined,
       presets: input.presets,
+      // The picker's answer, normalised once at creation so the first screen
+      // already knows which panels to show (no lazy seed on the first boot).
+      ...(input.features
+        ? {
+            featureConfig: migrateFeatureConfig(
+              {
+                categoryId: input.features.categoryId,
+                enabledFeatures: input.features.enabledFeatures,
+                updatedAt: at,
+              },
+              input.features.categoryId,
+              at,
+            ).config,
+          }
+        : {}),
       onboarding_complete: true,
     },
     created_at: at,

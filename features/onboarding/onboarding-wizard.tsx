@@ -29,8 +29,11 @@ import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/lib/i18n/provider";
 import { useSession } from "@/components/providers/session-provider";
 import { LanguagePicker } from "@/components/shell/language-picker";
+import { CategoryFeatureSetup } from "@/components/features/category-feature-setup";
 import { CATEGORY_LIST, presetsFromModules, profileOf, type Presets, type StarterItem } from "@/lib/onboarding/categories";
 import { createBusiness, type OnboardingStaff } from "@/lib/db/onboarding";
+import { applyCategoryPreset } from "@/lib/features/config";
+import type { FeatureKey } from "@/lib/features/registry";
 import { normalizePhone, prettyPhone, ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { BusinessCategory, UserRole } from "@/lib/domain";
@@ -52,6 +55,8 @@ type Draft = {
   collectionNumber: string;
   merchantCode: string;
   presets: Presets;
+  /** The switches chosen in step 2 — seeded from the trade, then the owner's. */
+  features: FeatureKey[];
   stockMode: "catalog" | "manual" | "skip";
   items: StarterItem[];
   staff: OnboardingStaff[];
@@ -82,6 +87,7 @@ export function OnboardingWizard({ firstRun }: { firstRun: boolean }) {
       collectionNumber: "",
       merchantCode: "",
       presets: presetsFromModules(profile.essentials),
+      features: applyCategoryPreset("retail"),
       stockMode: "catalog",
       items: profile.starter.map((i) => ({ ...i })),
       staff: [],
@@ -99,6 +105,7 @@ export function OnboardingWizard({ firstRun }: { firstRun: boolean }) {
       category,
       logoEmoji: d.logoUrl ? d.logoEmoji : profile.emoji,
       presets: presetsFromModules(profile.essentials),
+      features: applyCategoryPreset(category),
       items: profile.starter.map((i) => ({ ...i })),
     }));
   }
@@ -137,6 +144,7 @@ export function OnboardingWizard({ firstRun }: { firstRun: boolean }) {
             }
           : null,
         presets: draft.presets,
+        features: { categoryId: draft.category, enabledFeatures: draft.features },
         stock: { mode: draft.stockMode, items: draft.items },
         staff: draft.staff,
         deviceId: session?.device_id ?? "device_web",
@@ -185,13 +193,54 @@ export function OnboardingWizard({ firstRun }: { firstRun: boolean }) {
         {step === 1 ? (
           <StepProfile draft={draft} set={set} onCategory={chooseCategory} phoneOk={phoneOk} />
         ) : null}
-        {step === 2 ? <StepPresets draft={draft} set={set} /> : null}
+        {step === 2 ? (
+          <div className="space-y-4">
+            {/* The four product-form switches the catalogue already understands… */}
+            <StepPresets draft={draft} set={set} />
+            {/* …then the trade's full feature list, with its own confirm bar. */}
+            <div className="overflow-visible rounded-lg border bg-card">
+              <CategoryFeatureSetup
+                key={draft.category}
+                startAtStep={2}
+                initialCategoryId={draft.category}
+                initialEnabledFeatures={draft.features}
+                confirmLabel={t("ob.next")}
+                onBack={() => setStep(1)}
+                onConfirm={(result) => {
+                  const on = result.enabledFeatures;
+                  setDraft((d) => ({
+                    ...d,
+                    features: on,
+                    presets: {
+                      ...d.presets,
+                      // The two product-form switches that have a feature of
+                      // their own follow the feature, so the form and the panel
+                      // cannot disagree about the same shop.
+                      expiry: on.includes("expiry_tracking"),
+                      bulk_to_unit:
+                        d.presets.bulk_to_unit ||
+                        on.includes("multi_pack_units") ||
+                        on.includes("weight_selling"),
+                    },
+                  }));
+                  setStep(3);
+                }}
+              />
+            </div>
+          </div>
+        ) : null}
         {step === 3 ? <StepBranch draft={draft} set={set} /> : null}
         {step === 4 ? <StepStock draft={draft} set={set} setDraft={setDraft} /> : null}
       </div>
 
       {/* footer ----------------------------------------------------------- */}
-      <footer className="sticky bottom-0 mt-4 -mx-4 border-t bg-card px-4 py-3">
+      {/* Step 2 carries its own sticky bar (Back / Next), so the wizard's steps aside. */}
+      <footer
+        className={cn(
+          "sticky bottom-0 mt-4 -mx-4 border-t bg-card px-4 py-3",
+          step === 2 && "hidden",
+        )}
+      >
         <div className="flex items-center gap-2">
           {step > 1 ? (
             <Button variant="outline" onClick={() => setStep((s) => s - 1)} disabled={busy}>

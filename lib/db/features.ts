@@ -33,7 +33,7 @@ import {
   setFeature,
   type ShopFeatureConfig,
 } from "@/lib/features/config";
-import { FEATURES, type FeatureKey } from "@/lib/features/registry";
+import { FEATURES, sanitiseFeatures, type FeatureKey } from "@/lib/features/registry";
 import type { AuditLog, Business, OutboxOp, UserRoleRecord } from "@/types/domain";
 
 const nowIso = () => new Date().toISOString();
@@ -167,6 +167,74 @@ export async function setFeatureEnabled(args: {
           before: config.enabledFeatures,
           after: nextConfig.enabledFeatures,
           label: `Features · ${FEATURES[args.key].label} ${args.enabled ? "on" : "off"}`,
+        }),
+      );
+    }
+    await db.outbox.add(outboxRow(next.id, next));
+  });
+
+  return next;
+}
+
+/**
+ * Save a whole selection at once — what the two-step picker confirms.
+ *
+ * One write for the trade and its switches, because they belong together: a shop
+ * that becomes a pharmacy and a shop that merely ticks expiry are different
+ * questions, and half of an answer is worse than none. The category is written
+ * to the config even when the legacy module shape (see `Business.category`) only
+ * understands a coarser trade — the feature system carries all twenty-one.
+ *
+ * An empty list is stored as an empty list: "nothing on" is a decision the owner
+ * is allowed to make, and the migration must not undo it on the next boot.
+ */
+export async function saveFeatureSelection(args: {
+  business: Business;
+  categoryId: string;
+  enabledFeatures: readonly FeatureKey[];
+  actor?: UserRoleRecord | null;
+  now?: string;
+}): Promise<Business> {
+  assertCanWrite("settings");
+
+  const stamp = args.now ?? nowIso();
+  const { config } = migrateFeatureConfig(
+    args.business.settings?.featureConfig,
+    args.business.category,
+    stamp,
+  );
+  const enabledFeatures = sanitiseFeatures([...args.enabledFeatures]);
+
+  const nextConfig: ShopFeatureConfig = {
+    categoryId: args.categoryId,
+    enabledFeatures,
+    ...(config.entitledFeatures ? { entitledFeatures: [...config.entitledFeatures] } : {}),
+    updatedAt: stamp,
+  };
+
+  const unchanged =
+    config.categoryId === nextConfig.categoryId &&
+    config.enabledFeatures.length === enabledFeatures.length &&
+    config.enabledFeatures.every((key, index) => key === enabledFeatures[index]);
+  if (unchanged) return args.business;
+
+  const next: Business = {
+    ...args.business,
+    settings: { ...args.business.settings, featureConfig: nextConfig },
+    updated_at: stamp,
+  };
+
+  const db = getDb();
+  await db.transaction("rw", [db.businesses, db.audit_logs, db.outbox], async () => {
+    await db.businesses.put(next);
+    if (args.actor) {
+      await db.audit_logs.add(
+        auditRow({
+          business: args.business,
+          actor: args.actor,
+          before: config.enabledFeatures,
+          after: enabledFeatures,
+          label: `Features · ${nextConfig.categoryId} · ${enabledFeatures.length} active`,
         }),
       );
     }

@@ -286,5 +286,31 @@ ok(
   /ensureFeatureConfig\(/.test(read("components/providers/session-provider.tsx")),
 );
 
+section("The picker is wired into both homes");
+const picker = code("components/features/category-feature-setup.tsx");
+const selection = code("lib/features/selection.ts");
+const settingsCard = code("features/settings/category-features.tsx");
+const settingsScreen = code("features/settings/settings-screen.tsx");
+const wizard = code("features/onboarding/onboarding-wizard.tsx");
+
+ok("the picker exists", picker.length > 0);
+ok("its step 1 is a search over the registry", /filterCategories\(/.test(picker));
+ok("its step 2 builds both sections from the preset", /sectionFor\(/.test(picker));
+ok("a locked feature is disabled, not hidden", /disabled=\{locked \|\| disabled\}/.test(picker) && /isLocked\(/.test(picker));
+ok("the bar counts what the app will actually show", /activeCount\(/.test(picker));
+ok("the bar stays under the thumb", /sticky bottom-0/.test(picker));
+ok("the confirm button is Confirm & Save unless the host renames it", /feat\.confirmSave/.test(picker));
+ok("the picker writes no storage of its own", !/getDb\(|saveFeatureSelection|setBusinessShape/.test(picker));
+ok("selection logic is testable without a browser", /export function sectionFor/.test(selection) && !/react/i.test(selection));
+ok("Settings renders the card", /CategoryFeaturesCard/.test(settingsScreen) && /CategoryFeatureSetup/.test(settingsCard));
+ok("Onboarding renders the picker", /CategoryFeatureSetup/.test(wizard));
+ok("Onboarding stores the answer with the shop", /features: \{ categoryId: draft\.category/.test(wizard));
+ok(
+  "the ten new trades borrow a module shape the app knows",
+  /supermarket: "retail"/.test(settingsCard) &&
+    /laundry_tailoring: "workshop"/.test(settingsCard) &&
+    /auto_parts: "hardware"/.test(settingsCard),
+);
+
 console.log(failures === 0 ? "\n✅ feature registry: all checks passed" : `\n❌ feature registry: ${failures} failure(s)`);
 process.exit(failures === 0 ? 0 : 1);

@@ -27,6 +27,7 @@ import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { AddBranchForm, AddStaffForm, BusinessEditor, PlanCard, SubscriptionCard } from "./settings-forms";
 import { BusinessShapeCard } from "./business-shape";
+import { CategoryFeaturesCard } from "./category-features";
 import { CounterSecurityCard } from "./counter-security";
 import { InstallCard } from "@/components/pwa/install-prompt";
 import { revokeDevice, setStaffActive } from "@/lib/db/settings";
@@ -62,8 +63,11 @@ export function SettingsScreen() {
     <div className="space-y-3.5">
       <PageHeader title={t("settings.title")} subtitle={business?.name} />
 
-      {/* What kind of shop this is: category + modules. Sits first because it
-          decides what every other screen shows. */}
+      {/* What kind of shop this is. The 21-trade picker owns the category and
+          the feature switches; the module card below keeps the older panel
+          switches (and re-derives them when the trade changes). */}
+      <CategoryFeaturesCard />
+
       <BusinessShapeCard />
 
       {/* Business ---------------------------------------------------------- */}

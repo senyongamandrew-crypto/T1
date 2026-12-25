@@ -216,6 +216,24 @@ test("changing trade re-seeds the switches and keeps the plan's allow-list", () 
   assert.equal(switched.updatedAt, "2026-12-03T08:00:00.000Z");
 });
 
+test("a trade the module system has never heard of is not rewritten by it", () => {
+  const stored = {
+    categoryId: "supermarket",
+    enabledFeatures: ["weight_selling"],
+    updatedAt: "2026-10-01T08:00:00.000Z",
+  };
+
+  const same = migrateFeatureConfig(stored, "retail", "2026-12-01T08:00:00.000Z");
+  assert.equal(same.config.categoryId, "supermarket", "the fine-grained trade is kept");
+  assert.deepEqual(same.config.enabledFeatures, ["weight_selling"], "and so are the switches");
+  assert.equal(same.migrated, false, "a clean config is not rewritten on every boot");
+
+  // Even the legacy column moving underneath it does not touch a newer trade.
+  const moved = migrateFeatureConfig(stored, "pharmacy", "2026-12-02T08:00:00.000Z");
+  assert.equal(moved.config.categoryId, "supermarket");
+  assert.deepEqual(moved.config.enabledFeatures, ["weight_selling"]);
+});
+
 /* --------------------------------------------------------- 5. the storage */
 
 test("offline: seeded once, written only on a real change, and never a delete", async () => {
@@ -342,6 +360,52 @@ test("offline: seeded once, written only on a real change, and never a delete", 
   assert.equal(hardware.settings.featureConfig?.categoryId, "hardware");
   assert.deepEqual(hardware.settings.featureConfig?.enabledFeatures, applyCategoryPreset("hardware"));
   assert.deepEqual(await rows(), before, "a new trade is a new switchboard, not a new database");
+
+  await db.close();
+});
+
+test("a whole selection saves in one write — and an empty one is a real answer", async () => {
+  const { getDb } = await import("../lib/db/index.ts");
+  const { readFeatureConfig, saveFeatureSelection } = await import("../lib/db/features.ts");
+
+  const db = getDb();
+  await db.open();
+  const business = (await db.businesses.get("biz_features")) as Business;
+  const outboxBefore = await db.outbox.count();
+
+  const saved = await saveFeatureSelection({
+    business,
+    categoryId: "supermarket",
+    enabledFeatures: ["barcode_scanning", "expiry_tracking"],
+    now: "2026-12-06T09:00:00.000Z",
+  });
+  assert.equal(saved.settings.featureConfig?.categoryId, "supermarket", "the fine-grained trade is kept");
+  assert.deepEqual(saved.settings.featureConfig?.enabledFeatures, ["barcode_scanning", "expiry_tracking"]);
+  assert.equal(await db.outbox.count(), outboxBefore + 1, "one write, one queue entry");
+
+  // "Everything off" is stored as everything off, not as a missing value.
+  const none = await saveFeatureSelection({
+    business: saved,
+    categoryId: "supermarket",
+    enabledFeatures: [],
+    now: "2026-12-06T09:05:00.000Z",
+  });
+  assert.deepEqual(readFeatureConfig(none).enabledFeatures, []);
+  assert.equal(none.settings.featureConfig?.enabledFeatures.length, 0);
+
+  // Junk from a caller is dropped, never stored.
+  const cleaned = await saveFeatureSelection({
+    business: none,
+    categoryId: "supermarket",
+    enabledFeatures: ["weight_selling", "teleport" as never, "barcode_scanning"],
+    now: "2026-12-06T09:10:00.000Z",
+  });
+  assert.deepEqual(cleaned.settings.featureConfig?.enabledFeatures, ["barcode_scanning", "weight_selling"]);
+
+  // The critical rule, again: the shop's data is not part of the selection.
+  assert.equal(await db.products.count(), 2);
+  assert.equal(await db.sales.count(), 1);
+  assert.equal(await db.stock_batches.count(), 1);
 
   await db.close();
 });

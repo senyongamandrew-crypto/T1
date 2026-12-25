@@ -24,6 +24,7 @@
  *      it in `enabledFeatures` regardless, so the day the plan is paid for the
  *      feature appears without the owner re-ticking anything.
  */
+import { BUSINESS_CATEGORIES } from "@/lib/domain";
 import {
   FEATURE_KEYS,
   isFeatureKey,
@@ -31,6 +32,17 @@ import {
   sanitiseFeatures,
   type FeatureKey,
 } from "./registry";
+
+/**
+ * The eleven trades `Business.category` knows. The other ten exist only here.
+ *
+ * The distinction matters when reading: a stored *legacy* trade that no longer
+ * matches the business means the owner changed category in the older module
+ * card, so the switches should follow. A stored trade from the ten newer ones
+ * cannot be compared with `Business.category` at all — that column only holds
+ * its coarse shape — so it is left alone.
+ */
+const LEGACY_CATEGORIES = new Set<string>(BUSINESS_CATEGORIES);
 
 /** One shop's answered switchboard. Stored in `Business.settings.featureConfig`. */
 export type ShopFeatureConfig = {
@@ -152,10 +164,23 @@ export function migrateFeatureConfig(
   const source = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const storedCategory =
     typeof source.categoryId === "string" && source.categoryId.trim() ? source.categoryId.trim() : null;
-  const category = (categoryId ?? "").trim() || storedCategory || "hybrid";
+  const businessCategory = (categoryId ?? "").trim();
 
-  /** A stored category that no longer matches means the owner changed trade. */
-  const categoryChanged = storedCategory !== null && storedCategory !== category;
+  /**
+   * A stored *legacy* category that no longer matches the business means the
+   * owner changed trade in the module card, so the switches follow. A stored
+   * trade from the ten newer ones is kept as it is: `Business.category` only
+   * holds its coarse shape, and comparing the two would silently rewrite a
+   * supermarket back into a general shop on every boot.
+   */
+  const categoryChanged =
+    storedCategory !== null &&
+    LEGACY_CATEGORIES.has(storedCategory) &&
+    storedCategory !== businessCategory;
+
+  const category = categoryChanged
+    ? businessCategory
+    : storedCategory ?? (businessCategory || "hybrid");
 
   const hadEnabled = Array.isArray(source.enabledFeatures);
   const enabledFeatures =
@@ -188,7 +213,7 @@ export function migrateFeatureConfig(
   const migrated =
     !hadEnabled ||
     categoryChanged ||
-    storedCategory !== category ||
+    storedCategory === null ||
     !sameList(enabledFeatures, source.enabledFeatures) ||
     (entitledFeatures !== undefined
       ? !sameList(entitledFeatures, source.entitledFeatures)
