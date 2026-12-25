@@ -34,7 +34,7 @@ export const DB_NAME = "hax_v1";
  * upgrades one version at a time. The shelf and loyalty columns that ride on
  * `products` and `sales` are optional fields, so no existing store changes shape.
  */
-export const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 17;
 
 /** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
 export const STORES = {
@@ -82,6 +82,24 @@ export const STORES = {
   loyalty_config: "id, business_id, branch_id, is_active, [business_id+branch_id]",
   loyalty_ledger:
     "id, business_id, branch_id, customer_id, sale_id, type, occurred_at, [customer_id+occurred_at], [branch_id+occurred_at], [sale_id]",
+  /**
+   * v17: the promise that goes with a device, and the serial that carries it.
+   *
+   * Records are indexed by the serial (the only way a counter finds one) and by
+   * the sale (a void must close them without scanning the branch). Policies are
+   * per branch, because the same phone can be backed differently in two towns.
+   */
+  warranty_policies:
+    "id, business_id, branch_id, is_active, [branch_id+is_active], [business_id+is_active]",
+  warranty_records:
+    "id, business_id, branch_id, serial_imei, product_id, sale_id, customer_id, status, end_date, [branch_id+status], [business_id+serial_imei], [sale_id], [customer_id+status]",
+  /**
+   * v17: a device offered against a new purchase. Indexed by ticket number (the
+   * customer's receipt quotes it), by IMEI (so one phone cannot be traded twice)
+   * and by the linked sale (a void must hand the credit back).
+   */
+  trade_ins:
+    "id, business_id, branch_id, ticket_no, status, customer_id, imei, linked_sale_id, [branch_id+status], [business_id+imei], [linked_sale_id]",
   payments:
     "id, business_id, branch_id, sale_id, customer_id, expense_id, method, paid_at, direction, sync_status, reconciled",
   customers: "id, business_id, phone, name, [business_id+phone]",
@@ -201,6 +219,9 @@ export const SYNCABLE_TABLES: TableName[] = [
   "shelf_locations",
   "loyalty_config",
   "loyalty_ledger",
+  "warranty_policies",
+  "warranty_records",
+  "trade_ins",
   "payments",
   "customers",
   "customers_credit_ledger",
@@ -293,8 +314,23 @@ export const STORES_V15: Record<string, string | null> = Object.fromEntries(
  * v16: loyalty (`loyalty_config`, `loyalty_ledger`). Additive — a shop with no
  * programme simply has two empty tables, and turning the feature off keeps every
  * point a customer ever earned.
+ *
+ * Frozen once v17 arrived: a v16 phone must not be handed the warranty and
+ * trade-in stores a version early.
  */
-export const STORES_V16 = { ...STORES } as Record<string, string | null>;
+export const STORES_V16: Record<string, string | null> = Object.fromEntries(
+  Object.entries(STORES).filter(
+    ([store]) =>
+      store !== "warranty_policies" && store !== "warranty_records" && store !== "trade_ins",
+  ),
+);
+
+/**
+ * v17: warranty records and trade-ins. Additive — a shop that sells nothing
+ * serialised has three empty tables, and turning either switch off keeps every
+ * promise already made and every device already taken in.
+ */
+export const STORES_V17 = { ...STORES } as Record<string, string | null>;
 
 export function buildStores(db: Dexie) {
   return STORES;

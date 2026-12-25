@@ -86,6 +86,8 @@ Where each switch lands on the sales floor (and where it cannot yet):
 | `crate_deposits` | The refundable-empty field on the product form, the deposit line in the cart and on the bill, the held rows written with the sale, and the Empties sheet in the till header where the deposit is refunded |
 | `tester_tracking` | The "Open as tester" action on a stock row (one sealed piece, manager PIN, PAO), and the Active Testers board in Operations with its one-tap Empty / Damaged close |
 | `shelf_locations` | The bin badge on the stock row and the till card, the Shelves button on Stock that opens the Shelf Map (bins, bulk placement, shelf counts, the refill strip and the printable talker) |
+| `warranty_records` | The warranty serial block at checkout (one IMEI per unit, refused without it), the IMEI/phone lookup with claim logging, the "Warranty" button in the till header, the Warranty tab in Operations, and the policy select on the product form |
+| `trade_ins` | The "Trade-in" button in the till header and the Trade-ins tab in Operations (quote → accept with a manager's PIN → used unit at appraised cost), the trade-in credit row at checkout, and the condition field on the product form |
 | `table_tabs`, `imei_serial_tracking`, `lot_grading_cogs`, `vehicle_compatibility` | No dedicated surface exists yet; the switch is stored and the presets seed it, so a shop that turns it on is not shown a half-built control. These are queued as screens, not faked as fields |
 
 `scripts/check-features.ts` asserts the table above by name: every listed gate

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Banknote, Building2, HandCoins, Loader2, Lock, Smartphone, Ticket } from "lucide-react";
+import { useLiveQuery } from "dexie-react-hooks";
 import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { useFeature } from "@/lib/hooks/use-features";
@@ -28,6 +29,9 @@ import type { CartLine } from "./cart-panel";
 import { cartTotals } from "./cart-panel";
 import { allocateDiscount } from "@/lib/pos/cart";
 import { redeemPlan } from "@/lib/loyalty/points";
+import { getDb } from "@/lib/db";
+import { openTradeIns } from "@/lib/db/trade-ins";
+import type { TradeInTicket } from "@/types/domain";
 import { Sparkles } from "lucide-react";
 import type { Customer, LoyaltyConfig } from "@/types/domain";
 
@@ -119,6 +123,38 @@ export function CheckoutDialog({
   // Pay Later is a feature, not a fact of the till. When the shop does not sell
   // on book, the credit tender is not offered at all — no greyed row to explain.
   const creditOn = useFeature("customer_credit_tabs");
+  // A phone with a warranty cannot leave the shop anonymous: the promise follows
+  // an IMEI, so the till asks for one per unit before it will charge.
+  const warrantyOn = useFeature("warranty_records");
+  const serialLines = React.useMemo(
+    () =>
+      lines.filter(
+        (line) =>
+          warrantyOn &&
+          Boolean(line.product.warranty_policy_id) &&
+          Math.round(line.quantity) > 0,
+      ),
+    [lines, warrantyOn],
+  );
+  const [serials, setSerials] = React.useState<Record<string, string>>({});
+  const serialValue = (line: CartLine) =>
+    Array.from({ length: Math.max(1, Math.round(line.quantity)) }, (_, i) =>
+      (serials[`${line.key}#${i}`] ?? "").replace(/[^0-9A-Za-z-]/g, "").toUpperCase(),
+    );
+  const serialsReady = serialLines.every((line) =>
+    serialValue(line).every((serial) => serial.length >= 6),
+  );
+
+  // A trade-in credit is money the shop already took: the customer pays only the
+  // difference, and the cash drawer never holds the device's value.
+  const tradeInOn = useFeature("trade_ins");
+  const openCredits = useLiveQuery(
+    async (): Promise<TradeInTicket[]> => (branch?.id && tradeInOn ? openTradeIns(branch.id) : []),
+    [branch?.id, tradeInOn],
+    [],
+  );
+  const [ticketNo, setTicketNo] = React.useState("");
+  const [appliedCredit, setAppliedCredit] = React.useState<TradeInTicket | null>(null);
   const visibleTenders = React.useMemo(
     () => (creditOn ? ALL_TENDERS : ALL_TENDERS.filter((tender) => tender.method !== "credit")),
     [creditOn],
@@ -139,6 +175,9 @@ export function CheckoutDialog({
     setRider("");
     setNote("");
     setRedeemOn(false);
+    setSerials({});
+    setTicketNo("");
+    setAppliedCredit(null);
   }, [open, loyalty?.customer.id]);
 
   // A redemption that no longer fits the bill (a line was removed) turns itself
@@ -153,7 +192,8 @@ export function CheckoutDialog({
   const airtelV = amountOf("airtel_money");
   const bankV = amountOf("bank_transfer");
   const creditV = creditOn ? amountOf("credit") : 0;
-  const paid = cashV + mtnV + airtelV + bankV + creditV;
+  const ticketV = appliedCredit?.appraised_value_ugx ?? 0;
+  const paid = cashV + mtnV + airtelV + bankV + creditV + ticketV;
   const remaining = totals.total - paid;
   const change = Math.max(0, cashV + mtnV + airtelV + bankV - (totals.total - creditV));
   const creditValid =
@@ -163,7 +203,7 @@ export function CheckoutDialog({
     buyerName.trim().length >= 2 && isValidUgandanPhone(buyerPhone);
   const canSubmit = escrowMode
     ? escrowValid
-    : remaining <= 0 && creditValid && Boolean(business && branch && staff);
+    : remaining <= 0 && creditValid && serialsReady && Boolean(business && branch && staff);
 
   const setAmount = (method: PaymentMethod, value: string) =>
     setAmounts((current) => ({ ...current, [method]: value }));
@@ -173,6 +213,35 @@ export function CheckoutDialog({
     setAmount(method, String(Math.max(0, totals.total - others)));
   };
 
+  async function applyTicket(raw: string) {
+    const wanted = raw.trim().toUpperCase();
+    if (!wanted) return;
+    if (!branch?.id) return;
+    const row = await getDb()
+      .trade_ins.where("ticket_no")
+      .equals(wanted)
+      .first();
+    const usable =
+      row &&
+      row.deleted_at === null &&
+      row.branch_id === branch.id &&
+      row.status === "ACCEPTED" &&
+      !row.linked_sale_id;
+    if (!usable) {
+      toast.error(t("tradeIn.cannotPay"), { description: wanted });
+      return;
+    }
+    if (row.appraised_value_ugx > totals.total) {
+      toast.error(t("tradeIn.aboveBill"), {
+        description: `${ugx(row.appraised_value_ugx)} · ${ugx(totals.total)}`,
+      });
+      return;
+    }
+    setAppliedCredit(row);
+    setTicketNo(row.ticket_no);
+    setAmount("cash", String(Math.max(0, totals.total - row.appraised_value_ugx)));
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!canSubmit || !business || !branch || !staff) return;
@@ -180,11 +249,22 @@ export function CheckoutDialog({
     try {
       const tenders: TenderInput[] = escrowMode
         ? [{ method: "escrow", amount: totals.total }]
-        : visibleTenders.map(({ method }) => ({
-            method,
-            amount: amountOf(method),
-            reference: refs[method] ?? null,
-          })).filter((tender) => tender.amount > 0);
+        : [
+            ...visibleTenders.map(({ method }) => ({
+              method,
+              amount: amountOf(method),
+              reference: refs[method] ?? null,
+            })),
+            ...(appliedCredit
+              ? [
+                  {
+                    method: "trade_in" as const,
+                    amount: appliedCredit.appraised_value_ugx,
+                    reference: appliedCredit.ticket_no,
+                  },
+                ]
+              : []),
+          ].filter((tender) => tender.amount > 0);
 
       const pin = escrowMode ? generatePin() : "";
       const orderRef = escrowMode ? generateOrderRef() : "";
@@ -213,6 +293,9 @@ export function CheckoutDialog({
           unitPrice: l.unitPrice,
           // Spread by `allocateDiscount`, so the lines add back up to the bill.
           discount: shares[i] ?? 0,
+          // The IMEI(s) that carry the warranty. `completeSale` refuses a policy
+          // line without exactly one serial per unit.
+          serials: l.product.warranty_policy_id ? serialValue(l) : [],
         })),
         tenders,
         customer: escrowMode
@@ -239,7 +322,20 @@ export function CheckoutDialog({
       });
 
       toast.success(t("pos.soldOffline", { ms: Math.round(result.elapsedMs) }), {
-        description: `${result.sale.receipt_no} · ${ugx(result.total)}`,
+        description: [
+          `${result.sale.receipt_no} · ${ugx(result.total)}`,
+          result.warranties.length
+            ? t("warranty.issued", { count: result.warranties.length })
+            : null,
+          result.tradeIn
+            ? t("tradeIn.paidWith", {
+                ticket: result.tradeIn.ticket_no,
+                amount: ugx(result.tradeIn.amount),
+              })
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" · "),
       });
       onComplete(result, escrowMode ? { pin, orderRef } : undefined);
       onOpenChange(false);
@@ -322,6 +418,37 @@ export function CheckoutDialog({
             </div>
           ) : null}
 
+          {!escrowMode && serialLines.length > 0 ? (
+            <div className="space-y-2 rounded-lg border border-brand/25 bg-brand-soft/40 p-2.5">
+              <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-brand-ink">
+                {t("warranty.serialsTitle")}
+              </div>
+              {serialLines.map((line) => (
+                <div key={line.key} className="space-y-1">
+                  <div className="text-[11px] font-semibold">
+                    {line.product.name}
+                    {line.quantity > 1 ? ` × ${Math.round(line.quantity)}` : ""}
+                  </div>
+                  {Array.from({ length: Math.max(1, Math.round(line.quantity)) }, (_, i) => (
+                    <Input
+                      key={i}
+                      value={serials[`${line.key}#${i}`] ?? ""}
+                      onChange={(event) =>
+                        setSerials((current) => ({ ...current, [`${line.key}#${i}`]: event.target.value }))
+                      }
+                      placeholder={t("warranty.serialPlaceholder")}
+                      aria-label={t("warranty.serial")}
+                      autoComplete="off"
+                      inputMode="text"
+                      className="h-9 font-mono text-[11.5px] uppercase tracking-wide"
+                    />
+                  ))}
+                  <p className="text-[10px] text-muted-foreground">{t("warranty.serialsHint")}</p>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
           {!escrowMode ? (
             <>
               <div className="space-y-1.5">
@@ -388,6 +515,71 @@ export function CheckoutDialog({
                   );
                 })}
               </div>
+
+              {tradeInOn ? (
+                <div className="space-y-1.5 rounded-lg border border-brand/25 bg-brand-soft/30 p-2.5">
+                  <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-brand-ink">
+                    {t("tradeIn.creditTitle")}
+                  </div>
+                  {appliedCredit ? (
+                    <div className="flex items-center gap-2">
+                      <span className="min-w-0 flex-1 text-[11.5px] font-semibold">
+                        {appliedCredit.ticket_no} · {appliedCredit.device_model}
+                      </span>
+                      <span className="shrink-0 text-[11.5px] font-bold tabular">
+                        {ugx(appliedCredit.appraised_value_ugx)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAppliedCredit(null);
+                          setTicketNo("");
+                          setAmount("cash", String(Math.max(0, totals.total - (paid - ticketV))));
+                        }}
+                        className="h-8 shrink-0 rounded-lg border bg-card px-2 text-[10px] font-bold uppercase text-muted-foreground hover:bg-muted"
+                      >
+                        {t("common.remove")}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <Input
+                        value={ticketNo}
+                        onChange={(event) => setTicketNo(event.target.value)}
+                        placeholder={t("tradeIn.ticketPlaceholder")}
+                        aria-label={t("tradeIn.ticket")}
+                        autoComplete="off"
+                        className="h-9 font-mono text-[11.5px] uppercase tracking-wide"
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-9 shrink-0"
+                        onClick={() => void applyTicket(ticketNo)}
+                        disabled={!ticketNo.trim()}
+                      >
+                        {t("tradeIn.apply")}
+                      </Button>
+                    </div>
+                  )}
+                  {(openCredits ?? []).length > 0 && !appliedCredit ? (
+                    <div className="flex flex-wrap gap-1">
+                      {(openCredits ?? []).slice(0, 4).map((row) => (
+                        <button
+                          key={row.id}
+                          type="button"
+                          onClick={() => void applyTicket(row.ticket_no)}
+                          className="rounded-full border bg-card px-2 py-1 text-[10px] font-semibold tabular hover:bg-muted"
+                        >
+                          {row.ticket_no} · {ugx(row.appraised_value_ugx)}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  <p className="text-[10px] leading-snug text-muted-foreground">{t("tradeIn.creditHint")}</p>
+                </div>
+              ) : null}
 
               <div className="flex items-center justify-between rounded-lg bg-muted/50 px-2.5 py-2 text-[11.5px]">
                 <span className="font-semibold text-muted-foreground">

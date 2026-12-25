@@ -33,6 +33,12 @@ import {
   pointsForSpend,
   valueOfPoints,
 } from "@/lib/loyalty/points";
+import {
+  WarrantyError,
+  voidWarrantyRecords,
+  warrantyPlanForSale,
+} from "@/lib/db/warranty";
+import { TradeInError, releasePatch, restockPatch, tradeInForTender } from "@/lib/db/trade-ins";
 import type { PaymentMethod, UserRole } from "@/lib/domain";
 import type {
   CrateDeposit,
@@ -53,6 +59,8 @@ import type {
   StockLevel,
   StockMovement,
   TaxPosting,
+  TradeInTicket,
+  WarrantyRecord,
 } from "@/types/domain";
 
 type Staff = { id: string; full_name: string };
@@ -79,6 +87,12 @@ export type SaleLineInput = {
   unit?: ProductSellingUnit | null;
   unitPrice?: number;
   discount?: number;
+  /**
+   * One IMEI/serial per unit sold, when the product carries a warranty policy.
+   * Required exactly when `product.warranty_policy_id` is set — the till asks
+   * for it at checkout, and the sale writes a record per serial.
+   */
+  serials?: string[];
   /**
    * Warm / chilled / bar. Priced per base piece, so the line always moves one
    * piece off the shelf however the shop prices the condition.
@@ -161,6 +175,10 @@ export type CompletedSale = {
   customer: Customer | null;
   /** What the points did on this bill — zeroes when the shop runs no programme. */
   loyalty: { earned: number; redeemed: number; discountUgx: number; balanceAfter: number } | null;
+  /** Warranty records this bill issued, one per serialised unit. */
+  warranties: WarrantyRecord[];
+  /** The trade-in credit that paid part of this bill, when one did. */
+  tradeIn: { ticket_no: string; amount: number; device_model: string } | null;
   /** Milliseconds spent writing — surfaced in the UI as proof of the budget. */
   elapsedMs: number;
 };
@@ -382,6 +400,40 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     clean.some((tender) => tender.method === "mtn_momo" || tender.method === "airtel_money" || tender.method === "escrow");
   assertCanWrite("sale", { rails: usesRails });
 
+  /* -------------------------------------------------------------- trade-in */
+  // A trade-in is a tender, not a discount: the customer handed over a device,
+  // and the shop owes its appraised value. The ticket is checked *before* any
+  // money is written — worth exactly the amount claimed, accepted, and unused —
+  // so a typed number cannot spend a phone the shop never took.
+  const tradeInTenders = clean.filter((t) => t.method === "trade_in");
+  let tradeInTicket: TradeInTicket | null = null;
+  if (tradeInTenders.length > 0) {
+    if (input.parked) throw new PosError("invalid", "A held sale cannot use a trade-in credit.");
+    if (tradeInTenders.length > 1) {
+      throw new PosError("invalid", "One bill can use one trade-in device.");
+    }
+    const tender = tradeInTenders[0];
+    try {
+      tradeInTicket = await tradeInForTender({
+        businessId: ctx.business_id,
+        branchId: ctx.branch_id,
+        ticketNo: tender.reference ?? "",
+        amountUgx: tender.amount,
+      });
+    } catch (error) {
+      throw new PosError(
+        error instanceof TradeInError && error.code === "missing" ? "reference" : "invalid",
+        error instanceof TradeInError ? error.message : "That trade-in ticket cannot pay for this sale.",
+      );
+    }
+    if (tender.amount > total) {
+      throw new PosError(
+        "payment",
+        `${tradeInTicket.ticket_no} is worth ${tradeInTicket.appraised_value_ugx} UGX — more than this bill. Add goods or pay the difference in cash, not the other way round.`,
+      );
+    }
+  }
+
   const creditAmount = clean.filter((t) => t.method === "credit").reduce((s, t) => s + t.amount, 0);
   const escrowAmount = clean.filter((t) => t.method === "escrow").reduce((s, t) => s + t.amount, 0);
   const cashLike = clean.filter((t) => t.method !== "credit" && t.method !== "escrow");
@@ -492,6 +544,9 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     tax_amount: p.taxed.breakdown.tax,
     net_amount: p.taxed.breakdown.net,
     tax_rule_id: p.taxed.rule_id,
+    // One per unit sold; a two-phone line names both, because the warranty table
+    // is where each promise is looked up, not this receipt column.
+    serial_no: (p.line.serials ?? []).filter(Boolean).join(" · ") || null,
     sync_status: "pending",
     version: 1,
     created_at: at,
@@ -887,8 +942,42 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     synced_at: null,
   });
 
+  /* -------------------------------------------------------------- warranty */
+  // One record per serialised unit, built before the transaction so an invalid
+  // IMEI or a switched-off policy stops the sale while the customer is still at
+  // the counter — not after the stock has left the shelf.
+  let warrantyRows: WarrantyRecord[] = [];
+  if (!input.parked) {
+    try {
+      const plan = await warrantyPlanForSale({
+        ctx,
+        sale: {
+          id: saleId,
+          receipt_no: sale.receipt_no,
+          sale_at: sale.sale_at,
+          customer_id: sale.customer_id,
+          customer_name: sale.customer_name,
+        },
+        customer: customer ? { id: customer.id, name: customer.name, phone: customer.phone } : null,
+        at,
+        lines: priced.map((p) => ({
+          product: p.line.product,
+          quantity: Math.round(p.line.quantity),
+          serials: p.line.serials ?? [],
+        })),
+      });
+      warrantyRows = plan.records;
+    } catch (error) {
+      throw new PosError(
+        "invalid",
+        error instanceof WarrantyError ? error.message : "This sale could not register its warranty.",
+      );
+    }
+  }
+
   /** Filled inside the transaction, returned with the sale. */
   let loyaltyResult: CompletedSale["loyalty"] = null;
+  const tradeInState: { ticket: TradeInTicket | null } = { ticket: null };
 
   await db.transaction(
     "rw",
@@ -896,11 +985,12 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       db.sales, db.sale_items, db.payments, db.stock_levels, db.stock_batches, db.stock_movements,
       db.customers, db.customers_credit_ledger, db.escrow_transactions,
       db.efris_tax_records, db.tax_postings, db.audit_logs, db.outbox, db.meta,
-      db.crate_deposits, db.loyalty_ledger,
+      db.crate_deposits, db.loyalty_ledger, db.warranty_records, db.trade_ins,
     ],
     async () => {
       receiptNo = await nextReceiptNo(seqKey, branch.code, branch.id);
       sale.receipt_no = receiptNo;
+      for (const row of warrantyRows) row.receipt_no = receiptNo;
       for (const m of movements) m.note = `Sale ${receiptNo}`;
       for (const d of deposits) d.receipt_no = receiptNo;
 
@@ -982,6 +1072,21 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
           };
         }
       }
+      if (warrantyRows.length) await db.warranty_records.bulkPut(warrantyRows);
+
+      // The credit is spent: the ticket is closed against this sale, so the same
+      // device cannot pay for a second bill. The customer on the sale is the
+      // customer who handed it over, when the bill did not name one.
+      if (tradeInTicket) {
+        const restocked = restockPatch(tradeInTicket, saleId, at);
+        await db.trade_ins.put(restocked);
+        if (!sale.customer_id && tradeInTicket.customer_id) {
+          sale.customer_id = tradeInTicket.customer_id;
+          sale.customer_name = tradeInTicket.customer_name;
+        }
+        tradeInState.ticket = restocked;
+      }
+
       if (escrow) await db.escrow_transactions.put(escrow);
       if (!input.parked) await db.efris_tax_records.put(efris);
       if (taxPostings.length) await db.tax_postings.bulkPut(taxPostings);
@@ -1027,6 +1132,8 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
         ...(await db.loyalty_ledger.where("sale_id").equals(saleId).toArray()).map((row) =>
           outbox("loyalty_ledger", row.id, row),
         ),
+        ...warrantyRows.map((row) => outbox("warranty_records", row.id, row)),
+        ...(tradeInState.ticket ? [outbox("trade_ins", tradeInState.ticket.id, tradeInState.ticket)] : []),
         ...(escrow ? [outbox("escrow_transactions", escrow.id, escrow)] : []),
         ...(input.parked ? [] : [outbox("efris_tax_records", efris.id, efris)]),
         ...taxPostings.map((p) => outbox("tax_postings", p.id, p)),
@@ -1049,6 +1156,14 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     escrow,
     customer,
     loyalty: loyaltyResult,
+    warranties: warrantyRows,
+    tradeIn: tradeInState.ticket
+      ? {
+          ticket_no: tradeInState.ticket.ticket_no,
+          amount: tradeInState.ticket.appraised_value_ugx,
+          device_model: tradeInState.ticket.device_model,
+        }
+      : null,
     elapsedMs,
   };
 }
@@ -1071,6 +1186,10 @@ export type VoidedSale = {
   /** Points the ledger moved to make the customer whole again. */
   loyalty: { reversed: number; returned: number };
   creditReversed: number;
+  /** Warranty promises withdrawn with the receipt. */
+  warrantiesVoided: number;
+  /** Trade-in credits freed to be spent again. */
+  tradeInsReleased: number;
 };
 
 /**
@@ -1281,6 +1400,23 @@ export async function voidSale(input: VoidSaleInput): Promise<VoidedSale> {
     sync_status: "pending" as const,
   };
 
+  // A warranty is a promise attached to *this* receipt. Void the receipt and the
+  // promise has to go with it — otherwise the customer keeps a live 12-month
+  // card for a phone they handed back, and the shop honours it.
+  const soldWarranties = await db.warranty_records.where("sale_id").equals(sale.id).toArray();
+  const voidedWarranties = voidWarrantyRecords(
+    soldWarranties.filter((row) => row.deleted_at === null && row.status !== "VOIDED"),
+    at,
+  );
+
+  // A trade-in credit lived on the voided bill. The device is back on the shelf
+  // (the lines above put it there); the credit goes back on its ticket, unspent,
+  // so it can pay for the customer's next bill instead of vanishing.
+  const spentTickets = (await db.trade_ins.where("linked_sale_id").equals(sale.id).toArray()).filter(
+    (row) => row.deleted_at === null && row.status === "RESTOCKED",
+  );
+  const releasedTickets = spentTickets.map((row) => releasePatch(row, at));
+
   const outbox = (entity: string, entity_id: string, payload: unknown) => ({
     id: newId("op"),
     business_id: sale.business_id,
@@ -1300,6 +1436,7 @@ export async function voidSale(input: VoidSaleInput): Promise<VoidedSale> {
     [
       db.sales, db.stock_levels, db.stock_movements, db.tax_postings, db.customers_credit_ledger,
       db.crate_deposits, db.loyalty_ledger, db.audit_logs, db.outbox,
+      db.warranty_records, db.trade_ins,
     ],
     async () => {
       await db.sales.put(nextSale);
@@ -1311,6 +1448,8 @@ export async function voidSale(input: VoidSaleInput): Promise<VoidedSale> {
       if (creditEntry) await db.customers_credit_ledger.put(creditEntry);
       if (heldDeposits.length) await db.crate_deposits.bulkPut(heldDeposits);
       if (loyaltyRows.length) await db.loyalty_ledger.bulkPut(loyaltyRows);
+      if (voidedWarranties.length) await db.warranty_records.bulkPut(voidedWarranties);
+      if (releasedTickets.length) await db.trade_ins.bulkPut(releasedTickets);
       await db.audit_logs.put(audit);
       await db.outbox.bulkAdd([
         outbox("sales", sale.id, nextSale),
@@ -1319,6 +1458,8 @@ export async function voidSale(input: VoidSaleInput): Promise<VoidedSale> {
         ...(creditEntry ? [outbox("customers_credit_ledger", creditEntry.id, creditEntry)] : []),
         ...heldDeposits.map((deposit) => outbox("crate_deposits", deposit.id, deposit)),
         ...loyaltyRows.map((row) => outbox("loyalty_ledger", row.id, row)),
+        ...voidedWarranties.map((row) => outbox("warranty_records", row.id, row)),
+        ...releasedTickets.map((row) => outbox("trade_ins", row.id, row)),
         outbox("audit_logs", auditId, audit),
       ]);
     },
@@ -1336,6 +1477,8 @@ export async function voidSale(input: VoidSaleInput): Promise<VoidedSale> {
     unitsReturned,
     loyalty: { reversed: earnedBack, returned },
     creditReversed,
+    warrantiesVoided: voidedWarranties.length,
+    tradeInsReleased: releasedTickets.length,
   };
 }
 

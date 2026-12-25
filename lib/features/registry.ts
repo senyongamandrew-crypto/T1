@@ -28,7 +28,7 @@
 
 /* ------------------------------------------------------------------ types */
 
-/** The nineteen features. Every switch in the product is one of these. */
+/** The twenty-one features. Every switch in the product is one of these. */
 export type FeatureKey =
   | "barcode_scanning"
   | "multi_pack_units"
@@ -48,7 +48,9 @@ export type FeatureKey =
   | "serving_price_tiers"
   | "tester_tracking"
   | "shelf_locations"
-  | "loyalty_points";
+  | "loyalty_points"
+  | "warranty_records"
+  | "trade_ins";
 
 /**
  * Where a feature belongs when the product asks "what else can this shop do".
@@ -198,6 +200,13 @@ export const FEATURES: Record<FeatureKey, FeatureDefinition> = {
     description: "Log what was prepared, what spoiled and what staff ate, so kitchen loss is visible.",
     group: "operations",
   },
+  trade_ins: {
+    key: "trade_ins",
+    label: "Trade-in valuation",
+    description:
+      "Appraise a customer's old phone by grade and faults, take it into stock at that price and let the credit pay for the next bill.",
+    group: "operations",
+  },
   fast_pin_switch: {
     key: "fast_pin_switch",
     label: "Fast PIN switch",
@@ -216,6 +225,13 @@ export const FEATURES: Record<FeatureKey, FeatureDefinition> = {
     key: "imei_serial_tracking",
     label: "IMEI & serial tracking",
     description: "Keep one record per handset or device, from the IMEI taken at intake to the buyer.",
+    group: "tracking",
+  },
+  warranty_records: {
+    key: "warranty_records",
+    label: "Warranty registration",
+    description:
+      "Register a warranty against the IMEI, look it up by serial or phone, log a repair or swap, and carry the days onto the new phone.",
     group: "tracking",
   },
 };
@@ -331,7 +347,14 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
     id: "workshop",
     name: "Repair & technical workshop",
     recommendedFeatures: ["service_tickets", "imei_serial_tracking"],
-    optionalFeatures: ["barcode_scanning", "customer_credit_tabs", "multi_pack_units", "fast_pin_switch"],
+    optionalFeatures: [
+      "barcode_scanning",
+      "customer_credit_tabs",
+      "multi_pack_units",
+      "fast_pin_switch",
+      "warranty_records",
+      "trade_ins",
+    ],
   },
   {
     id: "momo_agent",
@@ -361,6 +384,8 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
       "tester_tracking",
       "shelf_locations",
       "loyalty_points",
+      "warranty_records",
+      "trade_ins",
     ],
   },
 
@@ -370,9 +395,9 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
    * lists are the answer to "what does this till need on by default?", taken
    * from what the trade actually does at the counter — not from what would be
    * nice to have. A capability named in the trade's description that the
-   * registry has no feature for yet (kitchen slips, recipe deduction, warranty
-   * dates, trade-in values, per-page pricing, service bays, pump litres) is
-   * deliberately absent here rather than faked as a switch.
+   * registry has no feature for yet (kitchen slips, recipe deduction, per-page
+   * pricing, service bays, pump litres) is deliberately absent here rather than
+   * faked as a switch.
    */
   {
     // Scanning is the whole point of a till that never stops; fast cashier
@@ -419,7 +444,13 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
     // both before money moves.
     id: "electronics",
     name: "Electronics / phones & accessories",
-    recommendedFeatures: ["imei_serial_tracking", "expiry_tracking", "barcode_scanning"],
+    recommendedFeatures: [
+      "imei_serial_tracking",
+      "expiry_tracking",
+      "barcode_scanning",
+      "warranty_records",
+      "trade_ins",
+    ],
     optionalFeatures: ["multi_pack_units", "service_tickets", "customer_credit_tabs", "fast_pin_switch"],
   },
   {

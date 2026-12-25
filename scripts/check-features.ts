@@ -1,12 +1,12 @@
 /**
  * The feature registry, pinned.
  *
- * `lib/features/registry.ts` is a table with a contract around it: nineteen
+ * `lib/features/registry.ts` is a table with a contract around it: twenty-one
  * features, twenty-one trades, and every trade saying plainly which features it
  * needs and which it merely offers. TypeScript already refuses an unknown key or
  * a missing `Record` entry. This script covers the things a type cannot see:
  *
- *   1. **The counts** — 19 features, 21 categories, no duplicate ids.
+ *   1. **The counts** — 21 features, 21 categories, no duplicate ids.
  *   2. **The presets are readable** — recommended and optional never overlap,
  *      neither list repeats a key, no preset is empty, and the custom/hybrid
  *      shop offers every feature it does not recommend (that is what "custom"
@@ -56,7 +56,7 @@ const ok = (label: string, cond: boolean, detail = "") => {
 const section = (name: string) => console.log(`\n── ${name} ${"─".repeat(Math.max(0, 56 - name.length))}`);
 
 section("The counts");
-ok("exactly 19 features", FEATURE_KEYS.length === 19, `${FEATURE_KEYS.length} features`);
+ok("exactly 21 features", FEATURE_KEYS.length === 21, `${FEATURE_KEYS.length} features`);
 ok("exactly 21 categories", CATEGORY_PRESETS.length === 21, `${CATEGORY_PRESETS.length} categories`);
 ok("the 11 existing trades are still here", [
   "retail",
@@ -93,7 +93,7 @@ ok(
 );
 
 section("Every feature is usable");
-ok("all 17 keys are real feature keys", FEATURE_KEYS.every((key) => isFeatureKey(key)));
+ok("all 21 keys are real feature keys", FEATURE_KEYS.every((key) => isFeatureKey(key)));
 ok(
   "each definition carries its own key",
   FEATURE_LIST.every((feature) => feature.key === FEATURES[feature.key].key),
@@ -191,7 +191,7 @@ const SPECIAL_RECOMMENDS: [string, FeatureKey[]][] = [
   ["supermarket", ["barcode_scanning", "fast_pin_switch", "shelf_locations"]],
   ["restaurant", ["table_tabs", "prep_waste_logs"]],
   ["butchery_bakery", ["weight_selling", "prep_waste_logs", "expiry_tracking"]],
-  ["electronics", ["imei_serial_tracking", "expiry_tracking"]],
+  ["electronics", ["imei_serial_tracking", "expiry_tracking", "warranty_records", "trade_ins"]],
   ["auto_parts", ["vehicle_compatibility", "customer_credit_tabs"]],
   ["stationery_printing", ["service_tickets", "barcode_scanning"]],
   ["cosmetics", ["multi_pack_units", "expiry_tracking", "tester_tracking"]],
@@ -712,6 +712,14 @@ const GATES: [string, string][] = [
   ["shelf_locations", "features/pos/product-grid.tsx"],
   ["loyalty_points", "features/pos/pos-screen.tsx"],
   ["loyalty_points", "features/settings/loyalty-rules-card.tsx"],
+  ["warranty_records", "features/pos/checkout-dialog.tsx"],
+  ["warranty_records", "features/pos/pos-screen.tsx"],
+  ["warranty_records", "features/operations/operations-screen.tsx"],
+  ["warranty_records", "features/inventory/product-sheet.tsx"],
+  ["trade_ins", "features/pos/checkout-dialog.tsx"],
+  ["trade_ins", "features/pos/pos-screen.tsx"],
+  ["trade_ins", "features/operations/operations-screen.tsx"],
+  ["trade_ins", "features/inventory/product-sheet.tsx"],
 ];
 ok(
   "every gated key is a real feature",
@@ -745,6 +753,139 @@ ok(
   "no gated screen reads featureConfig directly",
   screens.every(([, src]) => !/featureConfig/.test(src)),
 );
+
+section("A warranty follows the IMEI, and a trade-in is stock at its own price");
+{
+  const domain = read("types/domain.ts");
+  const policy = code("lib/warranty/policy.ts");
+  const valuation = code("lib/trade-in/valuation.ts");
+  const ledger = code("lib/db/warranty.ts");
+  const tickets = code("lib/db/trade-ins.ts");
+  const pos = code("lib/db/pos.ts");
+  const checkoutDialog = code("features/pos/checkout-dialog.tsx");
+  const warrantyPanel = code("features/warranty/warranty-panel.tsx");
+  const tradeInSheet = code("features/trade-in/trade-in-sheet.tsx");
+  const schema = code("lib/db/schema.ts");
+  const index = code("lib/db/index.ts");
+  const sql = read("supabase/migrations/0020_warranty_trade_ins.sql");
+
+  ok(
+    "the record carries the spec's fields",
+    /export type WarrantyRecord = SyncColumns & \{/.test(domain) &&
+      /serial_imei: string/.test(domain) &&
+      /policy_id: string;/.test(domain) &&
+      /customer_phone: string \| null/.test(domain) &&
+      /claim_history: ClaimEntry\[\]/.test(domain) &&
+      /replaced_by_imei: string \| null/.test(domain),
+  );
+  ok(
+    "four statuses and three resolutions, named once",
+    /WARRANTY_STATUSES = \["ACTIVE", "CLAIMED", "EXPIRED", "VOIDED"\]/.test(domain) &&
+      /WARRANTY_RESOLUTIONS = \["REPAIRED", "REPLACED", "REJECTED"\]/.test(domain),
+  );
+  ok(
+    "an IMEI is validated, not typed twice",
+    /export function isValidImei/.test(policy) && /export function normaliseSerial/.test(policy),
+  );
+  ok(
+    "a swap carries the remaining days onto the new serial",
+    /export function swapPlan/.test(policy) &&
+      /end_date: args\.record\.end_date/.test(policy) &&
+      /replacement_of_imei/.test(policy),
+  );
+  ok(
+    "the policy is frozen onto the record at issue",
+    /policy_name: args\.policy\.name/.test(ledger) && /end_date: endDateFor/.test(ledger),
+  );
+  ok(
+    "a REPLACED claim moves stock, parks the old unit and links both IMEIs",
+    /defective_product_id/.test(ledger) &&
+      /movement_type: "adjustment"/.test(ledger) &&
+      /return_in/.test(ledger) &&
+      /replaced_by_imei/.test(ledger),
+  );
+  ok(
+    "the till refuses a policy line without one serial per unit",
+    /one serial per unit sold/.test(ledger) && /serials\.length !== Math\.max\(1, Math\.round\(line\.quantity\)\)/.test(ledger),
+  );
+  ok(
+    "checkout issues the records inside the sale's own transaction",
+    /warrantyPlanForSale/.test(pos) &&
+      /db\.warranty_records\.bulkPut/.test(pos) &&
+      /row\.receipt_no = receiptNo/.test(pos),
+  );
+  ok(
+    "a void withdraws the promises it printed",
+    /voidWarrantyRecords/.test(pos) && /warrantiesVoided/.test(pos),
+  );
+  ok(
+    "the till asks for the IMEI before it will charge",
+    /warrantyOn/.test(checkoutDialog) && /serials: l\.product\.warranty_policy_id \? serialValue\(l\) : \[\]/.test(checkoutDialog),
+  );
+  ok(
+    "the lookup answers by serial and by phone",
+    /warrantyBySerial/.test(warrantyPanel) && /customer_phone/.test(warrantyPanel),
+  );
+  ok(
+    "a replacement is signed for with a manager's PIN",
+    /ManagerOverrideDialog/.test(warrantyPanel) && /permission="stock\.adjust"/.test(warrantyPanel),
+  );
+  ok(
+    "the appraisal deducts from the grade-adjusted value, not the base",
+    /gradeValueUgx/.test(valuation) && /appraisedValueUgx/.test(valuation),
+  );
+  ok(
+    "accepting creates the used unit at the appraised cost",
+    /cost_price: cost/.test(tickets) && /condition: gradeKey === "a"/.test(tickets),
+  );
+  ok(
+    "a ticket pays a bill exactly once, and a void hands it back",
+    /tradeInForTender/.test(tickets) &&
+      /restockPatch/.test(pos) &&
+      /releasePatch\(row, at\)/.test(pos),
+  );
+  ok(
+    "«trade_in» is a tender, not a discount",
+    /method !== "credit" && t\.method !== "escrow"/.test(pos) && /trade_in/.test(read("lib/domain.ts")),
+  );
+  ok(
+    "the trade-in desk is reachable from the till and from Operations",
+    /TradeInSheet/.test(read("features/pos/pos-screen.tsx")) &&
+      /TradeInPanel/.test(read("features/operations/operations-screen.tsx")),
+  );
+  ok(
+    "the product form offers a policy and a used grade behind their switches",
+    /useFeature\("warranty_records"\)/.test(read("features/inventory/product-sheet.tsx")) &&
+      /warranty_policy_id: warrantyOn \? policyId/.test(read("features/inventory/product-sheet.tsx")),
+  );
+  ok(
+    "the stores exist offline",
+    /warranty_records:/.test(schema) &&
+      /trade_ins:/.test(schema) &&
+      /warranty_records!: Table/.test(index) &&
+      /trade_ins!: Table/.test(index),
+  );
+  ok(
+    "Postgres mirrors the tables, the three enums and the new tender",
+    /create table if not exists warranty_policies/.test(sql) &&
+      /create table if not exists warranty_records/.test(sql) &&
+      /create table if not exists trade_ins/.test(sql) &&
+      /create type warranty_status/.test(sql) &&
+      /add value if not exists 'trade_in'/.test(sql) &&
+      /alter table sale_items/.test(sql),
+  );
+  {
+    // The "what these presets do not pretend to have" sentence is the list of
+    // absent capabilities; the modules table above it may (and should) name the
+    // features that now exist.
+    const docs = read("docs/CATEGORIES.md");
+    const absent = /no feature in the registry yet[^.]*\./.exec(docs)?.[0] ?? "";
+    ok(
+      "the docs no longer list warranty registration or trade-in values as absent",
+      absent.length > 0 && !/warranty registration/i.test(absent) && !/trade-in values/i.test(absent),
+    );
+  }
+}
 
 console.log(failures === 0 ? "\n✅ feature registry: all checks passed" : `\n❌ feature registry: ${failures} failure(s)`);
 process.exit(failures === 0 ? 0 : 1);

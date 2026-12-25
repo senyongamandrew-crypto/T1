@@ -24,6 +24,9 @@ import { useI18n } from "@/lib/i18n/provider";
 import { useSession } from "@/components/providers/session-provider";
 import { useModules } from "@/lib/hooks/use-modules";
 import { useFeature } from "@/lib/hooks/use-features";
+import { useLiveQuery } from "dexie-react-hooks";
+import { getDb } from "@/lib/db";
+import type { ProductCondition, WarrantyPolicy } from "@/types/domain";
 import { ugxPlain } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { marginPct } from "@/lib/inventory/costing";
@@ -197,6 +200,23 @@ export function ProductSheet({
   const expiryOn = useFeature("expiry_tracking");
   const serviceOn = useFeature("service_tickets");
   const weighOn = useFeature("weight_selling");
+  // A warranty is a promise attached to a policy, and a used grade changes what
+  // the shelf label says. Both fields exist only behind their switch — the form
+  // never shows a control that stores nothing.
+  const warrantyOn = useFeature("warranty_records");
+  const tradeInOn = useFeature("trade_ins");
+  const [condition, setCondition] = React.useState<ProductCondition>("new");
+  const [policyId, setPolicyId] = React.useState("");
+  const policies = useLiveQuery(
+    async (): Promise<WarrantyPolicy[]> =>
+      branch?.id
+        ? (await getDb().warranty_policies.where("branch_id").equals(branch.id).toArray())
+            .filter((row) => row.deleted_at === null && row.is_active)
+            .sort((a, b) => a.name.localeCompare(b.name))
+        : [],
+    [branch?.id],
+    [],
+  );
   const shownRungs = multiPack ? rungs : rungs.filter((r) => r.is_default_sale_unit);
 
   const patchServing = (condition: ServingCondition, patch: Partial<DraftServing>) =>
@@ -270,6 +290,8 @@ export function ProductSheet({
       savedDeposit.current = 0;
       setDepositUgx("");
       setOpeningRung(shape.rows[0]?.base_unit_multiplier ?? 1);
+      setCondition("new");
+      setPolicyId("");
       return;
     }
     let alive = true;
@@ -290,6 +312,8 @@ export function ProductSheet({
       setReorder(product.reorder_level);
       setExpiryTracked(product.expiry_tracked);
       setIsService(product.track_stock === false);
+      setCondition(product.condition ?? "new");
+      setPolicyId(product.warranty_policy_id ?? "");
       savedServing.current = normaliseServingPrices(product.serving_prices);
       savedDeposit.current = normaliseDepositUgx(product.deposit_ugx);
       setDepositUgx(savedDeposit.current > 0 ? String(savedDeposit.current) : "");
@@ -495,6 +519,9 @@ export function ProductSheet({
             : savedServing.current,
           // Same rule for empties: hidden field, kept data.
           deposit_ugx: depositOn ? normaliseDepositUgx(depositUgx) : savedDeposit.current,
+          // Same rule again: with the switch off, the stored value is untouched.
+          condition: tradeInOn ? condition : undefined,
+          warranty_policy_id: warrantyOn ? policyId || null : undefined,
           tax_rate: 18,
           vat_class: "standard",
         },
@@ -1107,6 +1134,51 @@ export function ProductSheet({
                   className="size-5 accent-[var(--primary)]"
                 />
               </label>
+              ) : null}
+              {warrantyOn ? (
+                <div className="mt-2 space-y-1 border-t pt-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                    {t("product.warranty")}
+                  </div>
+                  <label className="block">
+                    <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                      {t("product.warrantyPolicy")}
+                    </span>
+                    <select
+                      value={policyId}
+                      onChange={(e) => setPolicyId(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-input bg-card px-2 text-[12px] font-medium"
+                    >
+                      <option value="">{t("product.warrantyNone")}</option>
+                      {(policies ?? []).map((policy) => (
+                        <option key={policy.id} value={policy.id}>
+                          {policy.name} · {t("warranty.policyDays", { days: policy.duration_days })}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="text-[10px] leading-snug text-muted-foreground">
+                    {(policies ?? []).length === 0 ? t("product.noPolicies") : t("product.warrantyHint")}
+                  </p>
+                </div>
+              ) : null}
+              {tradeInOn ? (
+                <label className="mt-1 block border-t pt-2">
+                  <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                    {t("product.condition")}
+                  </span>
+                  <select
+                    value={condition}
+                    onChange={(e) => setCondition(e.target.value as ProductCondition)}
+                    className="h-9 w-full rounded-lg border border-input bg-card px-2 text-[12px] font-medium"
+                  >
+                    <option value="new">{t("product.conditionNew")}</option>
+                    <option value="used_a">{t("product.conditionUsedA")}</option>
+                    <option value="used_b">{t("product.conditionUsedB")}</option>
+                    <option value="used_c">{t("product.conditionUsedC")}</option>
+                    <option value="defective">{t("product.conditionDefective")}</option>
+                  </select>
+                </label>
               ) : null}
               {!isService && (
                 <label className="mt-1 flex items-center justify-between gap-3">

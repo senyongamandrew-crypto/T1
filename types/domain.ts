@@ -221,6 +221,9 @@ export type ProductUnit = "pcs" | "kg" | "g" | "litre" | "ml" | "box" | "crate" 
 /** Uganda VAT treatment: standard 18%, zero-rated (exports), or exempt. */
 export type VatClass = "standard" | "zero_rated" | "exempt";
 
+export const PRODUCT_CONDITIONS = ["new", "used_a", "used_b", "used_c", "defective"] as const;
+export type ProductCondition = (typeof PRODUCT_CONDITIONS)[number];
+
 export type Product = SyncColumns & {
   id: string;
   business_id: string;
@@ -278,6 +281,18 @@ export type Product = SyncColumns & {
    * the shop has not said where it is, and no badge is drawn.
    */
   shelf_location_id?: string | null;
+  /**
+   * What this unit *is*, not what it does: a sealed new phone, a graded used one
+   * taken in against a new sale, or a defective unit parked in the RMA bin after
+   * a warranty swap. Absent means new — every product that existed before this
+   * field was written is a new one.
+   */
+  condition?: ProductCondition | null;
+  /**
+   * The promise that goes with this product. When it is set, the till asks for
+   * the IMEI/serial of every unit sold and issues a warranty record for it.
+   */
+  warranty_policy_id?: string | null;
   /**
    * How many **base units** of it are on the shop floor right now, and how many
    * are still in the store room. Together they are the branch's stock level:
@@ -459,6 +474,13 @@ export type SaleItem = SyncColumns & {
   /** `line_total` minus `tax_amount` — the turnover this line contributes. */
   net_amount?: number;
   tax_rule_id?: string | null;
+  /**
+   * The IMEI/serial of the unit(s) on this line, when the product carries a
+   * warranty. Always one per unit sold; a line of two identical phones lists
+   * both, separated by " · ", because the record table — not a thin receipt
+   * column — is where each promise is looked up.
+   */
+  serial_no?: string | null;
 };
 
 export type PaymentDirection = "in" | "out";
@@ -1012,6 +1034,148 @@ export type LoyaltyLedger = SyncColumns & {
    * changed — a point earned under "never expires" stays alive.
    */
   expires_at: string | null;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Warranty registration                                                       */
+/* -------------------------------------------------------------------------- */
+
+export const WARRANTY_STATUSES = ["ACTIVE", "CLAIMED", "EXPIRED", "VOIDED"] as const;
+export type WarrantyStatus = (typeof WARRANTY_STATUSES)[number];
+
+export const WARRANTY_RESOLUTIONS = ["REPAIRED", "REPLACED", "REJECTED"] as const;
+export type WarrantyResolution = (typeof WARRANTY_RESOLUTIONS)[number];
+
+/**
+ * What the shop promises for a kind of device.
+ *
+ * A policy is a **duration and a sentence**, not a legal document: "90 days,
+ * covering manufacturing defects, not screen breakage". It is per branch because
+ * the same phone sold in Kampala and in Mbale may be backed differently, and it
+ * is its own row because the promise must survive an edit — a record written
+ * under the 90-day policy still ends 90 days later after the shop moves to 30.
+ */
+export type WarrantyPolicy = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  name: string;
+  /** Calendar days from the sale date. 7 = dead-on-arrival, 365 = a year. */
+  duration_days: number;
+  /** The promise in the owner's own words, printed on the receipt. */
+  coverage_terms: string;
+  /** Off = no new record is issued under it; every existing record stands. */
+  is_active: boolean;
+};
+
+/**
+ * One unit's warranty, tied to the IMEI/serial that left the shop.
+ *
+ * The serial is the identity, not the product: two identical phones have two
+ * warranties, and the one that comes back is the one with the cracked screen.
+ * `claim_history` is embedded because it is read with the record every time and
+ * is small (a phone is claimed once, twice at most); each entry is also written
+ * to the audit trail, so a reprinted claim cannot be quietly removed.
+ */
+export type ClaimEntry = {
+  id: string;
+  date: string;
+  issue_reported: string;
+  resolution: WarrantyResolution;
+  /** The new IMEI handed over on a REPLACED claim; null otherwise. */
+  replacement_imei: string | null;
+  staff_id: string;
+  staff_name: string;
+  approved_by_name: string | null;
+};
+
+export type WarrantyRecord = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  /** IMEI (15 digits) or a manufacturer serial — normalised, upper case, no spaces. */
+  serial_imei: string;
+  product_id: string;
+  /** Frozen at issue: a renamed product must not rewrite an old warranty. */
+  product_name: string;
+  sale_id: string;
+  receipt_no: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  policy_id: string;
+  policy_name: string;
+  start_date: string;
+  end_date: string;
+  status: WarrantyStatus;
+  claim_history: ClaimEntry[];
+  /**
+   * Swap linking. When a claim is REPLACED the old record is `CLAIMED` and
+   * points at the new one; the new record carries the **remaining** days and
+   * points back at the old serial, so a chain of two swaps is still readable.
+   */
+  replaced_by_imei: string | null;
+  replacement_of_imei: string | null;
+  /** The defective unit taken back in, parked in the RMA bin as an inventory item. */
+  defective_product_id: string | null;
+  voided_at: string | null;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Trade-in valuation                                                          */
+/* -------------------------------------------------------------------------- */
+
+export const TRADE_IN_GRADES = ["A", "B", "C"] as const;
+export type TradeInGrade = (typeof TRADE_IN_GRADES)[number];
+
+export const TRADE_IN_STATUSES = ["QUOTED", "ACCEPTED", "RESTOCKED", "REJECTED"] as const;
+export type TradeInStatus = (typeof TRADE_IN_STATUSES)[number];
+
+/** One line of the inspection: what is wrong, and what the shop knocks off for it. */
+export type TradeInFault = {
+  defect: string;
+  deduction_ugx: number;
+};
+
+/**
+ * A device a customer offered against a new purchase.
+ *
+ * The ticket is the whole argument, in one row: what the phone is, what the
+ * counter could see was wrong, what it is worth, and **who approved that
+ * number**. The appraised value is both the credit the customer gets and the
+ * cost the device enters stock at, so a resale margin cannot be invented later.
+ */
+export type TradeInTicket = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  /** "TI-0007" — what the customer is quoted and what the receipt references. */
+  ticket_no: string;
+  customer_id: string | null;
+  customer_name: string;
+  customer_phone: string | null;
+  device_model: string;
+  imei: string;
+  /** "64GB", "128GB + 3GB RAM" — free text, because the shelf label is. */
+  storage: string | null;
+  /** Battery health as a percentage; null when the device cannot report it. */
+  battery_health_pct: number | null;
+  cosmetic_grade: TradeInGrade;
+  fault_checklist: TradeInFault[];
+  /** What this model sells for second-hand before deductions. */
+  base_value_ugx: number;
+  /** `base − grade − battery − faults`, never below zero. */
+  appraised_value_ugx: number;
+  /** The manager whose PIN accepted the device and its price. */
+  approved_by: string | null;
+  approved_by_name: string | null;
+  /** The sale that used the credit, once it is applied. */
+  linked_sale_id: string | null;
+  /** The Used/Grade inventory row this device became. */
+  intake_product_id: string | null;
+  status: TradeInStatus;
+  note: string | null;
+  resolved_at: string | null;
 };
 
 /* -------------------------------------------------------------------------- */

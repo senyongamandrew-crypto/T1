@@ -27,6 +27,8 @@ export function PaymentChip({
     escrow: "bg-info/12 text-info border-info/30",
     // No money moved: a tester's cost, recorded where the value went.
     internal: "bg-muted text-muted-foreground border-border",
+    // A device paid for part of the bill: an asset, not a note in the drawer.
+    trade_in: "bg-brand-soft text-brand-ink border-brand/30",
   }[meta.tone];
 
   return (
