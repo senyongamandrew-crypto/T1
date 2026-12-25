@@ -3,7 +3,7 @@
  *
  * Two layers, one file, one source of truth:
  *
- *   · **`FEATURES`** — the fifteen shapes of work Hax can switch on. A feature
+ *   · **`FEATURES`** — the sixteen shapes of work Hax can switch on. A feature
  *     is not a screen: it is a fact about the trade ("this shop weighs what it
  *     sells", "this shop holds a customer's phone for a week"). The till, the
  *     stock sheet and the settings list all need to name it the same way, so the
@@ -13,13 +13,13 @@
  *     ones it may *want* (`optionalFeatures`, offered and left off). A preset is
  *     a starting point, never a cage — an owner can always switch more on.
  *
- * The counts are part of the contract: exactly 15 features and exactly 21
+ * The counts are part of the contract: exactly 16 features and exactly 21
  * categories. `scripts/check-features.ts` fails if either drifts, if a feature
  * appears in both lists of one preset, if a preset repeats a key, or if a
  * feature is never recommended by any trade (which would mean it ships dead).
  *
  * This sits beside `lib/categories/modules.ts`, not on top of it: the nine
- * modules are what the current screens already render, and these fifteen are the
+ * modules are what the current screens already render, and these sixteen are the
  * wider catalogue the settings and onboarding surfaces will be built from. Where
  * the two overlap — expiry, batches, units, service tickets, float shifts,
  * grading, credit, waste — they describe the same behaviour under the name the
@@ -28,7 +28,7 @@
 
 /* ------------------------------------------------------------------ types */
 
-/** The fifteen features. Every switch in the product is one of these. */
+/** The sixteen features. Every switch in the product is one of these. */
 export type FeatureKey =
   | "barcode_scanning"
   | "multi_pack_units"
@@ -44,11 +44,12 @@ export type FeatureKey =
   | "prep_waste_logs"
   | "vehicle_compatibility"
   | "commission_tracking"
-  | "fast_pin_switch";
+  | "fast_pin_switch"
+  | "serving_price_tiers";
 
 /**
  * Where a feature belongs when the product asks "what else can this shop do".
- * Five groups, because a settings list of fifteen flat rows is a wall.
+ * Five groups, because a settings list of sixteen flat rows is a wall.
  */
 export type FeatureGroup = "pos" | "inventory" | "payments" | "operations" | "tracking";
 
@@ -102,6 +103,13 @@ export const FEATURES: Record<FeatureKey, FeatureDefinition> = {
     key: "table_tabs",
     label: "Table tabs",
     description: "Open a tab per table or room and keep adding to it until the party asks for the bill.",
+    group: "pos",
+  },
+  serving_price_tiers: {
+    key: "serving_price_tiers",
+    label: "Cold & bar pricing",
+    description:
+      "Sell the same bottle warm to carry, cold from the chiller or opened at the bar, at three prices off one shelf count.",
     group: "pos",
   },
 
@@ -322,6 +330,7 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
       "prep_waste_logs",
       "vehicle_compatibility",
       "commission_tracking",
+      "serving_price_tiers",
     ],
   },
 
@@ -350,7 +359,13 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
     id: "restaurant",
     name: "Restaurant / café & bar",
     recommendedFeatures: ["table_tabs", "prep_waste_logs", "fast_pin_switch"],
-    optionalFeatures: ["customer_credit_tabs", "weight_selling", "crate_deposits", "commission_tracking"],
+    optionalFeatures: [
+      "serving_price_tiers",
+      "customer_credit_tabs",
+      "weight_selling",
+      "crate_deposits",
+      "commission_tracking",
+    ],
   },
   {
     // Sold by the kilo, cut that morning: weight rungs, a date on the meat, and
@@ -397,7 +412,7 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
     // comes back — the empties are money held by the customer.
     id: "liquor",
     name: "Liquor store / depot & wines & spirits",
-    recommendedFeatures: ["crate_deposits", "multi_pack_units", "fast_pin_switch"],
+    recommendedFeatures: ["crate_deposits", "multi_pack_units", "serving_price_tiers", "fast_pin_switch"],
     optionalFeatures: ["expiry_tracking", "barcode_scanning", "customer_credit_tabs"],
   },
   {

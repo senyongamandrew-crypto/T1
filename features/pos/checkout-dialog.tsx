@@ -172,6 +172,11 @@ export function CheckoutDialog({
           // The package the cashier put in the cart: a sack is 50 000 g off the
           // shelf, and the sale line must say so on the receipt and the ledger.
           unit: l.unit,
+          // Warm / cold / bar travels with the line: it prices one base piece
+          // and is what the stock movement records.
+          serving: l.serving ?? null,
+          // The empties the cart already showed, at the price it showed.
+          deposit: l.deposit ?? 0,
           unitPrice: l.unitPrice,
           // Spread by `allocateDiscount`, so the lines add back up to the bill.
           discount: shares[i] ?? 0,

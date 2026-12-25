@@ -233,6 +233,23 @@ Access control stopped being a `role` column with three values.
 | `shifts.opened_session_id`, `closed_session_id`, `session_id` | a shift handed over between two people shows both names |
 | `sales.approved_by`, `approved_by_name`, `session_id` | a discount above the limit is reported with the authority that allowed it |
 
+### Serving prices and refundable empties — `0016_serving_and_deposits.sql`
+
+A depot sells one bottle three ways and takes the crate back. Neither is a second
+product, and neither is revenue.
+
+| Table / column | Notes |
+| --- | --- |
+| `products.serving_prices` | jsonb `[{ condition, price_ugx, surcharge_ugx, is_active }]`, `condition` ∈ `WARM_TAKEAWAY / CHILLED_COUNTER / DINE_IN_BAR`, every price **per one base piece**. Three prices, one stock count (`lib/pos/serving.ts`) |
+| `products.deposit_ugx` | refundable empty deposit per piece, whole UGX, `>= 0`. Charged on warm takeaway lines only; a soda opened at the bar carries no crate |
+| `sales.deposit_total` | the part of `total` that is held, not earned. `sales_total_math` became `total = subtotal - discount_total + coalesce(deposit_total, 0)` |
+| `crate_deposits` | one row per line that left with a deposit: `sale_id`, `receipt_no`, `product_id`, `quantity`, `unit_deposit`, `amount_ugx`, `status` (`held`/`refunded`), `held_at`, `refunded_at`, `refunded_by`. `CHECK (amount_ugx = unit_deposit * quantity)` and a refunded row must be dated and signed |
+
+Mirrored into IndexedDB as Dexie **v13** (`crate_deposits`); `STORES_V12` stays
+frozen so a phone on v12 upgrades exactly once. Refunding never deletes: the row
+keeps its amount, the person who handed the money back, and the shift it
+happened in, so "what do we owe in empties?" is a sum over `status = 'held'`.
+
 Mirrored into IndexedDB as Dexie **v12** (`staff_sessions`); `STORES_V11` stays
 frozen so a phone on v11 upgrades exactly once. `businesses.settings` gains three
 typed keys — `shared_device`, `discount_limit`, `require_void_approval` — all

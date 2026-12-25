@@ -82,7 +82,9 @@ Where each switch lands on the sales floor (and where it cannot yet):
 | `service_tickets` | The tickets tab in Operations and the "sells a service" flag on a product |
 | `commission_tracking` | The agent-commission field in the float panel |
 | `prep_waste_logs` | The prep/spoilage entry point on Stock. Row-level loss write-off stays — it is core stock control |
-| `table_tabs`, `imei_serial_tracking`, `crate_deposits`, `lot_grading_cogs`, `vehicle_compatibility` | No dedicated surface exists yet; the switch is stored and the presets seed it, so a shop that turns it on is not shown a half-built control. These are queued as screens, not faked as fields |
+| `serving_price_tiers` | The "serving condition prices" section of the product form (warm / cold / bar, each priced per base piece) and the Shelf / Cold / Bar chips on drink cards; a chosen chip becomes a cart line of one base piece. Off, the chips vanish and the stored price list is left untouched |
+| `crate_deposits` | The refundable-empty field on the product form, the deposit line in the cart and on the bill, the held rows written with the sale, and the Empties sheet in the till header where the deposit is refunded |
+| `table_tabs`, `imei_serial_tracking`, `lot_grading_cogs`, `vehicle_compatibility` | No dedicated surface exists yet; the switch is stored and the presets seed it, so a shop that turns it on is not shown a half-built control. These are queued as screens, not faked as fields |
 
 `scripts/check-features.ts` asserts the table above by name: every listed gate
 must contain `useFeature("<key>")` in that file, and no gated screen may read

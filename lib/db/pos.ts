@@ -22,6 +22,7 @@ import { toBaseUnits, unitPriceForQuantity } from "@/lib/inventory/units";
 import { planShelfTake, reconstructedBatch } from "@/lib/inventory/stock";
 import type { PaymentMethod, UserRole } from "@/lib/domain";
 import type {
+  CrateDeposit,
   CreditEntry,
   SaleChannel,
   Customer,
@@ -31,6 +32,7 @@ import type {
   Product,
   ProductSellingUnit,
   Sale,
+  ServingCondition,
   SaleItem,
   StockBatch,
   StockLevel,
@@ -61,6 +63,17 @@ export type SaleLineInput = {
   unit?: ProductSellingUnit | null;
   unitPrice?: number;
   discount?: number;
+  /**
+   * Warm / chilled / bar. Priced per base piece, so the line always moves one
+   * piece off the shelf however the shop prices the condition.
+   */
+  serving?: ServingCondition | null;
+  /**
+   * Refundable empty deposit for one piece, as the cart showed it. The till
+   * decides it (product × condition, see `lib/pos/deposits.ts`); the sale only
+   * charges what the customer was promised.
+   */
+  deposit?: number;
 };
 
 export type TenderInput = {
@@ -118,6 +131,8 @@ export type CompletedSale = {
   items: SaleItem[];
   payments: Payment[];
   total: number;
+  /** Of `total`, the refundable empties — recorded, not earned. */
+  depositTotal: number;
   change: number;
   creditEntry: CreditEntry | null;
   escrow: EscrowTransaction | null;
@@ -194,18 +209,35 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
 
   const priced = lines.map((line) => {
     const units = unitsByProduct.get(line.product.id) ?? [];
-    const unit =
-      line.unit ?? units.find((u) => u.is_default_sale_unit) ?? units[0] ?? null;
+    // A serving-condition line is always **one base piece**: warm, cold and bar
+    // are three prices for the same bottle, so it must never be resolved to the
+    // default pack (a crate of 24 would otherwise leave the shelf for one soda).
+    const unit = line.serving
+      ? null
+      : (line.unit ?? units.find((u) => u.is_default_sale_unit) ?? units[0] ?? null);
     const multiplier = unit?.base_unit_multiplier ?? 1;
     const baseQty = toBaseUnits(Math.round(line.quantity), multiplier);
     const fallbackPrice = unit ? unitPriceForQuantity(unit, line.quantity) : line.product.sell_price;
     const unitPrice = Math.round(line.unitPrice ?? fallbackPrice);
     const discount = Math.max(0, Math.round(line.discount ?? 0));
+    // A deposit is money held, not money earned: it is per piece, it is
+    // refundable, and it never enters `line_total`, the discount or the tax.
+    const unitDeposit = Math.max(0, Math.round(line.deposit ?? 0));
+    const depositLine = unitDeposit * Math.round(line.quantity);
     const lineTotal = unitPrice * Math.round(line.quantity) - discount;
     // Which rule (or the product's own rate, for a shop with no configuration)
     // prices this line. The breakdown is snapshotted onto the sale item below.
     const taxed = lineTax({ product: line.product, entered: lineTotal }, taxRules, at);
-    const unitCost = unit ? line.product.cost_price / multiplier : line.product.cost_price;
+    // What one sold package cost. A serving line sells a base piece, so its cost
+    // is the pack price divided by the pack it was bought in — the same shelf
+    // cost the product form shows next to each condition.
+    const defaultMultiplier =
+      units.find((u) => u.is_default_sale_unit)?.base_unit_multiplier ?? 1;
+    const unitCost = line.serving
+      ? line.product.cost_price / Math.max(1, defaultMultiplier)
+      : unit
+        ? line.product.cost_price / multiplier
+        : line.product.cost_price;
     return {
       line,
       unit,
@@ -217,6 +249,8 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       lineTotal,
       taxed,
       cost: Math.round(baseQty * unitCost),
+      unitDeposit,
+      depositLine,
     };
   });
 
@@ -231,7 +265,10 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
   // Inclusive pricing (the Ugandan norm) makes this equal to `subtotal`; an
   // exclusive rule adds its tax here, so the customer is charged what the
   // invoice says rather than a figure that silently omits tax.
-  const total = priced.reduce((s, p) => s + p.taxed.breakdown.gross, 0);
+  const depositTotal = priced.reduce((s, p) => s + p.depositLine, 0);
+  // The bill the customer pays is the goods plus the empties they carry away.
+  // `subtotal` stays the goods, so a sales report never counts a deposit twice.
+  const total = priced.reduce((s, p) => s + p.taxed.breakdown.gross, 0) + depositTotal;
 
   const clean = tenders
     .map((t) => ({
@@ -337,6 +374,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     balance_due: balanceDue,
     payment_status: input.escrow ? "paid" : paymentStatus,
     cost_total: costTotal,
+    deposit_total: depositTotal,
     note: input.note ?? null,
     sale_at: at,
     voided_at: null,
@@ -414,6 +452,38 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       momo_message_id: null,
       escrow_id: null,
       note: null,
+      sync_status: "pending" as const,
+      version: 1,
+      created_at: at,
+      updated_at: at,
+      deleted_at: null,
+      last_device_id: null,
+    }));
+
+  // Every piece that left with a deposit on it becomes a row the shop can
+  // refund. One row per sale line, so "how much do we owe in empties?" is the
+  // sum of `amount_ugx` where the status is still `held`.
+  const deposits: CrateDeposit[] = priced
+    .filter((p) => p.depositLine > 0)
+    .map((p) => ({
+      id: newId("cdp"),
+      business_id: ctx.business_id,
+      branch_id: ctx.branch_id,
+      sale_id: saleId,
+      // Filled inside the write transaction, with the receipt it belongs to.
+      receipt_no: "",
+      customer_id: input.customer?.id ?? null,
+      customer_name: input.customer?.name ?? null,
+      product_id: p.line.product.id,
+      product_name: p.line.product.name,
+      quantity: Math.round(p.line.quantity),
+      unit_deposit: p.unitDeposit,
+      amount_ugx: p.depositLine,
+      status: "held" as const,
+      held_at: at,
+      refunded_at: null,
+      refunded_by: null,
+      note: input.parked ? "Parked sale — not collected yet" : null,
       sync_status: "pending" as const,
       version: 1,
       created_at: at,
@@ -538,7 +608,13 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
         reference_type: "sale",
         reference_id: saleId,
         reason: null,
-        note: `Sale ${receiptNo}${p.unit ? ` · ${p.line.quantity} × ${p.unit.unit_name}` : ""}`,
+        note: `Sale ${receiptNo}${
+          p.line.serving
+            ? ` · ${p.line.quantity} × ${p.line.serving}`
+            : p.unit
+              ? ` · ${p.line.quantity} × ${p.unit.unit_name}`
+              : ""
+        }`,
         created_by: ctx.staff.id,
         created_by_name: ctx.staff.full_name,
         occurred_at: at,
@@ -721,15 +797,19 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       db.sales, db.sale_items, db.payments, db.stock_levels, db.stock_batches, db.stock_movements,
       db.customers, db.customers_credit_ledger, db.escrow_transactions,
       db.efris_tax_records, db.tax_postings, db.audit_logs, db.outbox, db.meta,
+      db.crate_deposits,
     ],
     async () => {
       receiptNo = await nextReceiptNo(seqKey, branch.code, branch.id);
       sale.receipt_no = receiptNo;
       for (const m of movements) m.note = `Sale ${receiptNo}`;
+      for (const d of deposits) d.receipt_no = receiptNo;
 
       await db.sales.put(sale);
       await db.sale_items.bulkPut(items);
       if (payments.length) await db.payments.bulkPut(payments);
+      // A parked sale reserves nothing, so it holds no deposit either.
+      if (deposits.length && !input.parked) await db.crate_deposits.bulkPut(deposits);
       if (movements.length) await db.stock_movements.bulkPut(movements);
       if (batchWrites.length) await db.stock_batches.bulkPut(batchWrites);
       for (const lvl of levelsUpdated) {
@@ -794,7 +874,18 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
   const elapsedMs =
     (typeof performance !== "undefined" ? performance.now() : Date.now()) - started;
 
-  return { sale, items, payments, total, change, creditEntry, escrow, customer, elapsedMs };
+  return {
+    sale,
+    items,
+    payments,
+    total,
+    depositTotal,
+    change,
+    creditEntry,
+    escrow,
+    customer,
+    elapsedMs,
+  };
 }
 
 /* -------------------------------------------------------------------------- */

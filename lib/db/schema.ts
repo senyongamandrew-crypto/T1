@@ -29,7 +29,7 @@ export const DB_NAME = "hax_v1";
  * and the session record starts with the first person who signs in after the
  * upgrade.
  */
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 
 /** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
 export const STORES = {
@@ -52,6 +52,9 @@ export const STORES = {
   sales:
     "id, business_id, branch_id, receipt_no, sale_at, status, customer_id, sync_status, client_uuid, [branch_id+sale_at], [business_id+status]",
   sale_items: "id, sale_id, business_id, product_id, [sale_id+product_id]",
+  /** v13: refundable empties. One row per line that left with a deposit. */
+  crate_deposits:
+    "id, business_id, branch_id, sale_id, product_id, status, held_at, [branch_id+status], [customer_id+status]",
   payments:
     "id, business_id, branch_id, sale_id, customer_id, expense_id, method, paid_at, direction, sync_status, reconciled",
   customers: "id, business_id, phone, name, [business_id+phone]",
@@ -166,6 +169,7 @@ export const SYNCABLE_TABLES: TableName[] = [
   "purchase_orders",
   "sales",
   "sale_items",
+  "crate_deposits",
   "payments",
   "customers",
   "customers_credit_ledger",
@@ -219,8 +223,18 @@ export const STORES_V11: Record<string, string | null> = Object.fromEntries(
   Object.entries(STORES).filter(([store]) => store !== "staff_sessions"),
 );
 
-/** v12: staff sessions (access control + shift accountability). Additive. */
-export const STORES_V12 = { ...STORES } as Record<string, string | null>;
+/**
+ * v12: staff sessions (access control + shift accountability). Additive.
+ *
+ * Frozen once v13 arrived: a v12 phone must not be handed the deposit table and
+ * then have to upgrade twice.
+ */
+export const STORES_V12: Record<string, string | null> = Object.fromEntries(
+  Object.entries(STORES).filter(([store]) => store !== "crate_deposits"),
+);
+
+/** v13: refundable empties (`crate_deposits`). Additive — no store changes. */
+export const STORES_V13 = { ...STORES } as Record<string, string | null>;
 
 export function buildStores(db: Dexie) {
   return STORES;

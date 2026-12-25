@@ -97,19 +97,42 @@ one carries what its day actually needs rather than a duka's defaults:
 | Auto parts / spare parts & tyres | vehicle compatibility, customer credit, scanner | "Does it fit a 2011 Premio?" — and the mechanic buys on account |
 | Stationery / bookshop & printing | service tickets, scanner, pack sizes | A book is stock, a photocopy is a service sold per page |
 | Cosmetics / beauty supply & perfumery | pack sizes, expiry, scanner | Shade, scent and size are packs of one product; skincare has a date |
-| Liquor store / depot & wines & spirits | crate deposits, pack sizes, fast PIN switch | Single bottle or crate, and the empties come back |
+| Liquor store / depot & wines & spirits | crate deposits, cold & bar pricing, pack sizes, fast PIN switch | Single bottle or crate, cold from the chiller or warm to carry, and the empties come back |
 | Laundry / dry cleaning & tailoring | service tickets, customer credit | A ticket per bag, a deposit at drop-off, a balance at pickup |
 | Car wash / garage & fuel / lubricants | service tickets, vehicle compatibility, commission | A bay is a ticket, the attendant is paid on the work |
+
+### Serving conditions — warm, cold, at the bar
+
+A depot sells the same bottle three ways: warm to carry, cold out of the
+chiller, and opened at a table. The obvious answer is three products or three
+pack rows — and it breaks the shelf, because three rows are three stock counts
+and a "sold out" that is only true for one of them.
+
+So a condition is a **price**, not a package (`lib/pos/serving.ts`):
+
+| Rule | How it is kept |
+| --- | --- |
+| One stock pool | A serving line always sells **one base piece** (multiplier 1). `completeSale` never resolves it to the default pack, so one cold soda moves one soda — not a crate of 24 |
+| Three prices, one product | `products.serving_prices = [{ condition, price_ugx, surcharge_ugx, is_active }]`, `condition` ∈ `WARM_TAKEAWAY`, `CHILLED_COUNTER`, `DINE_IN_BAR` |
+| Two lines, one shelf | The cart key carries the condition, so warm and cold are two lines at two prices that draw down the same count |
+| Margin is visible | The product form shows cost per base piece beside each condition and refuses to save an active condition priced below it |
+| Off is off | An inactive condition stays in the row, is hidden at the till, and is never charged — a stale chip falls back to the shelf price, never to zero |
+
+The switch is `serving_price_tiers` (recommended for `liquor`, optional for
+`restaurant`). Empties stay a separate promise: the **crate deposit** is charged
+per piece and only on a *warm takeaway* line, so a bottle drunk at the bar
+carries no crate deposit.
 
 **What these presets do not pretend to have.** Several capabilities named in the
 trade descriptions have no feature in the registry yet — shelf/aisle locations
 and loyalty, kitchen and bar order slips, recipe-level ingredient deduction,
 warranty registration, trade-in values, per-page/per-minute service pricing,
-tester stock, cold-vs-takeaway pricing, service bays and pump litres. They are
+tester stock, service bays and pump litres. They are
 left out on purpose: a switch that hides nothing is worse than no switch,
 because the owner pays for a promise the till cannot keep. The parts that map
 cleanly do exist and are gated — the scanner, pack sizes, weight units,
-expiry/batch, credit tabs, tickets, deposits, commission and the float.
+expiry/batch, credit tabs, tickets, crate deposits, cold & bar pricing,
+commission and the float.
 
 `scripts/check-features.ts` pins one row of this table per trade, so a preset
 cannot drift back to a generic till without a test going red.

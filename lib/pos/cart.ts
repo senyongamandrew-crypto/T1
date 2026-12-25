@@ -19,7 +19,7 @@
  *
  * Pure functions only: `tests/pos-cart.test.ts` pins them without a browser.
  */
-import type { Product, ProductSellingUnit } from "@/types/domain";
+import type { Product, ProductSellingUnit, ServingCondition } from "@/types/domain";
 
 /** A product as the till sees it: one shelf count, and its package ladder. */
 export type SellableProduct = Product & {
@@ -39,12 +39,31 @@ export type CartLine<P extends SellableProduct = SellableProduct> = {
   quantity: number;
   /** Price of ONE package, in whole shillings. */
   unitPrice: number;
+  /**
+   * The condition this line was sold under (warm / cold / bar) when the shop
+   * prices drinks that way. The line sells **one base piece** in that case, so
+   * every condition draws down the same shelf count — it is a price, not a
+   * second product.
+   */
+  serving?: ServingCondition | null;
+  /**
+   * Refundable empty deposit for **one piece** of this line, in UGX. Set by the
+   * till from the product and the condition (see `lib/pos/deposits.ts`), so the
+   * cart, the receipt and the deposit ledger cannot disagree about it.
+   */
+  deposit?: number;
 };
 
 export const EMPTY_CART: CartLine[] = [];
 
-export function lineKey(productId: string, unitId: string | null): string {
-  return `${productId}::${unitId ?? "base"}`;
+export function lineKey(
+  productId: string,
+  unitId: string | null,
+  serving?: ServingCondition | null,
+): string {
+  // A cold and a warm bottle are two lines (two prices) on one shelf count, so
+  // the condition belongs in the key — but nothing else about the product does.
+  return `${productId}::${unitId ?? "base"}${serving ? `::${serving}` : ""}`;
 }
 
 /** How many base units one package of this line holds. */
@@ -99,12 +118,16 @@ export function addToCart<P extends SellableProduct>(args: {
   unit: ProductSellingUnit | null;
   quantity?: number;
   unitPrice?: number;
+  /** Sell one base piece under this condition (priced by the serving tier). */
+  serving?: ServingCondition | null;
+  /** Refundable deposit per piece, already decided by the till. */
+  deposit?: number;
 }): AddResult<P> {
   const { lines, product, unit } = args;
   const quantity = Math.max(1, Math.round(args.quantity ?? 1));
   const unitPrice =
     args.unitPrice ?? unit?.retail_price ?? product.sell_price;
-  const key = lineKey(product.id, unit?.id ?? null);
+  const key = lineKey(product.id, unit?.id ?? null, args.serving ?? null);
 
   if (product.track_stock) {
     const wanted = cartBaseQty(lines, product.id) + quantity * multiplierOf(unit);
@@ -133,7 +156,15 @@ export function addToCart<P extends SellableProduct>(args: {
   return {
     lines: [
       ...lines,
-      { key, product, unit, quantity, unitPrice } as CartLine<P>,
+      {
+        key,
+        product,
+        unit,
+        quantity,
+        unitPrice,
+        serving: args.serving ?? null,
+        deposit: Math.max(0, Math.round(args.deposit ?? 0)),
+      } as CartLine<P>,
     ],
     status: "added",
     available: packsAvailable(product, unit, lines),
@@ -172,6 +203,11 @@ export type CartTotals = {
   discount: number;
   count: number;
   tax: number;
+  /**
+   * Refundable empties in this cart. It is **inside** `total` (the customer pays
+   * it) but never inside `subtotal`, which stays the price of the goods.
+   */
+  deposit: number;
   total: number;
 };
 
@@ -225,7 +261,20 @@ export function cartTotals(lines: CartLine[], discount = 0): CartTotals {
     const rate = line.product.tax_rate;
     return sum + (rate > 0 ? Math.round((lineTotal * rate) / (100 + rate)) : 0);
   }, 0);
-  return { subtotal, discount: applied, count, tax, total: subtotal - applied };
+  // Empties are charged on top of the goods, and the bill is what the customer
+  // hands over — so the deposit belongs in `total` and nowhere in `subtotal`.
+  const deposit = lines.reduce(
+    (sum, line) => sum + Math.max(0, Math.round(line.deposit ?? 0)) * Math.max(0, Math.round(line.quantity)),
+    0,
+  );
+  return {
+    subtotal,
+    discount: applied,
+    count,
+    tax,
+    deposit,
+    total: subtotal - applied + deposit,
+  };
 }
 
 /** "Sack 50kg" → "Sack 50kg"; "Half Kg (500g)" → "Half Kg". */

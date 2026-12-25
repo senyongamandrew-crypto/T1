@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ScanLine, ShoppingBag, ShoppingCart, Ticket, WifiOff } from "lucide-react";
+import { PackageOpen, ScanLine, ShoppingBag, ShoppingCart, Ticket, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { usePlatform } from "@/components/providers/platform-provider";
@@ -19,15 +19,18 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { CompletedSale } from "@/lib/db/pos";
-import type { EscrowTransaction, ProductSellingUnit } from "@/types/domain";
+import type { EscrowTransaction, ProductSellingUnit, ServingCondition } from "@/types/domain";
+import { priceForCondition } from "@/lib/pos/serving";
 import { addToCart, removeLine, stepLine, cartBaseQty, multiplierOf } from "@/lib/pos/cart";
 import { usePosData } from "./use-pos-data";
 import { ProductBrowser } from "./product-grid";
 import { CartPanel, cartTotals, type CartLine } from "./cart-panel";
+import { depositPerPiece } from "@/lib/pos/deposits";
 import { VoiceEntryDialog } from "./voice-entry";
 import { CheckoutDialog } from "./checkout-dialog";
 import { ReceiptDialog } from "./receipt-dialog";
 import { EscrowQueue, EscrowShareDialog } from "./escrow";
+import { DepositsSheet } from "./deposits-sheet";
 import { PinLockScreen, StaffSwitchBar } from "./staff-switch";
 import { ManagerOverrideDialog } from "@/components/rbac/manager-override-dialog";
 import { DEFAULT_DISCOUNT_LIMIT } from "@/lib/domain";
@@ -51,6 +54,9 @@ export function PosScreen() {
   // never counts are clutter, and clutter at a busy till costs taps.
   const scanOn = useFeature("barcode_scanning");
   const floatOn = useFeature("float_shift_tracking");
+  // A refundable empty only exists while the shop charges for one; with the
+  // switch off no line is born with a deposit, so nothing new is held.
+  const depositsOn = useFeature("crate_deposits");
   const data = usePosData(business?.id, branch?.id);
 
   const [lines, setLines] = React.useState<CartLine<PosProduct>[]>([]);
@@ -81,6 +87,8 @@ export function PosScreen() {
   const [approval, setApproval] = React.useState<Approval | null>(null);
   const [overrideOpen, setOverrideOpen] = React.useState(false);
   const [pendingDiscount, setPendingDiscount] = React.useState(0);
+  /** The empties queue, opened from the header when the shop takes deposits. */
+  const [depositsOpen, setDepositsOpen] = React.useState(false);
 
   const totals = cartTotals(lines, discount);
   const discountLimit =
@@ -127,9 +135,20 @@ export function PosScreen() {
       unit: ProductSellingUnit | null = product.sell_unit,
       quantity = 1,
       unitPrice?: number,
+      serving?: ServingCondition | null,
     ) => {
       setLines((prev) => {
-        const result = addToCart({ lines: prev, product, unit, quantity, unitPrice });
+        const result = addToCart({
+          lines: prev,
+          product,
+          unit,
+          quantity,
+          unitPrice,
+          serving,
+          deposit: depositsOn
+            ? depositPerPiece({ product, serving: serving ?? null })
+            : 0,
+        });
         if (result.status === "stock") {
           const free = Math.floor(
             Math.max(0, product.base_stock - cartBaseQty(prev, product.id)) /
@@ -144,7 +163,7 @@ export function PosScreen() {
         return result.lines;
       });
     },
-    [],
+    [depositsOn],
   );
 
   const inc = (key: string) =>
@@ -242,10 +261,23 @@ export function PosScreen() {
             {t("dash.txCount", { count: data.today.count })} · {ugx(data.today.total)}
           </p>
         </div>
-        <span className="inline-flex shrink-0 items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wide text-success">
-          <WifiOff className="size-3.5" aria-hidden />
-          {t("pos.offlineReady")}
-        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          {/* A deposit the shop cannot give back is a debt with no door. */}
+          {depositsOn ? (
+            <button
+              type="button"
+              onClick={() => setDepositsOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[10.5px] font-bold uppercase tracking-wide text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+            >
+              <PackageOpen className="size-3.5" aria-hidden />
+              {t("deposit.button")}
+            </button>
+          ) : null}
+          <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wide text-success">
+            <WifiOff className="size-3.5" aria-hidden />
+            {t("pos.offlineReady")}
+          </span>
+        </div>
       </div>
 
       {/* Who is at the till — and the one-tap handover. */}
@@ -263,7 +295,15 @@ export function PosScreen() {
             onQuery={setQuery}
             category={category}
             onCategory={setCategory}
-            onPick={(p, unit) => addProduct(p, unit)}
+            onPick={(p, unit, serving) => {
+              if (serving) {
+                // One base piece, priced by the condition; the shelf count is the
+                // same one every other sale of this bottle draws from.
+                addProduct(p, null, 1, priceForCondition(p, serving), serving);
+                return;
+              }
+              addProduct(p, unit);
+            }}
             onVoice={() => setVoiceOpen(true)}
             onScan={() => {
               setScanValue("");
@@ -302,6 +342,9 @@ export function PosScreen() {
           </div>
         </aside>
       </div>
+
+      {/* empties queue ------------------------------------------------------ */}
+      <DepositsSheet open={depositsOpen} onOpenChange={setDepositsOpen} />
 
       {/* escrow queue ------------------------------------------------------ */}
       <EscrowQueue escrows={data.heldEscrows} />
