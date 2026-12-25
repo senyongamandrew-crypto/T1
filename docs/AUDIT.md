@@ -143,3 +143,70 @@ npm run check:all          16 suites, all green
 npm run build              production build compiles
 next start                 6 module routes + onboarding + pay page return 200
 ```
+
+---
+
+## 6 · Re-audit: zero TODO stubs, zero fake switches (after feature 4)
+
+The promise made in the programme is that **a feature key is either a real,
+gated surface or it is documented as absent — never a switch that hides nothing.**
+This is the check, repeated after serving/deposits (1), tester tracking (2),
+shelf locations (3) and loyalty points (4).
+
+### Method
+
+```
+grep -rn "TODO\|FIXME\|coming soon\|not implemented" app components features lib   → 0 hits
+grep -rn "useFeature(" features components app                                     → 27 call sites, 15 keys
+npx tsx scripts/check-features.ts                                                   → counts, presets, gates, copy
+```
+
+`check:features` fails if a gate names an unknown key, if a gate file stops
+calling `useFeature("<key>")`, if a preset lists a key twice, or if a feature is
+never recommended by any trade.
+
+### Every key, and what it actually hides
+
+| Key | Gated surfaces |
+| --- | --- |
+| `barcode_scanning` | till scan bar (`pos-screen`), scan field on the product grid |
+| `multi_pack_units` | product form (packs), pack chips on till cards |
+| `expiry_tracking` | product form, intake sheet, stock screen (expiry column and board) |
+| `weight_selling` | product form (kg / g units and price per unit) |
+| `service_tickets` | product form ("sells a service"), Operations tickets tab |
+| `crate_deposits` | product form (refundable empty), till deposits sheet + cart line |
+| `float_shift_tracking` | compact float panel at the till, Operations float tab |
+| `customer_credit_tabs` | the Pay Later tender in checkout |
+| `prep_waste_logs` | the prep/spoilage entry point on Stock |
+| `commission_tracking` | agent-commission field in the float panel |
+| `fast_pin_switch` | the cashier-switch bar |
+| `serving_price_tiers` | product form (warm / cold / bar), serving chips on drink cards |
+| `tester_tracking` | stock row action, Operations testers board |
+| `shelf_locations` | bin badge on stock + till card, Shelf Map sheet |
+| `loyalty_points` | phone lookup bar at the till, Settings → Loyalty rules |
+
+### The four documented as absent
+
+`table_tabs`, `imei_serial_tracking`, `lot_grading_cogs` and
+`vehicle_compatibility` still have **no surface**: nothing is drawn for them, so
+turning one on changes no screen. They are listed as queued screens in
+`docs/ARCHITECTURE.md` (feature-gate table) rather than half-built, and the
+presets that seed them are the trades that will get the screen first.
+
+### Money-looking stubs
+
+- No `setTimeout`-driven "saved" toast without a write; every toast follows an
+  awaited transaction.
+- No fake telco / gateway: the USSD supplier tab still carries its
+  `Demo — placeholder code` badge, and the customer bot is now labelled the same.
+- No dead buttons: `check:ui` refuses `href="#"`, `alert()`, `console.log` and
+  `debugger` under `features/`.
+
+### Verification
+
+```
+npx tsc --noEmit                   0 errors
+npm test                           all suites, including tests/loyalty.test.ts
+npm run check:all                  green (i18n · ui · tenancy · db · seed · pos · … · features)
+HAX_BASE_PATH=/T1 npm run build:static   static export compiles, 14 routes prerendered
+```
