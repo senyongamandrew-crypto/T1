@@ -93,7 +93,7 @@ one carries what its day actually needs rather than a duka's defaults:
 | Supermarket / minimart | scanner, pack sizes, expiry, fast PIN switch, shelf locations, loyalty points | A queue that cannot wait; the second till is a second cashier on the same phone, four thousand lines have a bin code, and the basket that comes back every week earns its discount |
 | Restaurant / café & bar | table tabs, prep/spoilage log, fast PIN switch | Tabs settle at the end, the kitchen writes off what it did not sell |
 | Butchery / bakery & fresh produce | weight selling, pack sizes, expiry, prep/spoilage | Cut to order by the kilo, dated the morning it was weighed |
-| Electronics / phones & accessories | IMEI/serial, expiry, scanner | Every box has a serial and a warranty date before money moves |
+| Electronics / phones & accessories | IMEI/serial, expiry, scanner, warranty registration, trade-in valuation | Every box has a serial, a warranty record is issued at checkout and looked up by that serial later, and the old phone a customer hands over becomes stock at its appraised cost |
 | Auto parts / spare parts & tyres | vehicle compatibility, customer credit, scanner | "Does it fit a 2011 Premio?" — and the mechanic buys on account |
 | Stationery / bookshop & printing | service tickets, scanner, pack sizes | A book is stock, a photocopy is a service sold per page |
 | Cosmetics / beauty supply & perfumery | pack sizes, expiry, scanner, tester tracking | Shade, scent and size are packs of one product; skincare has a date, and the counter tester is not theft |
@@ -149,12 +149,13 @@ board is not offered, and every existing row stays exactly as it was.
 
 **What these presets do not pretend to have.** Several capabilities named in the
 trade descriptions have no feature in the registry yet — kitchen and bar
-order slips, recipe-level ingredient deduction, warranty registration, trade-in
-values, per-page/per-minute service pricing, service bays and pump litres. They are left out on purpose: a switch that hides
-nothing is worse than no switch, because the owner pays for a promise the till
-cannot keep. The parts that map cleanly do exist and are gated — the scanner,
-pack sizes, weight units, expiry/batch, credit tabs, tickets, crate deposits,
-cold & bar pricing, tester tracking, commission and the float.
+order slips, recipe-level ingredient deduction, per-page/per-minute service
+pricing, service bays and pump litres. They are left out on purpose: a switch
+that hides nothing is worse than no switch, because the owner pays for a promise
+the till cannot keep. The parts that map cleanly do exist and are gated — the
+scanner, pack sizes, weight units, expiry/batch, credit tabs, tickets, crate
+deposits, cold & bar pricing, tester tracking, commission, the float, warranty
+registration and trade-in valuation.
 
 ### Shelf locations — where the thing actually is
 

@@ -1,7 +1,17 @@
 "use client";
 
 import * as React from "react";
-import { PackageOpen, RotateCcw, ScanLine, ShoppingBag, ShoppingCart, Ticket, WifiOff } from "lucide-react";
+import {
+  ArrowLeftRight,
+  PackageOpen,
+  RotateCcw,
+  ScanLine,
+  ShieldCheck,
+  ShoppingBag,
+  ShoppingCart,
+  Ticket,
+  WifiOff,
+} from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { usePlatform } from "@/components/providers/platform-provider";
@@ -32,6 +42,8 @@ import { ReceiptDialog } from "./receipt-dialog";
 import { EscrowQueue, EscrowShareDialog } from "./escrow";
 import { DepositsSheet } from "./deposits-sheet";
 import { VoidSaleSheet } from "./void-sale-sheet";
+import { WarrantyLookupDialog } from "@/features/warranty/warranty-panel";
+import { TradeInSheet } from "@/features/trade-in/trade-in-sheet";
 import { LoyaltyBar, type LoyaltyCustomer } from "@/features/loyalty/loyalty-bar";
 import { useLoyaltyConfig } from "@/features/loyalty/use-loyalty";
 import { PinLockScreen, StaffSwitchBar } from "./staff-switch";
@@ -63,6 +75,10 @@ export function PosScreen() {
   // Points are a phone number and a sum of rows. Off, the bar is not drawn and
   // the checkout offers no redemption at all.
   const loyaltyOn = useFeature("loyalty_points");
+  // A phone sold with a promise, and a phone bought back: both are questions the
+  // counter answers without leaving the till.
+  const warrantyOn = useFeature("warranty_records");
+  const tradeInOn = useFeature("trade_ins");
   const loyaltyConfig = useLoyaltyConfig(loyaltyOn ? branch?.id : undefined);
   const data = usePosData(business?.id, branch?.id);
 
@@ -97,6 +113,8 @@ export function PosScreen() {
   /** The empties queue, opened from the header when the shop takes deposits. */
   const [depositsOpen, setDepositsOpen] = React.useState(false);
   const [voidsOpen, setVoidsOpen] = React.useState(false);
+  const [warrantyOpen, setWarrantyOpen] = React.useState(false);
+  const [tradeInOpen, setTradeInOpen] = React.useState(false);
   /** The customer the phone lookup found, with their live ledger balance. */
   const [loyaltyCustomer, setLoyaltyCustomer] = React.useState<LoyaltyCustomer | null>(null);
 
@@ -285,6 +303,29 @@ export function PosScreen() {
               {t("deposit.button")}
             </button>
           ) : null}
+          {/* "Is this one still covered?" is answered at the counter, with the
+              phone in the customer's hand. */}
+          {warrantyOn ? (
+            <button
+              type="button"
+              onClick={() => setWarrantyOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[10.5px] font-bold uppercase tracking-wide text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+            >
+              <ShieldCheck className="size-3.5" aria-hidden />
+              {t("warranty.open")}
+            </button>
+          ) : null}
+          {/* The shop buys a phone back at the same counter it sells one. */}
+          {tradeInOn ? (
+            <button
+              type="button"
+              onClick={() => setTradeInOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[10.5px] font-bold uppercase tracking-wide text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+            >
+              <ArrowLeftRight className="size-3.5" aria-hidden />
+              {t("tradeIn.open")}
+            </button>
+          ) : null}
           {/* A mistake found two minutes after the customer leaves has to be
               fixable at the same counter, by the person allowed to fix it. */}
           {can("sale.void") ? (
@@ -377,6 +418,8 @@ export function PosScreen() {
       {/* empties queue ------------------------------------------------------ */}
       <DepositsSheet open={depositsOpen} onOpenChange={setDepositsOpen} />
       <VoidSaleSheet open={voidsOpen} onOpenChange={setVoidsOpen} />
+      <WarrantyLookupDialog open={warrantyOpen} onOpenChange={setWarrantyOpen} />
+      <TradeInSheet open={tradeInOpen} onOpenChange={setTradeInOpen} />
 
       {/* escrow queue ------------------------------------------------------ */}
       <EscrowQueue escrows={data.heldEscrows} />

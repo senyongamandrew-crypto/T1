@@ -28,6 +28,7 @@ import { normaliseServingPrices } from "@/lib/pos/serving";
 import { normaliseDepositUgx } from "@/lib/pos/deposits";
 import type {
   Product,
+  ProductCondition,
   ProductSellingUnit,
   ProductUnit,
   ServingPrice,
@@ -339,6 +340,17 @@ export type ProductDraft = {
    * the form only offers the field while `crate_deposits` is on.
    */
   deposit_ugx?: number;
+  /**
+   * New, or the used grade a trade-in produced. Defaults to "new"; the product
+   * sheet only offers the field while `trade_ins` is on, and the trade-in intake
+   * writes the grade itself.
+   */
+  condition?: ProductCondition | null;
+  /**
+   * The warranty a sale of this product attaches to its IMEI. Null = no promise,
+   * and the till then asks for no serial.
+   */
+  warranty_policy_id?: string | null;
 };
 
 export type OpeningStockDraft = {
@@ -462,6 +474,8 @@ export async function saveProduct(input: SaveProductInput): Promise<SaveProductR
     expiry_tracked: draft.expiry_tracked,
     serving_prices: servingPrices,
     deposit_ugx: normaliseDepositUgx(draft.deposit_ugx ?? existing?.deposit_ugx ?? 0),
+    condition: draft.condition ?? existing?.condition ?? "new",
+    warranty_policy_id: draft.warranty_policy_id ?? existing?.warranty_policy_id ?? null,
     emoji: draft.emoji?.trim() || null,
     is_active: true,
     sync_status: "pending",

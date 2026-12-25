@@ -51,6 +51,12 @@ export const PAYMENT_METHODS = [
   "airtel_money",
   /** Bank transfer — Absa, Stanbic, Centenary, DFCU: a real settlement, slow to confirm. */
   "bank_transfer",
+  /**
+   * A device taken in against the bill. No cash moved, but the shop received an
+   * asset worth exactly the ticket — so it settles the bill like any other rail,
+   * and the drawer never counts it.
+   */
+  "trade_in",
   "credit",
   "escrow",
   /**
@@ -185,12 +191,13 @@ export type TaxKind = (typeof TAX_KINDS)[number];
  */
 export const PAYMENT_META: Record<
   PaymentMethod,
-  { tone: "mtn" | "airtel" | "cash" | "bank" | "credit" | "escrow" | "internal" }
+  { tone: "mtn" | "airtel" | "cash" | "bank" | "credit" | "escrow" | "internal" | "trade_in" }
 > = {
   cash: { tone: "cash" },
   mtn_momo: { tone: "mtn" },
   airtel_money: { tone: "airtel" },
   bank_transfer: { tone: "bank" },
+  trade_in: { tone: "trade_in" },
   credit: { tone: "credit" },
   escrow: { tone: "escrow" },
   internal: { tone: "internal" },
@@ -211,6 +218,7 @@ export const PAYMENT_LABEL_KEY: Record<PaymentMethod, TranslationKey> = {
   mtn_momo: "pay.mtn",
   airtel_money: "pay.airtel",
   bank_transfer: "pay.bank",
+  trade_in: "pay.tradeIn",
   credit: "pay.credit",
   escrow: "pay.escrow",
   internal: "pay.internal",
@@ -221,6 +229,7 @@ export const PAYMENT_SHORT_KEY: Record<PaymentMethod, TranslationKey> = {
   mtn_momo: "pay.mtnShort",
   airtel_money: "pay.airtelShort",
   bank_transfer: "pay.bankShort",
+  trade_in: "pay.tradeInShort",
   credit: "pay.creditShort",
   escrow: "pay.escrowShort",
   internal: "pay.internalShort",
@@ -231,6 +240,7 @@ export const PAYMENT_RAIL_KEY: Record<PaymentMethod, TranslationKey> = {
   mtn_momo: "pay.mtnRail",
   airtel_money: "pay.airtelRail",
   bank_transfer: "pay.bankRail",
+  trade_in: "pay.tradeInRail",
   credit: "pay.creditShort",
   escrow: "pay.escrowShort",
   internal: "pay.internalRail",

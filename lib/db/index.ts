@@ -27,6 +27,9 @@ import type {
   StockBatch,
   LoyaltyConfig,
   LoyaltyLedger,
+  TradeInTicket,
+  WarrantyPolicy,
+  WarrantyRecord,
   ShelfLocation,
   StockLevel,
   TesterRecord,
@@ -61,6 +64,7 @@ import {
   STORES_V14,
   STORES_V15,
   STORES_V16,
+  STORES_V17,
 } from "./schema";
 
 export class HaxDatabase extends Dexie {
@@ -85,6 +89,10 @@ export class HaxDatabase extends Dexie {
   /** v16: the loyalty rules (one per branch) and the append-only points ledger. */
   loyalty_config!: Table<LoyaltyConfig, string>;
   loyalty_ledger!: Table<LoyaltyLedger, string>;
+  /** v17: warranty policies, the record per serial, and trade-in tickets. */
+  warranty_policies!: Table<WarrantyPolicy, string>;
+  warranty_records!: Table<WarrantyRecord, string>;
+  trade_ins!: Table<TradeInTicket, string>;
   payments!: Table<Payment, string>;
   customers!: Table<Customer, string>;
   customers_credit_ledger!: Table<CreditEntry, string>;
@@ -188,6 +196,10 @@ export class HaxDatabase extends Dexie {
     // keeps every point it ever wrote, because switching a feature off is a UI
     // act and a balance is a promise to a customer.
     this.version(16).stores(STORES_V16);
+    // v17 is additive: warranty policies, the record per serial, and trade-ins.
+    // A shop that sells nothing with a serial has three empty tables; a shop
+    // that stops offering warranties keeps every promise it already made.
+    this.version(17).stores(STORES_V17);
   }
 }
 

@@ -22,8 +22,10 @@ import { cn } from "@/lib/utils";
 import { FloatPanel } from "./float-panel";
 import { TicketsPanel } from "./tickets-panel";
 import { TestersPanel } from "./testers-panel";
+import { WarrantyPanel } from "@/features/warranty/warranty-panel";
+import { TradeInPanel } from "@/features/trade-in/trade-in-sheet";
 
-type Tab = "tickets" | "float" | "testers";
+type Tab = "tickets" | "float" | "testers" | "warranty" | "tradeIn";
 
 export function OperationsScreen() {
   const { t } = useI18n();
@@ -35,19 +37,29 @@ export function OperationsScreen() {
   // Testers are stock, not a module: a cosmetics counter, a salon or a pharmacy
   // opens a piece for customers to try, and the board is where that piece ends.
   const testersFeature = useFeature("tester_tracking");
+  // Warranty and trade-ins are two halves of the same promise: what the shop
+  // sold with a warranty, and what it bought back.
+  const warrantyFeature = useFeature("warranty_records");
+  const tradeInFeature = useFeature("trade_ins");
 
   const ticketsOn = has("service_tickets") && ticketsFeature;
   const floatOn = has("float_shifts") && floatFeature;
   const testersOn = testersFeature;
+  const warrantyOn = warrantyFeature;
+  const tradeInOn = tradeInFeature;
   const tabs: Tab[] = React.useMemo(
     () => [
       ...(ticketsOn ? (["tickets"] as Tab[]) : []),
       ...(floatOn ? (["float"] as Tab[]) : []),
       ...(testersOn ? (["testers"] as Tab[]) : []),
+      ...(warrantyOn ? (["warranty"] as Tab[]) : []),
+      ...(tradeInOn ? (["tradeIn"] as Tab[]) : []),
     ],
-    [ticketsOn, floatOn, testersOn],
+    [ticketsOn, floatOn, testersOn, warrantyOn, tradeInOn],
   );
-  const [tab, setTab] = React.useState<Tab>(ticketsOn ? "tickets" : floatOn ? "float" : "testers");
+  const [tab, setTab] = React.useState<Tab>(
+    ticketsOn ? "tickets" : floatOn ? "float" : testersOn ? "testers" : warrantyOn ? "warranty" : "tradeIn",
+  );
   const active = tabs.includes(tab) ? tab : tabs[0];
 
   if (tabs.length === 0) {
@@ -94,7 +106,11 @@ export function OperationsScreen() {
                 ? t("ops.tabTickets")
                 : key === "float"
                   ? t("ops.tabFloat")
-                  : t("tester.tab")}
+                  : key === "testers"
+                    ? t("tester.tab")
+                    : key === "warranty"
+                      ? t("ops.tabWarranty")
+                      : t("ops.tabTradeIn")}
             </button>
           ))}
         </div>
@@ -104,8 +120,12 @@ export function OperationsScreen() {
         <TicketsPanel />
       ) : active === "float" ? (
         <FloatPanel />
-      ) : (
+      ) : active === "testers" ? (
         <TestersPanel />
+      ) : active === "warranty" ? (
+        <WarrantyPanel />
+      ) : (
+        <TradeInPanel />
       )}
     </div>
   );
