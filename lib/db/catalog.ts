@@ -24,6 +24,7 @@ import { getDb } from "./index";
 import { newId } from "@/lib/utils";
 import { can } from "@/lib/rbac";
 import { COST_SCALE } from "@/lib/inventory/units";
+import { packLabelForSave, packName, piecesProblem, retailForPack, safePieces } from "@/lib/inventory/packs";
 import { normaliseServingPrices } from "@/lib/pos/serving";
 import { normaliseDepositUgx } from "@/lib/pos/deposits";
 import type {
@@ -302,6 +303,139 @@ function unitRow(args: {
     deleted_at: null,
     last_device_id: null,
   };
+}
+
+/* -------------------------------------------------------------------------- */
+/* One pack, saved on the product it was bought for                            */
+/* -------------------------------------------------------------------------- */
+
+export type SavePackInput = {
+  ctx: InventoryCtx;
+  productId: string;
+  /** "Carton", "Box", "Bale"… — the count is written into the name by `packName`. */
+  label: string;
+  /** Whole pieces in one pack. */
+  pieces: number;
+};
+
+/**
+ * Put a pack on one product's ladder, from the intake line that needed it.
+ *
+ * This is the "Carton (24 pcs)" a shop discovers while unloading: the product
+ * already sold 100-piece cartons, this delivery came in 24s, and the till has to
+ * be able to sell the 24s tomorrow. The row is written to `product_units` for
+ * **that product only** — no other product's ladder moves — so the next restock
+ * of the same item finds the pack already there.
+ *
+ * Rules:
+ *   · idempotent by piece count — asking twice returns the row that exists, and
+ *     nothing is written the second time;
+ *   · the price per piece is copied from the ladder the shop already sells on
+ *     (or from the pack's own cost when the ladder is silent), so adding a
+ *     buying pack never invents a new margin;
+ *   · a deactivated row of the same size is revived rather than duplicated —
+ *     sales history still points at it;
+ *   · audited and queued like any other catalogue change.
+ */
+export async function saveProductPack(input: SavePackInput): Promise<ProductSellingUnit> {
+  if (!can(input.ctx.role, "stock.adjust")) {
+    throw new CatalogError("permission", "Only an Owner or Manager can add a pack size.");
+  }
+
+  const problem = piecesProblem(input.pieces);
+  if (problem) {
+    throw new CatalogError(
+      "invalid",
+      problem === "empty"
+        ? "Say how many pieces are in one pack."
+        : problem === "huge"
+          ? "A pack of more than a million pieces is a typo."
+          : "Pieces per pack must be a whole number of 1 or more.",
+    );
+  }
+
+  const pieces = safePieces(input.pieces);
+  const label = input.label.trim();
+  if (cleanLabel(label).length < 2) {
+    throw new CatalogError("invalid", "Give the pack a name — Carton, Box, Crate, Bale…");
+  }
+
+  const db = getDb();
+  const existing = await db.product_units
+    .where("product_id")
+    .equals(input.productId)
+    .filter((u) => u.base_unit_multiplier === pieces)
+    .first();
+  if (existing && existing.is_active) return existing;
+
+  const ladder = await db.product_units
+    .where("product_id")
+    .equals(input.productId)
+    .filter((u) => u.is_active)
+    .toArray();
+
+  // What one piece costs today, used only when the ladder carries no price at
+  // all (a product added without a selling price).
+  const level = await db.stock_levels.where("product_id").equals(input.productId).first();
+  const fallbackPerPiece = Math.ceil(((level?.avg_cost_per_base_unit ?? 0) || 0) * 1.25);
+  const retailPrice = retailForPack(ladder, pieces, fallbackPerPiece);
+  if (retailPrice <= 0) {
+    throw new CatalogError(
+      "price",
+      "This product has no selling price yet — open it and set one before adding a pack.",
+    );
+  }
+
+  const at = nowIso();
+  const sortOrder = ladder.reduce((max, u) => Math.max(max, u.sort_order + 1), 0);
+  const row: ProductSellingUnit = {
+    ...unitRow({
+      ctx: input.ctx,
+      productId: input.productId,
+      index: sortOrder,
+      at,
+      unit: {
+        id: existing?.id,
+        unit_name: packName(label, pieces),
+        base_unit_multiplier: pieces,
+        retail_price: retailPrice,
+        wholesale_price: null,
+        wholesale_min_qty: null,
+        barcode: null,
+        // Never steal the till's default: this pack was bought, not chosen as
+        // the one the counter starts on.
+        is_default_sale_unit: false,
+      },
+    }),
+    // Reviving keeps the row's identity and its sync version history.
+    ...(existing ? { version: existing.version, created_at: existing.created_at } : {}),
+  };
+
+  await db.transaction("rw", [db.product_units, db.audit_logs, db.outbox], async () => {
+    await db.product_units.put(row);
+    await db.audit_logs.add(
+      auditRow({
+        ctx: input.ctx,
+        action: existing ? "update" : "insert",
+        table: "product_units",
+        recordId: row.id,
+        label: `Pack · ${row.unit_name} · ${pieces} pcs`,
+        before: existing ? { unit_name: existing.unit_name, is_active: existing.is_active } : null,
+        after: { unit_name: row.unit_name, base_unit_multiplier: pieces, retail_price: retailPrice },
+      }),
+    );
+    await db.outbox.add(outbox(input.ctx.business_id, "product_units", row.id, row));
+  });
+
+  return row;
+}
+
+/**
+ * Trim, drop a trailing count ("Carton (24)" -> "Carton") and pick one noun out
+ * of "Crate / Carton", so the saved row reads the way a receipt should.
+ */
+function cleanLabel(label: string): string {
+  return packLabelForSave(label.replace(/\(\s*\d+\s*(?:pcs|pieces)?\s*\)/gi, "").trim());
 }
 
 /* -------------------------------------------------------------------------- */
