@@ -39,8 +39,16 @@ import {
   warrantyPlanForSale,
 } from "@/lib/db/warranty";
 import { TradeInError, releasePatch, restockPatch, tradeInForTender } from "@/lib/db/trade-ins";
+import {
+  buildCoreEntries,
+  coreLinesFor,
+  coreRulesForBusiness,
+  coreTotalForLines,
+  releaseCoreEntriesForVoid,
+} from "@/lib/db/core-exchange";
 import type { PaymentMethod, UserRole } from "@/lib/domain";
 import type {
+  CoreLedgerEntry,
   CrateDeposit,
   CreditEntry,
   SaleChannel,
@@ -169,6 +177,10 @@ export type CompletedSale = {
   total: number;
   /** Of `total`, the refundable empties — recorded, not earned. */
   depositTotal: number;
+  /** Of `total`, the old-part cores held on this bill — a liability too. */
+  coreTotal: number;
+  /** The core ledger rows this bill wrote, one per core-carrying line. */
+  coreEntries: CoreLedgerEntry[];
   change: number;
   creditEntry: CreditEntry | null;
   escrow: EscrowTransaction | null;
@@ -317,9 +329,20 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
   // exclusive rule adds its tax here, so the customer is charged what the
   // invoice says rather than a figure that silently omits tax.
   const depositTotal = priced.reduce((s, p) => s + p.depositLine, 0);
-  // The bill the customer pays is the goods plus the empties they carry away.
-  // `subtotal` stays the goods, so a sales report never counts a deposit twice.
-  const total = priced.reduce((s, p) => s + p.taxed.breakdown.gross, 0) + depositTotal;
+  // Cores are the same idea on a longer clock: an old alternator's deposit is
+  // held, chased and either refunded or (with a PIN) recognised. A parked sale
+  // holds nothing, so it asks for no core.
+  const coreRules = input.parked ? new Map() : await coreRulesForBusiness(ctx.business_id);
+  const coreLines = coreLinesFor(
+    priced.map((p) => ({ product: p.line.product, quantity: Math.round(p.line.quantity) })),
+    coreRules,
+  );
+  const coreTotal = coreTotalForLines(coreLines);
+  // The bill the customer pays is the goods plus the empties they carry away and
+  // the cores they promise to bring back. `subtotal` stays the goods, so a sales
+  // report never counts a deposit or a core as revenue.
+  const total =
+    priced.reduce((s, p) => s + p.taxed.breakdown.gross, 0) + depositTotal + coreTotal;
 
   /* --------------------------------------------------------------- loyalty */
   // The rules are read once, before the write, so a branch with no programme
@@ -498,6 +521,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     payment_status: input.escrow ? "paid" : paymentStatus,
     cost_total: costTotal,
     deposit_total: depositTotal,
+    core_total: coreTotal,
     // What the bill charged in points, frozen with the receipt. A void reads it
     // back; a reprinted receipt still shows how the customer paid.
     loyalty_points_redeemed: redeemPoints,
@@ -977,6 +1001,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
 
   /** Filled inside the transaction, returned with the sale. */
   let loyaltyResult: CompletedSale["loyalty"] = null;
+  let coreEntries: CoreLedgerEntry[] = [];
   const tradeInState: { ticket: TradeInTicket | null } = { ticket: null };
 
   await db.transaction(
@@ -986,6 +1011,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       db.customers, db.customers_credit_ledger, db.escrow_transactions,
       db.efris_tax_records, db.tax_postings, db.audit_logs, db.outbox, db.meta,
       db.crate_deposits, db.loyalty_ledger, db.warranty_records, db.trade_ins,
+      db.core_ledger_entries,
     ],
     async () => {
       receiptNo = await nextReceiptNo(seqKey, branch.code, branch.id);
@@ -994,11 +1020,26 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
       for (const m of movements) m.note = `Sale ${receiptNo}`;
       for (const d of deposits) d.receipt_no = receiptNo;
 
+      // The core ledger rows quote the receipt the customer is holding, so they
+      // are built here — the receipt number only exists inside this transaction.
+      coreEntries =
+        input.parked || coreLines.length === 0
+          ? []
+          : buildCoreEntries({
+              ctx,
+              saleId,
+              receiptNo,
+              customer: customer ? { id: customer.id, name: customer.name, phone: customer.phone } : null,
+              at,
+              lines: coreLines,
+            });
+
       await db.sales.put(sale);
       await db.sale_items.bulkPut(items);
       if (payments.length) await db.payments.bulkPut(payments);
       // A parked sale reserves nothing, so it holds no deposit either.
       if (deposits.length && !input.parked) await db.crate_deposits.bulkPut(deposits);
+      if (coreEntries.length) await db.core_ledger_entries.bulkPut(coreEntries);
       if (movements.length) await db.stock_movements.bulkPut(movements);
       if (batchWrites.length) await db.stock_batches.bulkPut(batchWrites);
       for (const lvl of levelsUpdated) {
@@ -1133,6 +1174,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
           outbox("loyalty_ledger", row.id, row),
         ),
         ...warrantyRows.map((row) => outbox("warranty_records", row.id, row)),
+        ...coreEntries.map((row) => outbox("core_ledger_entries", row.id, row)),
         ...(tradeInState.ticket ? [outbox("trade_ins", tradeInState.ticket.id, tradeInState.ticket)] : []),
         ...(escrow ? [outbox("escrow_transactions", escrow.id, escrow)] : []),
         ...(input.parked ? [] : [outbox("efris_tax_records", efris.id, efris)]),
@@ -1151,6 +1193,8 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     payments,
     total,
     depositTotal,
+    coreTotal,
+    coreEntries,
     change,
     creditEntry,
     escrow,
@@ -1190,6 +1234,8 @@ export type VoidedSale = {
   warrantiesVoided: number;
   /** Trade-in credits freed to be spent again. */
   tradeInsReleased: number;
+  /** Core deposits released — no payout, because the void refunds the bill. */
+  coresReleased: number;
 };
 
 /**
@@ -1343,6 +1389,12 @@ export async function voidSale(input: VoidSaleInput): Promise<VoidedSale> {
       sync_status: "pending" as const,
     }));
 
+  // ---- cores: the part was never really sold, so its deposit was never held.
+  // Nothing is paid out here: the void's own refund returns the bill, and the
+  // drawer must not count the same money twice.
+  const soldCores = await db.core_ledger_entries.where("sale_id").equals(sale.id).toArray();
+  const releasedCores = releaseCoreEntriesForVoid(soldCores, reason, at);
+
   // ---- loyalty: take back what was earned, give back what was spent
   let loyaltyRows: LoyaltyLedger[] = [];
   if (sale.customer_id) {
@@ -1436,7 +1488,7 @@ export async function voidSale(input: VoidSaleInput): Promise<VoidedSale> {
     [
       db.sales, db.stock_levels, db.stock_movements, db.tax_postings, db.customers_credit_ledger,
       db.crate_deposits, db.loyalty_ledger, db.audit_logs, db.outbox,
-      db.warranty_records, db.trade_ins,
+      db.warranty_records, db.trade_ins, db.core_ledger_entries,
     ],
     async () => {
       await db.sales.put(nextSale);
@@ -1450,6 +1502,7 @@ export async function voidSale(input: VoidSaleInput): Promise<VoidedSale> {
       if (loyaltyRows.length) await db.loyalty_ledger.bulkPut(loyaltyRows);
       if (voidedWarranties.length) await db.warranty_records.bulkPut(voidedWarranties);
       if (releasedTickets.length) await db.trade_ins.bulkPut(releasedTickets);
+      if (releasedCores.length) await db.core_ledger_entries.bulkPut(releasedCores);
       await db.audit_logs.put(audit);
       await db.outbox.bulkAdd([
         outbox("sales", sale.id, nextSale),
@@ -1460,6 +1513,7 @@ export async function voidSale(input: VoidSaleInput): Promise<VoidedSale> {
         ...loyaltyRows.map((row) => outbox("loyalty_ledger", row.id, row)),
         ...voidedWarranties.map((row) => outbox("warranty_records", row.id, row)),
         ...releasedTickets.map((row) => outbox("trade_ins", row.id, row)),
+        ...releasedCores.map((row) => outbox("core_ledger_entries", row.id, row)),
         outbox("audit_logs", auditId, audit),
       ]);
     },
@@ -1479,6 +1533,7 @@ export async function voidSale(input: VoidSaleInput): Promise<VoidedSale> {
     creditReversed,
     warrantiesVoided: voidedWarranties.length,
     tradeInsReleased: releasedTickets.length,
+    coresReleased: releasedCores.length,
   };
 }
 

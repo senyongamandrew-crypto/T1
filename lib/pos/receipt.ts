@@ -10,7 +10,15 @@ import { PAYMENT_LABEL_KEY } from "@/lib/domain";
 import { translate, type Translator, type TranslationKey } from "@/lib/i18n";
 import { formatDate, formatTime, ugxPlain } from "@/lib/format";
 import { withBasePath } from "@/lib/base-path";
-import type { Branch, Business, EfrisRecord, EscrowTransaction, Payment, Sale, SaleItem } from "@/types/domain";
+import type {
+  Branch,
+  Business,
+  EfrisRecord,
+  EscrowTransaction,
+  Payment,
+  Sale,
+  SaleItem,
+} from "@/types/domain";
 
 const WIDTH = 34;
 
@@ -35,6 +43,11 @@ export function receiptText(args: {
   efris?: EfrisRecord | null;
   escrow?: EscrowTransaction | null;
   cashierName?: string;
+  /**
+   * The core promises this bill made. Printed as their own line under the total
+   * so the customer can read what is refundable and by when, not just pay it.
+   */
+  cores?: readonly { core_part_name: string; expected_value_ugx: number; due_date: string }[];
   /** Intl locale for the printed date — the same one the screens use. */
   locale?: string;
   /**
@@ -92,7 +105,24 @@ export function receiptText(args: {
     // has to show both, and the shop's own figures have to reconcile to it.
     out.push(line(t("receipt.netExcl"), ugxPlain(sale.total - sale.tax_total)));
   }
+  // Held money, named as held: the empties and the old part are inside the
+  // total, but neither is a price the shop earned.
+  if ((sale.deposit_total ?? 0) > 0) {
+    out.push(line(t("deposit.cartLine"), ugxPlain(sale.deposit_total ?? 0)));
+  }
+  if ((sale.core_total ?? 0) > 0) {
+    out.push(line(t("core.cartLine"), ugxPlain(sale.core_total ?? 0)));
+  }
   out.push(line(t("receipt.total"), ugxPlain(sale.total)));
+  for (const core of args.cores ?? []) {
+    out.push(`  ${core.core_part_name}`);
+    out.push(
+      line(
+        `  ${t("core.receiptDue", { date: formatDate(core.due_date, args.locale) })}`,
+        ugxPlain(core.expected_value_ugx),
+      ),
+    );
+  }
 
   if (payments.length) {
     out.push(rule());

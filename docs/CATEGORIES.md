@@ -94,7 +94,7 @@ one carries what its day actually needs rather than a duka's defaults:
 | Restaurant / café & bar | table tabs, prep/spoilage log, fast PIN switch | Tabs settle at the end, the kitchen writes off what it did not sell |
 | Butchery / bakery & fresh produce | weight selling, pack sizes, expiry, prep/spoilage | Cut to order by the kilo, dated the morning it was weighed |
 | Electronics / phones & accessories | IMEI/serial, expiry, scanner, warranty registration, trade-in valuation | Every box has a serial, a warranty record is issued at checkout and looked up by that serial later, and the old phone a customer hands over becomes stock at its appraised cost |
-| Auto parts / spare parts & tyres | vehicle compatibility, customer credit, scanner | "Does it fit a 2011 Premio?" — and the mechanic buys on account |
+| Auto parts / spare parts & tyres | vehicle compatibility, customer credit, scanner, core exchange ledger | "Does it fit a 2011 Premio?" — the mechanic buys on account, and the old alternator's deposit is held until he brings it back |
 | Stationery / bookshop & printing | service tickets, scanner, pack sizes | A book is stock, a photocopy is a service sold per page |
 | Cosmetics / beauty supply & perfumery | pack sizes, expiry, scanner, tester tracking | Shade, scent and size are packs of one product; skincare has a date, and the counter tester is not theft |
 | Liquor store / depot & wines & spirits | crate deposits, cold & bar pricing, pack sizes, fast PIN switch | Single bottle or crate, cold from the chiller or warm to carry, and the empties come back |
@@ -155,7 +155,33 @@ that hides nothing is worse than no switch, because the owner pays for a promise
 the till cannot keep. The parts that map cleanly do exist and are gated — the
 scanner, pack sizes, weight units, expiry/batch, credit tabs, tickets, crate
 deposits, cold & bar pricing, tester tracking, commission, the float, warranty
-registration and trade-in valuation.
+registration, trade-in valuation and the core exchange ledger.
+
+### Core exchange — the money held for an old part
+
+An alternator is sold with a **core charge**: the mechanic pays a deposit on the
+old one he is about to replace, and the shop gives it back when the part comes
+through the door. That money is a **liability**, not a price and not revenue —
+and it is chased by a person on a clock, which is why it is a record with a due
+date rather than a discount.
+
+So a core is a rule on the product plus a row per bill (`lib/core-exchange/ledger.ts`):
+
+| Rule | How it is kept |
+| --- | --- |
+| The rule is the product's promise | `core_deposit_rules`: a value per unit, a window in days (1–365) and the condition notes ("complete, not cracked, no cut wires"). One live rule per product |
+| The bill carries it apart | A core-carrying line adds a separate **Refundable Core Deposit** line, and `sales.core_total` holds the sum. `subtotal` stays the goods, so no sales report ever counts a held deposit as trading |
+| One promise per bill line | `core_ledger_entries`: who owes which part, how many, by when, and the deposit held (`unit_value_ugx × qty_owed`). Three alternators are one row, because the mechanic returns them together |
+| A return pays its share, to the shilling | `refundFor` splits the deposit across the units owed and the last core takes the remainder. The refund is a `payments` row with `direction: "out"`, so the cash-up sees cash leave the drawer and MoMo is matched like any other rail |
+| The part becomes stock | The returned unit enters a **Scrap / Rebuild** product for that part at zero cost (the deposit is not its price), one bucket per part, with a `return_in` movement |
+| Keeping it is a signed act | Past `due_date` the board offers **Keep deposit**, which needs an Owner/Manager PIN, writes `FORFEITED` and recognises `forfeited_ugx` as income. The Ledgers expense view reads those rows as income, not as a new payment |
+| A void holds nothing | Voiding the bill settles its open cores as `REFUNDED` with no payout — the bill's own refund already returned the money |
+| Nothing is deleted | Returned, refunded and forfeited rows stay readable, so "what did we keep in cores last quarter" is a sum, not a memory |
+
+The switch is `core_exchange_ledger` (recommended for `auto_parts`, optional for
+`carwash_garage` and the custom shop). Off, the product form hides the rule
+panel, the till stops charging a core, and the Operations tab disappears — every
+deposit already held keeps its window and can still be returned from the row.
 
 ### Shelf locations — where the thing actually is
 

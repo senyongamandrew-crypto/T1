@@ -112,6 +112,11 @@ export function CartPanel({
                         · +{ugxPlain((line.deposit ?? 0) * line.quantity)}
                       </span>
                     )}
+                    {(line.core ?? 0) > 0 && (
+                      <span className="tabular text-brand-ink">
+                        · {t("core.cartChip")} +{ugxPlain((line.core ?? 0) * line.quantity)}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -187,6 +192,13 @@ export function CartPanel({
           <div className="flex items-center justify-between text-[11px] text-muted-foreground">
             <span>{t("deposit.cartLine")}</span>
             <span className="tabular">{ugx(totals.deposit)}</span>
+          </div>
+        )}
+        {/* Held, not earned: the old part comes back or the manager keeps it. */}
+        {totals.core > 0 && (
+          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+            <span>{t("core.cartLine")}</span>
+            <span className="tabular">{ugx(totals.core)}</span>
           </div>
         )}
         <div className="flex items-center justify-between text-[11px] text-muted-foreground">

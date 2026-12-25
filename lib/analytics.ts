@@ -35,6 +35,7 @@ export function isToday(value: string, now = new Date()) {
 }
 
 export type SalesSummary = {
+  /** Trading revenue: the goods, net of money the shop is only holding. */
   total: number;
   count: number;
   cost: number;
@@ -42,10 +43,19 @@ export type SalesSummary = {
   discount: number;
   grossProfit: number;
   avgTicket: number;
+  /**
+   * Refundable empties and cores inside the bills — a liability, not a sale.
+   * Reported beside the total so a shop can see both without adding them.
+   */
+  held: number;
 };
 
 export function summarise(sales: Sale[]): SalesSummary {
-  const total = sales.reduce((s, x) => s + x.total, 0);
+  // A deposit or a core is the customer's money until the empty or the old part
+  // comes back. Counting it as trading would inflate every margin on the home
+  // screen, so it is taken out here and reported separately.
+  const held = sales.reduce((s, x) => s + (x.deposit_total ?? 0) + (x.core_total ?? 0), 0);
+  const total = sales.reduce((s, x) => s + x.total, 0) - held;
   const cost = sales.reduce((s, x) => s + x.cost_total, 0);
   const tax = sales.reduce((s, x) => s + x.tax_total, 0);
   const discount = sales.reduce((s, x) => s + x.discount_total, 0);
@@ -59,6 +69,7 @@ export function summarise(sales: Sale[]): SalesSummary {
     // separately so the Owner sees the real shop margin.
     grossProfit: total - cost,
     avgTicket: sales.length ? Math.round(total / sales.length) : 0,
+    held,
   };
 }
 

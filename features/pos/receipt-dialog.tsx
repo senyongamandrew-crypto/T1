@@ -53,6 +53,7 @@ export function ReceiptDialog({
       payments: result.payments,
       escrow: result.escrow,
       efris,
+      cores: result.coreEntries,
       cashierName: staff?.full_name ?? result.sale.served_by_name,
       locale: intlLocale,
       t,
@@ -137,11 +138,23 @@ export function ReceiptDialog({
 
           <div className="my-1.5 border-t border-dashed border-black/40" />
           <Row label={t("common.subtotal")} value={ugxPlain(result.sale.subtotal)} />
+          {(result.sale.deposit_total ?? 0) > 0 && (
+            <Row label={t("deposit.cartLine")} value={ugxPlain(result.sale.deposit_total ?? 0)} />
+          )}
+          {result.coreTotal > 0 && (
+            <Row label={t("core.cartLine")} value={ugxPlain(result.coreTotal)} />
+          )}
           <Row label={t("receipt.vatIncluded")} value={ugxPlain(result.sale.tax_total)} />
           <div className="flex justify-between text-[12px] font-bold">
             <span>{t("receipt.total")}</span>
             <span>{ugxPlain(result.sale.total)}</span>
           </div>
+
+          {result.coreEntries.map((core) => (
+            <div key={core.id} className="mt-0.5 text-[10px]">
+              {core.core_part_name} · {t("core.receiptDue", { date: fmt.date(core.due_date) })}
+            </div>
+          ))}
 
           {result.payments.length > 0 && (
             <>

@@ -5,7 +5,8 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { getDb } from "@/lib/db";
 import { creditState, isToday } from "@/lib/analytics";
 import { buildDebtors, summariseDebtors, type Debtor } from "@/lib/ledgers/debtors";
-import type { Customer, Expense, MomoMessage, Payment, Sale } from "@/types/domain";
+import { summariseCores } from "@/lib/core-exchange/ledger";
+import type { CoreLedgerEntry, Customer, Expense, MomoMessage, Payment, Sale } from "@/types/domain";
 
 export type LedgersData = {
   debtors: Debtor[];
@@ -26,6 +27,21 @@ export type LedgersData = {
   balances: Map<string, number>;
   lastPayments: Payment[];
   seedPending: MomoMessage | null;
+  /**
+   * Core deposits: money still held for parts that have not come back, and the
+   * deposits kept as income once their window closed.
+   */
+  cores: {
+    heldUgx: number;
+    unitsOut: number;
+    openCount: number;
+    overdueCount: number;
+    /** Recognised this month — forged income, not a new payment. */
+    forfeitedMonth: number;
+    forfeitedAll: number;
+    /** The kept deposits themselves, newest first, for the income strip. */
+    kept: CoreLedgerEntry[];
+  };
 };
 
 export function useLedgersData(
@@ -39,13 +55,14 @@ export function useLedgersData(
     const now = new Date();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
 
-    const [customers, entries, momo, expenses, sales, payments] = await Promise.all([
+    const [customers, entries, momo, expenses, sales, payments, coreRows] = await Promise.all([
       db.customers.where("business_id").equals(businessId).toArray(),
       db.customers_credit_ledger.where("business_id").equals(businessId).toArray(),
       db.momo_parsed_messages.where("business_id").equals(businessId).toArray(),
       db.expenses.where("branch_id").equals(branchId).toArray(),
       db.sales.where("branch_id").equals(branchId).toArray(),
       db.payments.where("branch_id").equals(branchId).toArray(),
+      db.core_ledger_entries.where("branch_id").equals(branchId).toArray(),
     ]);
 
     const states = creditState(entries, now.getTime());
@@ -91,6 +108,26 @@ export function useLedgersData(
       customers,
       balances: new Map([...states.entries()].map(([id, state]) => [id, state.balance])),
       lastPayments: [...payments].sort((a, b) => b.paid_at.localeCompare(a.paid_at)),
+      cores: (() => {
+        const alive = coreRows.filter((row) => row.deleted_at === null);
+        const summary = summariseCores(alive, now.toISOString());
+        const kept = alive
+          .filter((row) => row.status === "FORFEITED")
+          .sort((a, b) => (b.forfeited_at ?? "").localeCompare(a.forfeited_at ?? ""));
+        return {
+          heldUgx: summary.heldUgx,
+          unitsOut: summary.unitsOut,
+          openCount: summary.openCount,
+          overdueCount: summary.overdueCount,
+          forfeitedMonth: kept
+            .filter(
+              (row) => new Date(row.forfeited_at ?? row.updated_at).getTime() >= monthStart,
+            )
+            .reduce((sum, row) => sum + (row.forfeited_ugx ?? 0), 0),
+          forfeitedAll: kept.reduce((sum, row) => sum + (row.forfeited_ugx ?? 0), 0),
+          kept,
+        };
+      })(),
       seedPending: sortedMomo.find((m) => m.status === "parsed" || m.status === "needs_review") ?? null,
     };
   }, [businessId, branchId]);

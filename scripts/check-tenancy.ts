@@ -105,6 +105,10 @@ async function main() {
     // Kamwokya till charges is the same one the Kikuubo till charges, and URA is
     // owed on the business, not on the counter.
     "tax_rules",
+    // A core rule hangs on the product, and a product is the business's: the
+    // alternator at Nakawa and the one at Kikuubo are the same part with the
+    // same deposit. The *entries* are per branch, because money is.
+    "core_deposit_rules",
   ]);
 
   const missingBusiness: string[] = [];
