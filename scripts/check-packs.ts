@@ -91,6 +91,29 @@ ok(
   "Add/Edit Product uses PackEditor",
   /from "\.\/pack-editor"/.test(productSheet) && /<PackEditor/.test(productSheet),
 );
+ok(
+  "the pack editor sits *inside* the stock-cost row, not in a second box",
+  /bulk-pack/.test(productSheet) &&
+    /prod\.costTitle/.test(productSheet) &&
+    productSheet.indexOf("prod.costTitle") < productSheet.indexOf("bulk-pack"),
+);
+ok(
+  "there is only one pack control on that screen",
+  (productSheet.match(/<PackEditor/g) ?? []).length === 1,
+);
+ok(
+  "no separate Quick Pack panel survives",
+  !/pack\.quick/.test(productSheet) && !/Quick pack/.test(productSheet),
+);
+ok(
+  "the stock-cost row is not a fixed ladder <select>",
+  !/value=\{bulkMultiplier\}/.test(productSheet) && !/setBulkMultiplier/.test(productSheet),
+);
+ok(
+  "the pieces in that row drive the arithmetic",
+  /const bulkPieces = packPieces\(bulkPack\)/.test(productSheet) &&
+    /const bulkMultiplier = bulkPieces > 0 \? bulkPieces : 1/.test(productSheet),
+);
 ok("Stock Intake uses PackEditor", /from "\.\/pack-editor"/.test(intakeSheet) && /<PackEditor/.test(intakeSheet));
 ok(
   "neither screen hand-rolls a second package <select>",
@@ -127,6 +150,14 @@ ok(
   "cost per piece is shown live, from the brand token",
   /pack\.costPerPc/.test(editor) && /text-brand/.test(editor),
 );
+ok(
+  "the preview row prints the pack as it will be saved",
+  /packName\(value\.label/.test(editor),
+);
+ok(
+  "the selected option itself reads like the pack while typing",
+  /currentKey/.test(editor) && /<option value="current">/.test(editor),
+);
 
 section("Saving the pack on the product");
 
@@ -154,8 +185,16 @@ ok(
   /multiplier: Math\.max\(1, packPieces\(line\.pack\)/.test(intakeSheet),
 );
 ok(
-  "Add/Edit Product adds the pack to the ladder",
-  /addPackFromEditor/.test(productSheet) && /retailForPack\(prev, pieces/.test(productSheet),
+  "editing the pieces renames the ladder rung in place",
+  /packEdit\(/.test(productSheet) && /kind === "rename"/.test(productSheet),
+);
+ok(
+  "a pack the ladder does not hold is added when picked",
+  /kind === "add"/.test(productSheet) && /retailForPack\(prev, edit\.pieces/.test(productSheet),
+);
+ok(
+  "nothing hardcodes a 100-piece carton as the default",
+  !/packFromPreset\("crate"\)/.test(productSheet) && !/setBulkMultiplier/.test(productSheet),
 );
 
 section("Tokens, not hexes");

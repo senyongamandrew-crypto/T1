@@ -27,18 +27,11 @@ import { useFeature } from "@/lib/hooks/use-features";
 import { useLiveQuery } from "dexie-react-hooks";
 import { getDb } from "@/lib/db";
 import type { ProductCondition, WarrantyPolicy } from "@/types/domain";
-import { ugxPlain } from "@/lib/format";
+import { ugxExact, ugxPlain } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { marginPct } from "@/lib/inventory/costing";
-import { packLabelForSave, packName, retailForPack } from "@/lib/inventory/packs";
-import {
-  PackEditor,
-  packError,
-  packFromPreset,
-  packFromUnit,
-  packPieces,
-  type PackValue,
-} from "./pack-editor";
+import { packEdit, piecesProblem, retailForPack } from "@/lib/inventory/packs";
+import { PackEditor, packFromUnit, packPieces, type PackChangeSource, type PackValue } from "./pack-editor";
 import { COST_SCALE } from "@/lib/inventory/units";
 import {
   UNIT_PRESETS,
@@ -162,15 +155,19 @@ export function ProductSheet({
   const [baseUnit, setBaseUnit] = React.useState<ProductUnit>("pcs");
   const [rungs, setRungs] = React.useState<DraftRung[]>([]);
   /**
-   * The pack dropdown above the ladder. Started on the product's own default
-   * pack when editing, on a carton when adding, and free to be re-typed: the
-   * "Carton (24 pcs)" a shop buys in is one field away from the "Carton (100 pcs)"
-   * the preset offers.
+   * The pack the shop *buys in* — the one "what this stock cost" is the price of.
+   *
+   * It is one ladder rung, and this row is that rung's editor: the name, the
+   * pieces and the money all live here. Nothing is assumed about what a carton
+   * holds — 6, 10, 12, 24, 30, 100 or any whole number the owner types.
    */
-  const [packDraft, setPackDraft] = React.useState<PackValue>(() => packFromPreset("crate"));
-  const [packTouched, setPackTouched] = React.useState(false);
+  const [bulkPack, setBulkPack] = React.useState<PackValue>(() =>
+    packFromUnit({ unit_name: "Single Piece", base_unit_multiplier: 1 }),
+  );
+  /** Which rung the row is describing. Every edit to the row edits that rung. */
+  const [bulkRungKey, setBulkRungKey] = React.useState<string | null>(null);
+  const [bulkPackTouched, setBulkPackTouched] = React.useState(false);
   const [bulkCost, setBulkCost] = React.useState("");
-  const [bulkMultiplier, setBulkMultiplier] = React.useState(1);
   const [marginTarget, setMarginTarget] = React.useState(20);
   const [reorder, setReorder] = React.useState(10);
   const [expiryTracked, setExpiryTracked] = React.useState(false);
@@ -316,7 +313,10 @@ export function ProductSheet({
       setPreset("piece_pack_carton");
       setBaseUnit(shape.base);
       setRungs(rows);
-      setBulkMultiplier(rows[rows.length - 1]?.base_unit_multiplier ?? 1);
+      const lastRow = rows[rows.length - 1];
+      setBulkPack(packFromUnit({ unit_name: lastRow.unit_name, base_unit_multiplier: lastRow.base_unit_multiplier }));
+      setBulkRungKey(lastRow.key);
+      setBulkPackTouched(false);
       setReorder(10);
       setExpiryTracked(false);
       setServing(defaultServing());
@@ -324,8 +324,6 @@ export function ProductSheet({
       savedDeposit.current = 0;
       setDepositUgx("");
       setOpeningRung(shape.rows[0]?.base_unit_multiplier ?? 1);
-      setPackDraft(packFromPreset("crate"));
-      setPackTouched(false);
       setCondition("new");
       setPolicyId("");
       savedCore.current = null;
@@ -396,7 +394,17 @@ export function ProductSheet({
         (max, u) => (u.base_unit_multiplier > max ? u.base_unit_multiplier : max),
         1,
       );
-      setBulkMultiplier(biggest);
+      const biggestUnit = draft.units.reduce(
+        (max, u) => (u.base_unit_multiplier > max.base_unit_multiplier ? u : max),
+        draft.units[0],
+      );
+      if (biggestUnit) {
+        setBulkPack(
+          packFromUnit({ unit_name: biggestUnit.unit_name, base_unit_multiplier: biggestUnit.base_unit_multiplier }),
+        );
+        setBulkRungKey(biggestUnit.id);
+      }
+      setBulkPackTouched(false);
       // Open the margin table on the cost the shelf already carries, so an edit
       // starts from the truth instead of from an empty box.
       const level = data.rows.find((r) => r.product.id === productId);
@@ -407,14 +415,6 @@ export function ProductSheet({
           draft.units[0]?.base_unit_multiplier ??
           1,
       );
-      // Start the pack editor on what this product already sells as its default.
-      const startUnit = draft.units.find((u) => u.is_default_sale_unit) ?? draft.units[0];
-      setPackDraft(
-        startUnit
-          ? packFromUnit({ unit_name: startUnit.unit_name, base_unit_multiplier: startUnit.base_unit_multiplier })
-          : packFromPreset("crate"),
-      );
-      setPackTouched(false);
       setLoading(false);
     })();
     return () => {
@@ -425,6 +425,16 @@ export function ProductSheet({
   }, [open, productId]);
 
   /* -------------------------------------------------- cost per base unit */
+
+  /**
+   * The pieces in the pack on screen. `0` means the owner has emptied the box
+   * mid-typing: the arithmetic below holds at 1 so nothing divides by zero, but
+   * every figure that depends on it is withheld until a real count is back.
+   */
+  const bulkPieces = packPieces(bulkPack);
+  const bulkMultiplier = bulkPieces > 0 ? bulkPieces : 1;
+  const bulkCostNum = Math.max(0, Math.round(Number(bulkCost) || 0));
+
   const baseCostMicros = React.useMemo(() => {
     const cost = Number(bulkCost);
     if (!Number.isFinite(cost) || cost <= 0 || bulkMultiplier <= 0) return 0;
@@ -454,14 +464,6 @@ export function ProductSheet({
     );
   }, [baseCostMicros, marginTarget]);
 
-  const bulkOptions = React.useMemo(() => {
-    const seen = new Set<number>();
-    return rungs
-      .filter((r) => r.base_unit_multiplier >= 1)
-      .filter((r) => (seen.has(r.base_unit_multiplier) ? false : seen.add(r.base_unit_multiplier)))
-      .sort((a, b) => b.base_unit_multiplier - a.base_unit_multiplier);
-  }, [rungs]);
-
   const choosePreset = (code: UnitPresetCode) => {
     setPreset(code);
     const shape = rungsFromPreset(code);
@@ -484,7 +486,9 @@ export function ProductSheet({
           })
         : shape.rows;
     setRungs(rows);
-    setBulkMultiplier(shape.rows[shape.rows.length - 1]?.base_unit_multiplier ?? 1);
+    const lastRow = rows[rows.length - 1] ?? shape.rows[shape.rows.length - 1];
+    setBulkPack(packFromUnit({ unit_name: lastRow.unit_name, base_unit_multiplier: lastRow.base_unit_multiplier }));
+    setBulkRungKey(lastRow.key);
     setOpeningRung(shape.rows[0]?.base_unit_multiplier ?? 1);
   };
 
@@ -512,44 +516,80 @@ export function ProductSheet({
   };
 
   /**
-   * Put the pack in the editor onto the ladder.
+   * The one place the pack is set: the row under "what this stock cost".
    *
-   * The fast path is the dropdown: pick "Crate / Carton (24)", press Add, and the
-   * ladder grows a `Crate / Carton (24 pcs)` rung priced at the same shillings a
-   * piece the shop already charges. The slow path is the same two fields typed
-   * by hand for a delivery nobody offers a preset for.
+   * Reading a change by where it came from is the whole trick —
    *
-   * Sizes are unique: a ladder cannot hold two 24s (`validateLadder` refuses it),
-   * so asking for one that exists says so instead of writing a row the database
-   * will reject.
+   *   · **typing the pieces / renaming the pack** redefines the rung this row is
+   *     showing, in place. 100 becomes 24 and the ladder row becomes
+   *     "Carton (24 pcs)" — no second control, no duplicate size, and the cost
+   *     per piece recalculates from the new count immediately.
+   *   · **picking a pack from the dropdown** points the row at that size; if the
+   *     product does not sell it yet, the size is added to the ladder and priced
+   *     at the shillings per piece the shop already charges.
+   *
+   * A size another rung already holds is never created twice (`validateLadder`
+   * would refuse it): the row simply moves to that rung instead.
    */
-  const addPackFromEditor = () => {
-    setPackTouched(true);
-    if (packError(packDraft)) return;
-    const pieces = packPieces(packDraft);
-    if (rungs.some((r) => Math.round(r.base_unit_multiplier) === pieces)) {
-      toast.info(t("pack.exists"));
+  const changeBulkPack = (next: PackValue, source: PackChangeSource) => {
+    setBulkPackTouched(true);
+    setBulkPack(next);
+    if (source === "custom") return; // only revealing the label box
+
+    const pieces = packPieces(next);
+    const edit = packEdit(
+      rungs.map((r) => ({
+        key: r.key,
+        unit_name: r.unit_name,
+        base_unit_multiplier: Math.round(r.base_unit_multiplier),
+        retail_price: r.retail_price,
+      })),
+      bulkRungKey,
+      { label: next.label, pieces },
+      source,
+    );
+
+    if (edit.kind === "rename") {
+      patchRung(edit.key, {
+        unit_name: edit.unit_name,
+        base_unit_multiplier: edit.base_unit_multiplier,
+        // A different pack size is a different price: let the margin table set it.
+        ...(edit.repriced ? { touched: false } : {}),
+      });
       return;
     }
-    const fallbackPerPiece = baseCostMicros > 0 ? Math.ceil((baseCostMicros / COST_SCALE) * 1.25) : 0;
-    setRungs((prev) => [
-      ...prev,
-      {
-        key: newKey(),
-        unit_name: packName(packLabelForSave(packDraft.label), pieces),
-        base_unit_multiplier: pieces,
-        retail_price: retailForPack(prev, pieces, fallbackPerPiece),
-        wholesale_price: null,
-        wholesale_min_qty: null,
-        barcode: null,
-        is_default_sale_unit: false,
-        // Untouched: if a bulk cost is on screen the margin table prices it.
-        touched: false,
-      },
-    ]);
-    // The ladder is no longer one of the five shapes.
-    setPreset("custom");
-    toast.success(t("pack.added"), { description: packName(packLabelForSave(packDraft.label), pieces) });
+
+    if (edit.kind === "select") {
+      const row = rungs.find((r) => r.key === edit.key);
+      if (row) {
+        setBulkRungKey(row.key);
+        setBulkPack(
+          packFromUnit({ unit_name: row.unit_name, base_unit_multiplier: Math.round(row.base_unit_multiplier) }),
+        );
+      }
+      return;
+    }
+
+    if (edit.kind === "add") {
+      const key = newKey();
+      const perPiece = baseCostMicros > 0 ? Math.ceil((baseCostMicros / COST_SCALE) * 1.25) : 0;
+      setRungs((prev) => [
+        ...prev,
+        {
+          key,
+          unit_name: edit.unit_name,
+          base_unit_multiplier: edit.pieces,
+          retail_price: retailForPack(prev, edit.pieces, perPiece),
+          wholesale_price: null,
+          wholesale_min_qty: null,
+          barcode: null,
+          is_default_sale_unit: false,
+          touched: false,
+        },
+      ]);
+      setBulkRungKey(key);
+      setPreset("custom");
+    }
   };
 
   const setDefault = (key: string) => {
@@ -822,100 +862,92 @@ export function ProductSheet({
               ))}
             </div>
             ) : null}
-            {multiPack ? (
-              <div className="mt-2 rounded-lg border border-brand/30 bg-brand/5 p-2">
-                <div className="mb-1.5 flex items-baseline justify-between gap-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wide text-brand">
-                    {t("pack.quick")}
-                  </span>
-                  <span className="text-[10px] text-muted-foreground">{t("pack.quickHint")}</span>
-                </div>
-                <PackEditor
-                  id="product-pack"
-                  value={packDraft}
-                  onChange={setPackDraft}
-                  disabled={isService}
-                  // The bulk cost already answers "what does 24 cost?" — show it.
-                  packageCost={
-                    baseCostMicros > 0 && packPieces(packDraft) > 0
-                      ? (baseCostMicros / COST_SCALE) * packPieces(packDraft)
-                      : null
-                  }
-                  showError={packTouched}
-                  // The ladder is already on screen; the dropdown names it too.
-                  productPacks={rungs
-                    .filter((r) => Math.round(r.base_unit_multiplier) >= 1)
-                    .map((r) => ({ label: r.unit_name.replace(/\(\s*\d+\s*(?:pcs|pieces)?\s*\)/gi, "").trim() || r.unit_name, pieces: Math.round(r.base_unit_multiplier) }))}
-                  action={
-                    <Button
-                      type="button"
-                      variant="brand"
-                      size="sm"
-                      disabled={isService}
-                      onClick={addPackFromEditor}
-                      className="h-8 min-h-8 px-2.5 text-[11.5px]"
-                    >
-                      <Plus className="size-3.5" /> {t("pack.add")}
-                    </Button>
-                  }
-                />
-              </div>
-            ) : null}
             <p className="mt-1 text-[10.5px] leading-snug text-muted-foreground">{t("prod.baseHint")}</p>
           </div>
 
           {/* bulk cost ------------------------------------------------- */}
-          <div className="flex flex-wrap items-end gap-2 border-t pt-3">
-            <label className="block min-w-[150px] flex-1">
-              <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                {t("prod.costTitle")}
-              </span>
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-semibold text-muted-foreground">UGX</span>
+          {/* what this stock cost — one row, one pack, one answer ---------- */}
+          <div className="border-t pt-3">
+            <div className="flex flex-wrap items-end gap-1.5">
+              <label className="block min-w-[104px] flex-[2]" htmlFor="bulk-cost">
+                <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+                  {t("prod.costTitle")}
+                </span>
+                <div className="flex h-11 items-center gap-1 rounded-lg border border-input bg-field px-2 focus-within:border-brand">
+                  <span className="text-[10px] font-semibold text-muted-foreground">UGX</span>
+                  <input
+                    id="bulk-cost"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={bulkCost}
+                    onChange={(e) => setBulkCost(e.target.value.replace(/[^\d]/g, "").slice(0, 9))}
+                    placeholder="150000"
+                    className="min-w-0 flex-1 bg-transparent text-[15px] font-bold tabular text-foreground outline-none placeholder:text-muted-foreground/60"
+                  />
+                </div>
+              </label>
+
+              {/*
+                The pack this money bought — named and counted *here*, in the row
+                that divides by it. Editing 100 to 24 renames the ladder row to
+                "Carton (24 pcs)" and the cost per piece recalculates as you type.
+              */}
+              <div className="min-w-[176px] flex-[3]">
+                <PackEditor
+                  id="bulk-pack"
+                  compact
+                  value={bulkPack}
+                  onChange={changeBulkPack}
+                  disabled={isService}
+                  productPacks={rungs
+                    .filter((r) => Math.round(r.base_unit_multiplier) >= 1)
+                    .map((r) => ({
+                      label: r.unit_name.replace(/\(\s*\d+\s*(?:pcs|pieces)?\s*\)/gi, "").trim() || r.unit_name,
+                      pieces: Math.round(r.base_unit_multiplier),
+                    }))}
+                  showError={bulkPackTouched && piecesProblem(bulkPack.pieces) !== null}
+                />
+              </div>
+            </div>
+
+            <div className="mt-2 flex flex-wrap items-end justify-between gap-2">
+              <div className="min-w-[132px]">
+                <p className="text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
+                  {t("prod.costPerBase", { unit: baseUnit })}
+                </p>
+                <p
+                  className={cn(
+                    "text-[15px] font-bold tabular",
+                    baseCostMicros > 0 && bulkPieces > 0 ? "text-brand" : "text-muted-foreground",
+                  )}
+                >
+                  {baseCostMicros > 0 && bulkPieces > 0
+                    ? ugxExact(baseCostMicros / COST_SCALE, baseUnit === "g" || baseUnit === "ml" ? 4 : 2)
+                    : "—"}
+                </p>
+                {bulkCostNum > 0 && bulkPieces > 0 ? (
+                  // The division, shown: 150,000 / 24 = 6,250 a piece.
+                  <p className="text-[9.5px] tabular text-muted-foreground">
+                    {ugxPlain(bulkCostNum)} ÷ {bulkPieces}
+                  </p>
+                ) : null}
+              </div>
+              <label className="block w-20" htmlFor="bulk-margin">
+                <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+                  {t("prod.targetMargin")}
+                </span>
                 <Input
+                  id="bulk-margin"
                   type="number"
                   inputMode="numeric"
                   min={0}
-                  step={100}
-                  value={bulkCost}
-                  onChange={(e) => setBulkCost(e.target.value)}
-                  placeholder="180000"
-                  className="tabular"
+                  max={90}
+                  value={marginTarget}
+                  onChange={(e) => setMarginTarget(Number(e.target.value) || 0)}
+                  className="h-11 tabular"
                 />
-                <select
-                  value={bulkMultiplier}
-                  onChange={(e) => setBulkMultiplier(Number(e.target.value))}
-                  className="h-11 shrink-0 rounded-lg border border-input bg-card px-1.5 text-[11.5px] font-semibold"
-                >
-                  {bulkOptions.map((r) => (
-                    <option key={r.base_unit_multiplier} value={r.base_unit_multiplier}>
-                      {r.unit_name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </label>
-            <div className="w-20">
-              <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                {t("prod.targetMargin")}
-              </span>
-              <Input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={90}
-                value={marginTarget}
-                onChange={(e) => setMarginTarget(Number(e.target.value) || 0)}
-                className="tabular"
-              />
-            </div>
-            <div className="min-w-[110px] pb-1 text-right">
-              <p className="text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
-                {t("prod.costPerBase", { unit: baseUnit })}
-              </p>
-              <p className="text-[13px] font-bold tabular">
-                {baseCostMicros > 0 ? `UGX ${(baseCostMicros / COST_SCALE).toFixed(4)}` : "—"}
-              </p>
+              </label>
             </div>
           </div>
 
@@ -1470,7 +1502,7 @@ export function ProductSheet({
           </Button>
           <Button
             onClick={() => void submit()}
-            disabled={busy || loading || name.trim().length < 2 || !ladderValid || !servingValid}
+            disabled={busy || loading || name.trim().length < 2 || !ladderValid || !servingValid || bulkPieces < 1}
             className="gap-1.5"
           >
             <Package className="size-4" />

@@ -187,3 +187,68 @@ export function packOnLadder(
 ): boolean {
   return ladder.some((r) => r.base_unit_multiplier === Math.max(1, Math.round(pieces)));
 }
+
+/* -------------------------------------------------------------------------- */
+/* One row, one pack: deciding what an edit does to the ladder                */
+/* -------------------------------------------------------------------------- */
+
+/** The slice of a ladder row this module reasons about. */
+export type LadderRung = {
+  key: string;
+  unit_name: string;
+  base_unit_multiplier: number;
+  retail_price: number;
+};
+
+/** What editing the pack row should do to the product's ladder. */
+export type PackEdit =
+  | { kind: "none" }
+  | {
+      kind: "rename";
+      key: string;
+      unit_name: string;
+      base_unit_multiplier: number;
+      /** True when the size changed, so the price has to follow the new pack. */
+      repriced: boolean;
+    }
+  | { kind: "select"; key: string }
+  | { kind: "add"; unit_name: string; pieces: number };
+
+/**
+ * Decide what the owner's edit means.
+ *
+ * The distinction is the whole reason this is a function and not four lines of
+ * JSX: **typing** in the row redefines the pack already on screen (100 -> 24
+ * renames that rung), while **picking** a pack from the dropdown points the row
+ * at a size — selecting it when the product already sells it, adding it when the
+ * delivery introduced something new.
+ *
+ * Two refusals keep the ladder honest:
+ *   · a rename onto a size another rung already holds is skipped rather than
+ *     written — the database refuses duplicate sizes, and half-typed numbers
+ *     ("1" on the way to "12") pass through such sizes constantly;
+ *   · a rename with nothing selected does nothing, because there is no row to
+ *     rename yet.
+ */
+export function packEdit(
+  rungs: readonly LadderRung[],
+  currentKey: string | null,
+  next: { label: string; pieces: number; code?: string | null },
+  source: "pieces" | "label" | "preset",
+): PackEdit {
+  const pieces = Math.max(0, Math.round(next.pieces));
+  if (pieces < 1) return { kind: "none" };
+  const name = packName(packLabelForSave(next.label), pieces);
+  const sameSize = (r: LadderRung) => Math.round(r.base_unit_multiplier) === pieces;
+  const existing = rungs.find(sameSize);
+
+  if (source === "pieces" || source === "label") {
+    if (!currentKey) return { kind: "none" };
+    const clash = rungs.some((r) => r.key !== currentKey && sameSize(r));
+    if (clash) return { kind: "none" };
+    return { kind: "rename", key: currentKey, unit_name: name, base_unit_multiplier: pieces, repriced: source === "pieces" };
+  }
+
+  if (existing) return { kind: "select", key: existing.key };
+  return { kind: "add", unit_name: name, pieces };
+}

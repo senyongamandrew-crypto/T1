@@ -183,3 +183,66 @@ test('a two-word preset saves as one noun: "Crate / Carton" -> "Carton"', async 
   assert.equal(packLabelForSave("  Box  "), "Box");
   assert.equal(packName(packLabelForSave("Crate / Carton"), 24), "Carton (24 pcs)");
 });
+
+test("typing 24 where a carton of 100 stood renames that rung, and reprices it", async () => {
+  const { packEdit } = await import("@/lib/inventory/packs");
+  const rungs = [
+    { key: "a", unit_name: "Single Piece", base_unit_multiplier: 1, retail_price: 1_500 },
+    { key: "b", unit_name: "Carton (100 pcs)", base_unit_multiplier: 100, retail_price: 135_000 },
+  ];
+  const edit = packEdit(rungs, "b", { label: "Carton", pieces: 24 }, "pieces");
+  assert.deepEqual(edit, {
+    kind: "rename",
+    key: "b",
+    unit_name: "Carton (24 pcs)",
+    base_unit_multiplier: 24,
+    repriced: true,
+  });
+  // Renaming only ("Carton" -> "Box") never reprices: the size did not move.
+  assert.deepEqual(packEdit(rungs, "b", { label: "Box", pieces: 100 }, "label"), {
+    kind: "rename",
+    key: "b",
+    unit_name: "Box (100 pcs)",
+    base_unit_multiplier: 100,
+    repriced: false,
+  });
+});
+
+test("a half-typed size never overwrites another pack", async () => {
+  const { packEdit } = await import("@/lib/inventory/packs");
+  const rungs = [
+    { key: "a", unit_name: "Single Piece", base_unit_multiplier: 1, retail_price: 1_500 },
+    { key: "b", unit_name: "Carton (100 pcs)", base_unit_multiplier: 100, retail_price: 135_000 },
+  ];
+  // Typing "1" on the way to "12" must not eat the single-piece rung.
+  assert.deepEqual(packEdit(rungs, "b", { label: "Carton", pieces: 1 }, "pieces"), { kind: "none" });
+  // 12 is free, so the carton may become one.
+  assert.equal(packEdit(rungs, "b", { label: "Dozen", pieces: 12 }, "pieces").kind, "rename");
+});
+
+test("picking a size the ladder holds selects it; a new size is added with its count", async () => {
+  const { packEdit } = await import("@/lib/inventory/packs");
+  const rungs = [
+    { key: "a", unit_name: "Single Piece", base_unit_multiplier: 1, retail_price: 1_500 },
+    { key: "b", unit_name: "Dozen (12 pcs)", base_unit_multiplier: 12, retail_price: 16_200 },
+  ];
+  assert.deepEqual(packEdit(rungs, "a", { label: "Dozen", pieces: 12 }, "preset"), { kind: "select", key: "b" });
+  assert.deepEqual(packEdit(rungs, "a", { label: "Bale", pieces: 30 }, "preset"), {
+    kind: "add",
+    unit_name: "Bale (30 pcs)",
+    pieces: 30,
+  });
+  // "Crate / Carton" is a dropdown word, not a receipt word.
+  assert.deepEqual(packEdit(rungs, "a", { label: "Crate / Carton", pieces: 24 }, "preset"), {
+    kind: "add",
+    unit_name: "Carton (24 pcs)",
+    pieces: 24,
+  });
+});
+
+test("an empty pieces box edits nothing at all", async () => {
+  const { packEdit } = await import("@/lib/inventory/packs");
+  const rungs = [{ key: "b", unit_name: "Carton (100 pcs)", base_unit_multiplier: 100, retail_price: 135_000 }];
+  assert.deepEqual(packEdit(rungs, "b", { label: "Carton", pieces: 0 }, "pieces"), { kind: "none" });
+  assert.deepEqual(packEdit(rungs, null, { label: "Carton", pieces: 24 }, "pieces"), { kind: "none" });
+});
