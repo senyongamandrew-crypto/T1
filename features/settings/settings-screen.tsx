@@ -14,6 +14,7 @@ import { resetDemoData } from "@/lib/db/seed";
 import { useSession } from "@/components/providers/session-provider";
 import { useOutdoor } from "@/components/providers/theme-provider";
 import { useI18n } from "@/lib/i18n/provider";
+import { BusinessMark } from "@/components/shell/brand-mark";
 import { useFormat } from "@/lib/i18n/format";
 import { ROLE_META, USER_ROLES, type UserRole } from "@/lib/domain";
 import { prettyPhone } from "@/lib/format";
@@ -87,9 +88,9 @@ export function SettingsScreen() {
         </header>
         <div className="space-y-2.5 p-3.5">
           <div className="flex items-center gap-3">
-            <span className="flex size-11 items-center justify-center rounded-lg bg-brand-soft text-2xl">
-              {business?.logo_emoji}
-            </span>
+            {/* The same mark the shell uses: an uploaded picture wins, then the
+                symbol, then the Hax tile — never an empty square. */}
+            <BusinessMark business={business ?? null} size={44} className="rounded-lg" />
             <div className="min-w-0">
               <div className="truncate text-[14px] font-bold">{business?.name}</div>
               <div className="truncate text-[11px] text-muted-foreground">{business?.legal_name}</div>

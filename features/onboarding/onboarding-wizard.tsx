@@ -21,6 +21,7 @@ import {
   Store, Trash2, UserPlus, Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
+import { LogoPicker } from "@/components/shared/logo-picker";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -38,8 +39,6 @@ import { normalizePhone, prettyPhone, ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { BusinessCategory, UserRole } from "@/lib/domain";
 import type { LocaleCode } from "@/locales/languages";
-
-const EMOJI_CHOICES = ["🏪", "💊", "🔨", "👗", "📦", "🌱", "🍲", "🛠️", "🧵", "🥤"];
 
 type Draft = {
   name: string;
@@ -291,17 +290,6 @@ function StepProfile({
 }) {
   const { t } = useI18n();
 
-  function pickLogo(file: File | null) {
-    if (!file) return;
-    if (file.size > 200 * 1024) {
-      toast.error(t("err.logoTooBig"));
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => set("logoUrl", String(reader.result));
-    reader.readAsDataURL(file);
-  }
-
   return (
     <section className="space-y-3">
       <StepHeader icon={Building2} title={t("ob.profileTitle")} desc={t("ob.profileDesc")} />
@@ -383,59 +371,14 @@ function StepProfile({
 
       <div className="space-y-1.5">
         <Label>{t("ob.logo")}</Label>
-        <div className="flex items-center gap-2.5 rounded-lg border bg-card p-2.5">
-          <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-brand-soft text-2xl">
-            {draft.logoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={draft.logoUrl} alt="" className="size-full object-cover" />
-            ) : (
-              draft.logoEmoji
-            )}
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap gap-1">
-              {EMOJI_CHOICES.map((e) => (
-                <button
-                  key={e}
-                  type="button"
-                  onClick={() => {
-                    set("logoEmoji", e);
-                    set("logoUrl", null);
-                  }}
-                  className={cn(
-                    "flex size-7 items-center justify-center rounded-md text-base transition-colors",
-                    !draft.logoUrl && draft.logoEmoji === e ? "bg-foreground/10 ring-2 ring-foreground/40" : "hover:bg-muted",
-                  )}
-                  aria-label={t("ob.emoji")}
-                >
-                  {e}
-                </button>
-              ))}
-            </div>
-            <div className="mt-1.5 flex items-center gap-1.5">
-              <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border bg-card px-2 text-[11px] font-semibold">
-                <ImagePlus className="size-3.5" />
-                {t("ob.upload")}
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => pickLogo(e.target.files?.[0] ?? null)}
-                />
-              </label>
-              {draft.logoUrl ? (
-                <button
-                  type="button"
-                  onClick={() => set("logoUrl", null)}
-                  className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-[11px] font-semibold text-muted-foreground hover:bg-muted"
-                >
-                  <Trash2 className="size-3.5" /> {t("ob.remove")}
-                </button>
-              ) : null}
-            </div>
-          </div>
-        </div>
-        <p className="text-[10.5px] leading-snug text-muted-foreground">{t("ob.logoHint")}</p>
+        <LogoPicker
+          emoji={draft.logoEmoji}
+          logoUrl={draft.logoUrl}
+          onChange={({ logoEmoji, logoUrl }) => {
+            set("logoEmoji", logoEmoji);
+            set("logoUrl", logoUrl);
+          }}
+        />
       </div>
     </section>
   );

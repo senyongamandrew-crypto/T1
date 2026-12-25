@@ -17,6 +17,7 @@ import { useI18n } from "@/lib/i18n/provider";
 import { useFormat } from "@/lib/i18n/format";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { LogoPicker } from "@/components/shared/logo-picker";
 import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
@@ -71,6 +72,7 @@ export function BusinessEditor({
     district: business.district ?? "",
     address: business.address ?? "",
     logo_emoji: business.logo_emoji ?? "",
+    logo_url: business.logo_url,
     category: business.category,
     footer: business.settings.receipt_footer ?? "",
   });
@@ -97,6 +99,8 @@ export function BusinessEditor({
           district: form.district.trim() || business.district,
           address: form.address.trim() || null,
           logo_emoji: form.logo_emoji.trim() || business.logo_emoji,
+          // An upload is stored as a data URL; null means "show the symbol".
+          logo_url: form.logo_url,
           category: form.category as Business["category"],
         },
       });
@@ -151,15 +155,18 @@ export function BusinessEditor({
           <Label htmlFor="biz-legal">{t("settings.legalName")}</Label>
           <Input id="biz-legal" value={form.legal_name} onChange={set("legal_name")} className="mt-1" />
         </div>
-        <div>
-          <Label htmlFor="biz-emoji">{t("settings.logo")}</Label>
-          <Input
-            id="biz-emoji"
-            value={form.logo_emoji}
-            onChange={set("logo_emoji")}
-            maxLength={4}
-            className="mt-1 text-center text-lg"
-          />
+        <div className="sm:col-span-2">
+          <Label>{t("settings.logo")}</Label>
+          <div className="mt-1">
+            <LogoPicker
+              id="biz-logo"
+              emoji={form.logo_emoji}
+              logoUrl={form.logo_url}
+              onChange={({ logoEmoji, logoUrl }) =>
+                setForm((f) => ({ ...f, logo_emoji: logoEmoji, logo_url: logoUrl }))
+              }
+            />
+          </div>
         </div>
         <div className="sm:col-span-2">
           <Label htmlFor="biz-address">{t("settings.address")}</Label>
