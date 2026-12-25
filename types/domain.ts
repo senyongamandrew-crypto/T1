@@ -255,6 +255,45 @@ export type Product = SyncColumns & {
   expiry_tracked: boolean;
   emoji: string | null;
   is_active: boolean;
+  /**
+   * How the same bottle is priced depending on how it leaves the shop: warm off
+   * the shelf, cold from the chiller, or opened at the bar. It is a **price
+   * list, not stock**: every condition draws down the one base-piece count, so
+   * a cold soda and a warm soda are the same inventory row.
+   *
+   * Absent or empty means the shop prices one way, which is what every product
+   * that is not a drink does.
+   */
+  serving_prices?: ServingPrice[];
+  /**
+   * Returnable-empty deposit, in UGX **per base piece** (one bottle, one crate
+   * of 24, one gas cylinder). Zero/absent means nothing comes back.
+   *
+   * It is charged only on a warm takeaway line when the drink is priced by
+   * condition — a soda opened at the bar does not leave with a crate.
+   */
+  deposit_ugx?: number;
+};
+
+/** How a drink leaves the shop. Ordered as the till shows the chips. */
+export type ServingCondition = "WARM_TAKEAWAY" | "CHILLED_COUNTER" | "DINE_IN_BAR";
+
+/**
+ * One condition on a product's price list.
+ *
+ * `price_ugx` is per **one base piece** (bottle, sachet, can) — that is what
+ * keeps the stock pool single. `surcharge_ugx` is kept only so the owner can see
+ * the uplift they typed ("+500 cold"); it is derived from the price, never added
+ * to it, so a stale surcharge cannot charge the customer twice.
+ */
+export type ServingPrice = {
+  condition: ServingCondition;
+  /** Whole UGX for one base piece under this condition. */
+  price_ugx: number;
+  /** Price minus the product's default shelf price, for display. */
+  surcharge_ugx: number | null;
+  /** A condition the shop offers today. Off = hidden at the till, kept in data. */
+  is_active: boolean;
 };
 
 export type StockLevel = {
@@ -327,6 +366,11 @@ export type Sale = SyncColumns & {
   balance_due: number;
   payment_status: PaymentStatus;
   cost_total: number;
+  /**
+   * Of `total`, how much is a refundable empty deposit rather than revenue.
+   * Kept apart from `subtotal` so a deposit never inflates the sales figure.
+   */
+  deposit_total?: number;
   note: string | null;
   sale_at: string;
   voided_at: string | null;
@@ -790,6 +834,44 @@ export type StockBatch = SyncColumns & {
 
 /** Historical name — the table was renamed to `stock_batches` in migration 0009. */
 export type ProductBatch = StockBatch;
+
+/* -------------------------------------------------------------------------- */
+/* Returnable empties (crate deposits)                                         */
+/* -------------------------------------------------------------------------- */
+
+export const DEPOSIT_STATUSES = ["held", "refunded"] as const;
+/** `held` = the shop holds the money and waits for the empty; then `refunded`. */
+export type DepositStatus = (typeof DEPOSIT_STATUSES)[number];
+
+/**
+ * One refundable deposit the shop is holding: a crate, a cylinder, a bottle.
+ *
+ * It exists so that money is never silently counted as revenue. The customer
+ * paid `amount_ugx` on top of the goods; when the empty comes back the row
+ * turns `refunded`, and "how much do we owe in empties?" is one sum away.
+ */
+export type CrateDeposit = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  sale_id: string;
+  receipt_no: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  product_id: string;
+  product_name: string;
+  /** Pieces that went out carrying a deposit (1 bottle, 1 crate of 24). */
+  quantity: number;
+  /** UGX per piece, frozen at what the customer was charged. */
+  unit_deposit: number;
+  /** `unit_deposit × quantity` — the money the shop is holding. */
+  amount_ugx: number;
+  status: DepositStatus;
+  held_at: string;
+  refunded_at: string | null;
+  refunded_by: string | null;
+  note: string | null;
+};
 
 /* -------------------------------------------------------------------------- */
 /* Selling units (multi-tier pricing)                                          */

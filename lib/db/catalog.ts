@@ -24,10 +24,13 @@ import { getDb } from "./index";
 import { newId } from "@/lib/utils";
 import { can } from "@/lib/rbac";
 import { COST_SCALE } from "@/lib/inventory/units";
+import { normaliseServingPrices } from "@/lib/pos/serving";
+import { normaliseDepositUgx } from "@/lib/pos/deposits";
 import type {
   Product,
   ProductSellingUnit,
   ProductUnit,
+  ServingPrice,
   StockBatch,
   StockLevel,
   StockMovement,
@@ -326,6 +329,16 @@ export type ProductDraft = {
   expiry_tracked: boolean;
   tax_rate: number;
   vat_class: Product["vat_class"];
+  /**
+   * Warm / chilled / bar prices for a drink. Priced per base piece, so the
+   * ladder above stays the only thing that decides pack sizes.
+   */
+  serving_prices?: ServingPrice[];
+  /**
+   * Refundable empty deposit, UGX per base piece. Zero means nothing comes back;
+   * the form only offers the field while `crate_deposits` is on.
+   */
+  deposit_ugx?: number;
 };
 
 export type OpeningStockDraft = {
@@ -410,6 +423,22 @@ export async function saveProduct(input: SaveProductInput): Promise<SaveProductR
       ? Math.round(derivedCost * def.base_unit_multiplier)
       : (existing?.cost_price ?? 0);
 
+  // The serving price list: cleaned (known conditions, whole shillings, no
+  // duplicates) and refused if an active condition loses money. The shelf cost
+  // per base piece is the comparison — the same number the form shows.
+  const servingPrices = normaliseServingPrices(
+    draft.serving_prices ?? existing?.serving_prices ?? [],
+  );
+  if (derivedCost > 0) {
+    const under = servingPrices.find((row) => row.is_active && row.price_ugx < derivedCost);
+    if (under) {
+      throw new CatalogError(
+        "invalid",
+        `${under.condition} is priced below cost (UGX ${Math.round(derivedCost)} per piece).`,
+      );
+    }
+  }
+
   const product: Product = {
     id: productId,
     business_id: ctx.business_id,
@@ -431,6 +460,8 @@ export async function saveProduct(input: SaveProductInput): Promise<SaveProductR
     // false low-stock warning.
     reorder_level: draft.track_stock === false ? 0 : draft.reorder_level,
     expiry_tracked: draft.expiry_tracked,
+    serving_prices: servingPrices,
+    deposit_ugx: normaliseDepositUgx(draft.deposit_ugx ?? existing?.deposit_ugx ?? 0),
     emoji: draft.emoji?.trim() || null,
     is_active: true,
     sync_status: "pending",

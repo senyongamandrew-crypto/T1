@@ -6,7 +6,7 @@
  * needs and which it merely offers. TypeScript already refuses an unknown key or
  * a missing `Record` entry. This script covers the things a type cannot see:
  *
- *   1. **The counts** — 15 features, 21 categories, no duplicate ids.
+ *   1. **The counts** — 16 features, 21 categories, no duplicate ids.
  *   2. **The presets are readable** — recommended and optional never overlap,
  *      neither list repeats a key, no preset is empty, and the custom/hybrid
  *      shop offers every feature it does not recommend (that is what "custom"
@@ -56,7 +56,7 @@ const ok = (label: string, cond: boolean, detail = "") => {
 const section = (name: string) => console.log(`\n── ${name} ${"─".repeat(Math.max(0, 56 - name.length))}`);
 
 section("The counts");
-ok("exactly 15 features", FEATURE_KEYS.length === 15, `${FEATURE_KEYS.length} features`);
+ok("exactly 16 features", FEATURE_KEYS.length === 16, `${FEATURE_KEYS.length} features`);
 ok("exactly 21 categories", CATEGORY_PRESETS.length === 21, `${CATEGORY_PRESETS.length} categories`);
 ok("the 11 existing trades are still here", [
   "retail",
@@ -93,7 +93,7 @@ ok(
 );
 
 section("Every feature is usable");
-ok("all 15 keys are real feature keys", FEATURE_KEYS.every((key) => isFeatureKey(key)));
+ok("all 16 keys are real feature keys", FEATURE_KEYS.every((key) => isFeatureKey(key)));
 ok(
   "each definition carries its own key",
   FEATURE_LIST.every((feature) => feature.key === FEATURES[feature.key].key),
@@ -339,6 +339,84 @@ ok(
     /laundry_tailoring: "workshop"/.test(settingsCard) &&
     /auto_parts: "hardware"/.test(settingsCard),
 );
+
+section("Cold & bar pricing is a price list, not a switch");
+{
+  const domain = read("types/domain.ts");
+  const engine = code("lib/pos/serving.ts");
+  const catalog = code("lib/db/catalog.ts");
+  const form = code("features/inventory/product-sheet.tsx");
+  const grid = code("features/pos/product-grid.tsx");
+  const pos = code("lib/db/pos.ts");
+  const cart = code("lib/pos/cart.ts");
+
+  ok("the product row carries a price per condition", /serving_prices\?: ServingPrice\[\]/.test(domain));
+  ok(
+    "three conditions, named once",
+    /"WARM_TAKEAWAY"/.test(engine) && /"CHILLED_COUNTER"/.test(engine) && /"DINE_IN_BAR"/.test(engine),
+  );
+  ok(
+    "the product form saves the price list",
+    /serving_prices:/.test(catalog) && /serving_prices: servingOn/.test(form),
+  );
+  ok(
+    "…and refuses a condition priced under cost",
+    /priced below cost/.test(catalog) && /isBelowCost/.test(form),
+  );
+  ok(
+    "the form only shows it behind the switch",
+    /useFeature\("serving_price_tiers"\)/.test(form) && /\{servingOn \?/.test(form),
+  );
+  ok(
+    "the till offers only conditions the shop actually priced",
+    /activeServingPrices\(p\)/.test(grid) && /servingOn/.test(grid),
+  );
+  ok(
+    "a serving line is one base piece, never the default pack",
+    /line\.serving\s*\?\s*null/.test(pos),
+  );
+  ok(
+    "the cart keeps warm and cold apart without inventing a product",
+    /serving\?: ServingCondition \| null/.test(cart) && /serving \? `::\$\{serving\}`/.test(cart),
+  );
+  ok(
+    "nothing writes a per-condition product row or stock level",
+    !/(products|stock_levels)\.add\(/.test(engine) && !/condition.*newId\("prd"\)/.test(engine),
+  );
+  ok(
+    "the docs no longer list it as absent",
+    !/cold-vs-takeaway pricing/i.test(read("docs/CATEGORIES.md")),
+  );
+}
+
+section("A refundable empty has a way back");
+{
+  const form = code("features/inventory/product-sheet.tsx");
+  const pos = code("lib/db/pos.ts");
+  const ledger = code("lib/db/deposits.ts");
+  const sheet = code("features/pos/deposits-sheet.tsx");
+  const screen = code("features/pos/pos-screen.tsx");
+  const schema = code("lib/db/schema.ts");
+  const catalog = code("lib/db/catalog.ts");
+
+  ok("the form asks for a deposit only behind its switch", /useFeature\("crate_deposits"\)/.test(form));
+  ok("the product keeps the amount", /deposit_ugx: normaliseDepositUgx/.test(catalog));
+  ok("a sale writes the held rows in its own transaction", /db\.crate_deposits\.bulkPut/.test(pos));
+  ok("the store exists in the offline schema", /crate_deposits:/.test(schema));
+  ok(
+    "refunding turns the row, never deletes it",
+    /status: "refunded"/.test(ledger) && !/crate_deposits\.delete/.test(ledger),
+  );
+  ok("a second refund is refused, not paid twice", /already_refunded/.test(ledger));
+  ok(
+    "the till carries the way back",
+    /DepositsSheet/.test(screen) && /refundDeposit/.test(sheet),
+  );
+  ok(
+    "the deposit is held money, not revenue",
+    /deposit_total/.test(pos) && /depositLine/.test(pos),
+  );
+}
 
 section("The sales floor asks the gate");
 /**

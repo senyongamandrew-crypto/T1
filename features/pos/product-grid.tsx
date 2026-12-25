@@ -6,9 +6,17 @@ import { useI18n } from "@/lib/i18n/provider";
 import { useFeature } from "@/lib/hooks/use-features";
 import { ugxPlain } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { Category, ProductSellingUnit } from "@/types/domain";
+import type { Category, ProductSellingUnit, ServingCondition } from "@/types/domain";
+import { activeServingPrices } from "@/lib/pos/serving";
 import { shortUnitLabel } from "@/lib/pos/cart";
 import type { PosProduct } from "./use-pos-data";
+
+/** The three chips read short at the counter: Shelf / Cold / Bar. */
+const SERVING_CHIP: Record<ServingCondition, "serving.shortWarm" | "serving.shortCold" | "serving.shortBar"> = {
+  WARM_TAKEAWAY: "serving.shortWarm",
+  CHILLED_COUNTER: "serving.shortCold",
+  DINE_IN_BAR: "serving.shortBar",
+};
 
 export function ProductBrowser({
   products,
@@ -27,8 +35,12 @@ export function ProductBrowser({
   onQuery: (v: string) => void;
   category: string | null;
   onCategory: (v: string | null) => void;
-  /** Second argument is the pack that was tapped; the card's own tap = default. */
-  onPick: (p: PosProduct, unit: ProductSellingUnit | null) => void;
+  /**
+   * Second argument is the pack that was tapped; the card's own tap = default.
+   * Third is the serving condition when a cold/bar chip was tapped — that line
+   * sells one base piece at the condition's price, from the same shelf count.
+   */
+  onPick: (p: PosProduct, unit: ProductSellingUnit | null, serving?: ServingCondition | null) => void;
   onVoice: () => void;
   onScan: () => void;
 }) {
@@ -37,6 +49,7 @@ export function ProductBrowser({
   // size at a time gets a plain card instead of a row of pack chips.
   const scanOn = useFeature("barcode_scanning");
   const packOn = useFeature("multi_pack_units");
+  const servingOn = useFeature("serving_price_tiers");
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -117,6 +130,8 @@ export function ProductBrowser({
           // One tap sells the till's default pack; the chips below sell any other
           // size without opening a dialog — a sack and a half-kilo are two taps.
           const packs = packOn && p.units.length > 1 ? p.units : [];
+          // Warm / cold / bar chips: only a drink the shop actually priced.
+          const servings = servingOn ? activeServingPrices(p) : [];
           return (
             <div
               key={p.id}
@@ -167,6 +182,23 @@ export function ProductBrowser({
                   </div>
                 </div>
               </button>
+
+              {servings.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1 border-t border-dashed pt-1.5">
+                  {servings.map((tier) => (
+                    <button
+                      key={tier.condition}
+                      type="button"
+                      onClick={() => onPick(p, null, tier.condition)}
+                      className="inline-flex h-7 items-center rounded border border-border px-1.5 text-[9.5px] font-bold tabular text-muted-foreground transition-colors hover:border-brand/40 hover:text-foreground"
+                      title={`${t(SERVING_CHIP[tier.condition])} · ${ugxPlain(tier.price_ugx)}`}
+                    >
+                      {t(SERVING_CHIP[tier.condition])}
+                      <span className="ml-1 opacity-70">{ugxPlain(tier.price_ugx)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {packs.length > 0 && !out && (
                 <div className="mt-1.5 flex flex-wrap gap-1 border-t border-dashed pt-1.5">

@@ -18,6 +18,13 @@ import type { PosProduct } from "./use-pos-data";
 export type { CartLine } from "@/lib/pos/cart";
 export { cartTotals } from "@/lib/pos/cart";
 
+/** Short chip labels for a serving condition, shared with the till. */
+const SERVING_CHIP = {
+  WARM_TAKEAWAY: "serving.shortWarm",
+  CHILLED_COUNTER: "serving.shortCold",
+  DINE_IN_BAR: "serving.shortBar",
+} as const;
+
 export function CartPanel({
   lines,
   onInc,
@@ -88,12 +95,22 @@ export function CartPanel({
                       {shortUnitLabel(line.unit)}
                     </div>
                   )}
+                  {line.serving && (
+                    <div className="mt-0.5 inline-flex items-center rounded bg-brand-soft px-1 py-px text-[9.5px] font-bold uppercase tracking-wide text-brand-ink">
+                      {t(SERVING_CHIP[line.serving])}
+                    </div>
+                  )}
                   <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
                     <span className="tabular">{ugxPlain(line.unitPrice)}</span>
                     <span className="size-[3px] rounded-full bg-border" />
                     <span className="tabular">{ugxPlain(lineTotal)}</span>
                     {overStock && (
                       <span className="font-bold text-destructive">· {t("pos.stock")}</span>
+                    )}
+                    {(line.deposit ?? 0) > 0 && (
+                      <span className="tabular">
+                        · +{ugxPlain((line.deposit ?? 0) * line.quantity)}
+                      </span>
                     )}
                   </div>
                 </div>
@@ -164,6 +181,12 @@ export function CartPanel({
                 </button>
               )}
             </span>
+          </div>
+        )}
+        {totals.deposit > 0 && (
+          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+            <span>{t("deposit.cartLine")}</span>
+            <span className="tabular">{ugx(totals.deposit)}</span>
           </div>
         )}
         <div className="flex items-center justify-between text-[11px] text-muted-foreground">

@@ -41,7 +41,20 @@ import {
   suggestSku,
   type UnitDraft,
 } from "@/lib/db/catalog";
-import type { CategoryTemplate, ProductUnit } from "@/types/domain";
+import {
+  SERVING_CONDITIONS,
+  isBelowCost,
+  normaliseServingPrices,
+  servingMarginPct,
+  surchargeOf,
+} from "@/lib/pos/serving";
+import { normaliseDepositUgx } from "@/lib/pos/deposits";
+import type {
+  CategoryTemplate,
+  ProductUnit,
+  ServingCondition,
+  ServingPrice,
+} from "@/types/domain";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -70,6 +83,20 @@ const BASE_UNITS: { value: ProductUnit; label: string }[] = [
   { value: "tablet", label: "tablet" },
   { value: "roll", label: "roll" },
 ];
+
+/** The dictionary keys the three conditions read as at the counter. */
+const SERVING_LABEL: Record<ServingCondition, "serving.warm" | "serving.cold" | "serving.bar"> = {
+  WARM_TAKEAWAY: "serving.warm",
+  CHILLED_COUNTER: "serving.cold",
+  DINE_IN_BAR: "serving.bar",
+};
+
+type DraftServing = { condition: ServingCondition; price: string; active: boolean };
+
+/** All three rows, off, empty — a new product has no serving prices yet. */
+function defaultServing(): DraftServing[] {
+  return SERVING_CONDITIONS.map((condition) => ({ condition, price: "", active: false }));
+}
 
 type DraftRung = {
   key: string;
@@ -127,6 +154,20 @@ export function ProductSheet({
   const [openingBatch, setOpeningBatch] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
+  /**
+   * Warm / chilled / bar prices. Held as strings so the field can be emptied
+   * while typing; the money only exists once it parses.
+   */
+  const [serving, setServing] = React.useState<DraftServing[]>(() => defaultServing());
+  /**
+   * What the product already had. If the feature is switched off, saving must
+   * leave those prices exactly as they were — hiding a control must never wipe
+   * the data behind it.
+   */
+  const savedServing = React.useRef<ServingPrice[]>([]);
+  /** The refundable empty deposit, per piece. Kept even while the switch is off. */
+  const [depositUgx, setDepositUgx] = React.useState("");
+  const savedDeposit = React.useRef(0);
 
   /* --------------------------------------------------------- templates */
   /**
@@ -151,10 +192,15 @@ export function ProductSheet({
   // offered grammes, and a shop that does not track batches is not asked for
   // a date. Nothing here changes what is stored: it hides inputs.
   const multiPack = useFeature("multi_pack_units");
+  const servingOn = useFeature("serving_price_tiers");
+  const depositOn = useFeature("crate_deposits");
   const expiryOn = useFeature("expiry_tracking");
   const serviceOn = useFeature("service_tickets");
   const weighOn = useFeature("weight_selling");
   const shownRungs = multiPack ? rungs : rungs.filter((r) => r.is_default_sale_unit);
+
+  const patchServing = (condition: ServingCondition, patch: Partial<DraftServing>) =>
+    setServing((prev) => prev.map((row) => (row.condition === condition ? { ...row, ...patch } : row)));
 
   const rungsFromPreset = React.useCallback(
     (code: UnitPresetCode) => {
@@ -219,6 +265,10 @@ export function ProductSheet({
       setBulkMultiplier(rows[rows.length - 1]?.base_unit_multiplier ?? 1);
       setReorder(10);
       setExpiryTracked(false);
+      setServing(defaultServing());
+      savedServing.current = [];
+      savedDeposit.current = 0;
+      setDepositUgx("");
       setOpeningRung(shape.rows[0]?.base_unit_multiplier ?? 1);
       return;
     }
@@ -240,6 +290,19 @@ export function ProductSheet({
       setReorder(product.reorder_level);
       setExpiryTracked(product.expiry_tracked);
       setIsService(product.track_stock === false);
+      savedServing.current = normaliseServingPrices(product.serving_prices);
+      savedDeposit.current = normaliseDepositUgx(product.deposit_ugx);
+      setDepositUgx(savedDeposit.current > 0 ? String(savedDeposit.current) : "");
+      setServing(
+        SERVING_CONDITIONS.map((condition) => {
+          const row = savedServing.current.find((entry) => entry.condition === condition);
+          return {
+            condition,
+            price: row ? String(row.price_ugx) : "",
+            active: row?.is_active ?? false,
+          };
+        }),
+      );
       setRungs(
         draft.units.map((unit) => ({
           key: unit.id,
@@ -418,6 +481,20 @@ export function ProductSheet({
           track_stock: !isService,
           reorder_level: isService ? 0 : Math.max(0, Math.round(Number(reorder) || 0)),
           expiry_tracked: isService ? false : expiryTracked || expiryRequired,
+          // Only priced, switched-on conditions are stored; with the feature
+          // off, the product keeps the price list it already had.
+          serving_prices: servingOn
+            ? serving
+                .filter((row) => row.active && Math.round(Number(row.price) || 0) > 0)
+                .map((row) => ({
+                  condition: row.condition,
+                  price_ugx: Math.round(Number(row.price)),
+                  surcharge_ugx: surchargeOf(Number(row.price), shelfPrice),
+                  is_active: true,
+                }))
+            : savedServing.current,
+          // Same rule for empties: hidden field, kept data.
+          deposit_ugx: depositOn ? normaliseDepositUgx(depositUgx) : savedDeposit.current,
           tax_rate: 18,
           vat_class: "standard",
         },
@@ -450,6 +527,16 @@ export function ProductSheet({
     rungs.every((r) => r.unit_name.trim().length >= 2 && r.base_unit_multiplier >= 1 && r.retail_price > 0) &&
     rungs.filter((r) => r.is_default_sale_unit).length === 1 &&
     (openingBase === 0 || Number(openingCost) > 0);
+
+  /** What one base piece cost the shop — the same figure the ladder shows. */
+  const costPerBase = baseCostMicros > 0 ? baseCostMicros / COST_SCALE : 0;
+  /** The shelf price a condition is compared against for its uplift. */
+  const shelfPrice = rungs.find((r) => r.is_default_sale_unit)?.retail_price ?? 0;
+  const pricedConditions = serving.filter(
+    (row) => row.active && Math.round(Number(row.price) || 0) > 0,
+  );
+  const servingValid =
+    !servingOn || pricedConditions.every((row) => !isBelowCost(Number(row.price), costPerBase));
 
   const cheapest = rungs.reduce<number | null>((min, r) => {
     if (r.retail_price <= 0) return min;
@@ -803,6 +890,117 @@ export function ProductSheet({
             )}
           </div>
 
+          {/* serving conditions ---------------------------------------- */}
+          {servingOn ? (
+            <div className="border-t pt-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                  {t("serving.title")}
+                </span>
+                {costPerBase > 0 ? (
+                  <span className="text-[10px] font-semibold text-muted-foreground tabular">
+                    {t("prod.costPerBase", { unit: baseUnit })}: {ugxPlain(Math.round(costPerBase))}
+                  </span>
+                ) : null}
+              </div>
+              <p className="mt-1 text-[10.5px] leading-snug text-muted-foreground">{t("serving.hint")}</p>
+
+              <ul className="mt-2 space-y-1.5">
+                {serving.map((row) => {
+                  const price = Math.round(Number(row.price) || 0);
+                  const margin = servingMarginPct(price, costPerBase);
+                  const under = row.active && isBelowCost(price, costPerBase);
+                  return (
+                    <li
+                      key={row.condition}
+                      className={cn(
+                        "rounded-lg border p-2",
+                        row.active ? "bg-card" : "bg-muted/40",
+                      )}
+                    >
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => patchServing(row.condition, { active: !row.active })}
+                          aria-pressed={row.active}
+                          className={cn(
+                            "inline-flex h-8 items-center gap-1 rounded-md border px-2 text-[10.5px] font-bold uppercase tracking-wide transition-colors",
+                            row.active
+                              ? "border-foreground bg-foreground text-background"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          <Check className="size-3" />
+                          {t(SERVING_LABEL[row.condition])}
+                        </button>
+                        <div className="ml-auto flex items-center gap-1.5">
+                          <span className="text-[10px] font-semibold text-muted-foreground">UGX</span>
+                          <Input
+                            type="number"
+                            inputMode="numeric"
+                            min={0}
+                            step={100}
+                            value={row.price}
+                            disabled={!row.active}
+                            onChange={(e) => patchServing(row.condition, { price: e.target.value })}
+                            placeholder="0"
+                            className="h-9 w-24 tabular"
+                            aria-label={t(SERVING_LABEL[row.condition])}
+                          />
+                        </div>
+                      </div>
+                      {row.active ? (
+                        <p
+                          className={cn(
+                            "mt-1 text-[10px] tabular",
+                            under ? "font-semibold text-destructive" : "text-muted-foreground",
+                          )}
+                        >
+                          {under
+                            ? t("serving.belowCost")
+                            : margin !== null
+                              ? `${t("inv.margin")} ${margin.toFixed(0)}% · +${ugxPlain(Math.max(0, price - shelfPrice))}`
+                              : "—"}
+                        </p>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : null}
+
+          {/* refundable empties ---------------------------------------- */}
+          {depositOn ? (
+            <div className="border-t pt-3">
+              <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                {t("deposit.title")}
+              </span>
+              <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
+                {t("deposit.hint")}
+              </p>
+              <div className="mt-2 flex items-center gap-2">
+                <span className="text-[10px] font-semibold text-muted-foreground">UGX</span>
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  step={100}
+                  value={depositUgx}
+                  onChange={(e) => setDepositUgx(e.target.value)}
+                  placeholder="0"
+                  className="h-9 w-28 tabular"
+                  aria-label={t("deposit.title")}
+                />
+                {normaliseDepositUgx(depositUgx) > 0 ? (
+                  <span className="text-[10px] tabular text-muted-foreground">
+                    {t("deposit.perPiece", { unit: baseUnit })}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
           {/* opening stock --------------------------------------------- */}
           {!editing && !isService && (
             <div className="border-t pt-3">
@@ -943,7 +1141,7 @@ export function ProductSheet({
           </Button>
           <Button
             onClick={() => void submit()}
-            disabled={busy || loading || name.trim().length < 2 || !ladderValid}
+            disabled={busy || loading || name.trim().length < 2 || !ladderValid || !servingValid}
             className="gap-1.5"
           >
             <Package className="size-4" />

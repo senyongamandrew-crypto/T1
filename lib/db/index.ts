@@ -6,6 +6,7 @@ import type {
   Branch,
   Business,
   Category,
+  CrateDeposit,
   CreditEntry,
   Customer,
   Device,
@@ -52,6 +53,7 @@ import {
   STORES_V10,
   STORES_V11,
   STORES_V12,
+  STORES_V13,
 } from "./schema";
 
 export class HaxDatabase extends Dexie {
@@ -67,6 +69,8 @@ export class HaxDatabase extends Dexie {
   stock_movements!: Table<StockMovement, string>;
   sales!: Table<Sale, string>;
   sale_items!: Table<SaleItem, string>;
+  /** v13: the empties the shop is holding money against. */
+  crate_deposits!: Table<CrateDeposit, string>;
   payments!: Table<Payment, string>;
   customers!: Table<Customer, string>;
   customers_credit_ledger!: Table<CreditEntry, string>;
@@ -152,6 +156,10 @@ export class HaxDatabase extends Dexie {
     // shared-device PIN lock still writes one session per sign-in, because the
     // audit trail and the shift both point at it.
     this.version(12).stores(STORES_V12);
+    // v13 is additive: refundable empties. A shop that never takes a deposit
+    // simply never writes here; a shop that turns the switch off keeps every
+    // held row refundable, because turning a feature off is a UI act.
+    this.version(13).stores(STORES_V13);
   }
 }
 
