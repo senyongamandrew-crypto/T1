@@ -137,6 +137,7 @@ test("deposits: per piece, warm takeaway only, and never negative", async () => 
 
 test("cart: cold and warm are two lines at two prices on one shelf count", async () => {
   const { addToCart, cartTotals, cartBaseQty } = await import("../lib/pos/cart.ts");
+  type SellableProduct = import("../lib/pos/cart.ts").SellableProduct;
   const { depositPerPiece } = await import("../lib/pos/deposits.ts");
 
   const product = {
@@ -153,7 +154,9 @@ test("cart: cold and warm are two lines at two prices on one shelf count", async
       { condition: "WARM_TAKEAWAY" as const, price_ugx: 2000, surcharge_ugx: null, is_active: true },
       { condition: "CHILLED_COUNTER" as const, price_ugx: 2500, surcharge_ugx: null, is_active: true },
     ],
-  };
+    // The cart only reads price, cost, tax, shelf and the two lists above; the
+    // sync columns are noise for a pure arithmetic test.
+  } as unknown as SellableProduct;
 
   let lines = addToCart({ lines: [], product, unit: null, unitPrice: 2500, serving: "CHILLED_COUNTER", deposit: 0 }).lines;
   lines = addToCart({ lines, product, unit: null, unitPrice: 2000, serving: "WARM_TAKEAWAY", deposit: 300 }).lines;
@@ -186,7 +189,8 @@ test("a depot sale: cold moves one piece, warm holds a refundable crate", async 
     profile: {
       name: "Wines & Spirits Depot Test",
       ownerName: "Okello Brian",
-      category: "liquor" as const,
+      // The coarse column says retail; the trade picker says liquor.
+      category: "retail" as const,
       district: "Kampala",
       phone: "0771234567",
       tin: null,
@@ -197,6 +201,12 @@ test("a depot sale: cold moves one piece, warm holds a refundable crate", async 
     locale: "en" as const,
     collection: null,
     presets: { expiry: false, batches: false, variants: false, bulk_to_unit: false },
+    // Liquor store / depot — the trade that recommends cold & bar pricing and
+    // the crate deposit.
+    features: {
+      categoryId: "liquor",
+      enabledFeatures: ["serving_price_tiers", "crate_deposits"] as import("../lib/features/registry.ts").FeatureKey[],
+    },
     stock: { mode: "catalog" as const },
     staff: [],
     deviceId: "dev_depot",
