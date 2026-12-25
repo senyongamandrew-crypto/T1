@@ -25,6 +25,8 @@ import type {
   SaleItem,
   Shift,
   StockBatch,
+  LoyaltyConfig,
+  LoyaltyLedger,
   ShelfLocation,
   StockLevel,
   TesterRecord,
@@ -58,6 +60,7 @@ import {
   STORES_V13,
   STORES_V14,
   STORES_V15,
+  STORES_V16,
 } from "./schema";
 
 export class HaxDatabase extends Dexie {
@@ -79,6 +82,9 @@ export class HaxDatabase extends Dexie {
   testers!: Table<TesterRecord, string>;
   /** v15: the shelves, aisles and bins stock actually lives in. */
   shelf_locations!: Table<ShelfLocation, string>;
+  /** v16: the loyalty rules (one per branch) and the append-only points ledger. */
+  loyalty_config!: Table<LoyaltyConfig, string>;
+  loyalty_ledger!: Table<LoyaltyLedger, string>;
   payments!: Table<Payment, string>;
   customers!: Table<Customer, string>;
   customers_credit_ledger!: Table<CreditEntry, string>;
@@ -177,6 +183,11 @@ export class HaxDatabase extends Dexie {
     // point), so a phone upgrading here keeps every row it had and simply gains
     // a store to point them at.
     this.version(15).stores(STORES_V15);
+    // v16 is additive: loyalty rules and the points ledger. A shop that never
+    // turns the programme on has two empty tables; a shop that turns it off
+    // keeps every point it ever wrote, because switching a feature off is a UI
+    // act and a balance is a promise to a customer.
+    this.version(16).stores(STORES_V16);
   }
 }
 

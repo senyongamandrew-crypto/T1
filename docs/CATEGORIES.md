@@ -90,7 +90,7 @@ one carries what its day actually needs rather than a duka's defaults:
 
 | Trade (Step 1 name) | Recommended on arrival | The counter it describes |
 | --- | --- | --- |
-| Supermarket / minimart | scanner, pack sizes, expiry, fast PIN switch, shelf locations | A queue that cannot wait; the second till is a second cashier on the same phone, and four thousand lines have a bin code |
+| Supermarket / minimart | scanner, pack sizes, expiry, fast PIN switch, shelf locations, loyalty points | A queue that cannot wait; the second till is a second cashier on the same phone, four thousand lines have a bin code, and the basket that comes back every week earns its discount |
 | Restaurant / café & bar | table tabs, prep/spoilage log, fast PIN switch | Tabs settle at the end, the kitchen writes off what it did not sell |
 | Butchery / bakery & fresh produce | weight selling, pack sizes, expiry, prep/spoilage | Cut to order by the kilo, dated the morning it was weighed |
 | Electronics / phones & accessories | IMEI/serial, expiry, scanner | Every box has a serial and a warranty date before money moves |
@@ -148,7 +148,7 @@ The switch is `tester_tracking` (recommended for `cosmetics`, optional for
 board is not offered, and every existing row stays exactly as it was.
 
 **What these presets do not pretend to have.** Several capabilities named in the
-trade descriptions have no feature in the registry yet — loyalty, kitchen and bar
+trade descriptions have no feature in the registry yet — kitchen and bar
 order slips, recipe-level ingredient deduction, warranty registration, trade-in
 values, per-page/per-minute service pricing, service bays and pump litres. They are left out on purpose: a switch that hides
 nothing is worse than no switch, because the owner pays for a promise the till
@@ -182,7 +182,28 @@ The switch is `shelf_locations` (recommended for `supermarket`; optional for
 stock list and the till card, the map is not offered, and every bin, assignment
 and count stays exactly as it was.
 
-`scripts/check-features.ts` pins one row of this table per trade, so a preset
+### Loyalty points — the phone number that comes back
+
+A supermarket's best customer is the one who was there last Tuesday. A loyalty
+card is another plastic thing to lose, so the customer is a **phone number** and
+the balance is a sum of rows:
+
+| Rule | How it is kept |
+| --- | --- |
+| The balance is never stored | `loyalty_ledger` is append-only and every surface sums it (`balanceOf`, `nextBalance`), so the till, the customer profile and Postgres cannot disagree about what a customer owns |
+| Earn is spend, less what the shop excluded | `eligibleSpend` drops excluded categories and wholesale-tier lines before `pointsForSpend` divides by the earn rate, and the excluded part still counts on the bill |
+| Redemption is a discount, not a tender | Points fold into the bill's discount, so the remainder settles as cash, MoMo or credit in any split — and the tax follows the money actually paid |
+| A void appends, never edits | Earned points are clawed back and spent points returned as `ADJUST` rows against the sale (`buildVoidEntries`), so the customer is made whole without rewriting history |
+| Corrections are signed | An `ADJUST` needs a reason of 5+ characters, an Owner/Manager PIN, and the approver's name is stamped on the row |
+| Points die on a diary date | `expiry_days` ages each earn lot; `sweepExpiredPoints` writes `EXPIRE` rows oldest-first at lookup time, so an offline phone expires them the same way the server would |
+| Postgres agrees | `0019_loyalty_points.sql` grants `select` and `insert` only — there is no update or delete policy — and refuses a row whose sign contradicts its type |
+
+The switch is `loyalty_points` (recommended for `supermarket`; optional for
+`boutique` and `cosmetics`). Off, the till draws no phone bar, the checkout
+offers no redemption, and *Settings → Loyalty rules* is not shown. Existing rows
+are untouched, and a sale made without points is a sale as before.
+
+`scripts/check-features.ts` pins a row of each table per trade, so a preset
 cannot drift back to a generic till without a test going red.
 
 ---

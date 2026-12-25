@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { PackageOpen, ScanLine, ShoppingBag, ShoppingCart, Ticket, WifiOff } from "lucide-react";
+import { PackageOpen, RotateCcw, ScanLine, ShoppingBag, ShoppingCart, Ticket, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { usePlatform } from "@/components/providers/platform-provider";
@@ -31,6 +31,9 @@ import { CheckoutDialog } from "./checkout-dialog";
 import { ReceiptDialog } from "./receipt-dialog";
 import { EscrowQueue, EscrowShareDialog } from "./escrow";
 import { DepositsSheet } from "./deposits-sheet";
+import { VoidSaleSheet } from "./void-sale-sheet";
+import { LoyaltyBar, type LoyaltyCustomer } from "@/features/loyalty/loyalty-bar";
+import { useLoyaltyConfig } from "@/features/loyalty/use-loyalty";
 import { PinLockScreen, StaffSwitchBar } from "./staff-switch";
 import { ManagerOverrideDialog } from "@/components/rbac/manager-override-dialog";
 import { DEFAULT_DISCOUNT_LIMIT } from "@/lib/domain";
@@ -57,6 +60,10 @@ export function PosScreen() {
   // A refundable empty only exists while the shop charges for one; with the
   // switch off no line is born with a deposit, so nothing new is held.
   const depositsOn = useFeature("crate_deposits");
+  // Points are a phone number and a sum of rows. Off, the bar is not drawn and
+  // the checkout offers no redemption at all.
+  const loyaltyOn = useFeature("loyalty_points");
+  const loyaltyConfig = useLoyaltyConfig(loyaltyOn ? branch?.id : undefined);
   const data = usePosData(business?.id, branch?.id);
 
   const [lines, setLines] = React.useState<CartLine<PosProduct>[]>([]);
@@ -89,6 +96,9 @@ export function PosScreen() {
   const [pendingDiscount, setPendingDiscount] = React.useState(0);
   /** The empties queue, opened from the header when the shop takes deposits. */
   const [depositsOpen, setDepositsOpen] = React.useState(false);
+  const [voidsOpen, setVoidsOpen] = React.useState(false);
+  /** The customer the phone lookup found, with their live ledger balance. */
+  const [loyaltyCustomer, setLoyaltyCustomer] = React.useState<LoyaltyCustomer | null>(null);
 
   const totals = cartTotals(lines, discount);
   const discountLimit =
@@ -220,6 +230,8 @@ export function PosScreen() {
   /* Post-sale ------------------------------------------------------------- */
   function handleComplete(result: CompletedSale, meta?: { pin: string; orderRef: string }) {
     setLines([]);
+    // The points were spent on that bill; the next customer starts at zero.
+    setLoyaltyCustomer(null);
     setReceipt(result);
     if (meta && result.escrow) {
       setEscrowShare({ pin: meta.pin, orderRef: meta.orderRef, escrow: result.escrow });
@@ -273,6 +285,18 @@ export function PosScreen() {
               {t("deposit.button")}
             </button>
           ) : null}
+          {/* A mistake found two minutes after the customer leaves has to be
+              fixable at the same counter, by the person allowed to fix it. */}
+          {can("sale.void") ? (
+            <button
+              type="button"
+              onClick={() => setVoidsOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[10.5px] font-bold uppercase tracking-wide text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+            >
+              <RotateCcw className="size-3.5" aria-hidden />
+              {t("loyalty.void")}
+            </button>
+          ) : null}
           <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wide text-success">
             <WifiOff className="size-3.5" aria-hidden />
             {t("pos.offlineReady")}
@@ -287,7 +311,14 @@ export function PosScreen() {
       {!can("report.view") && floatOn ? <ShiftPanel compact /> : null}
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="min-w-0">
+        <div className="min-w-0 space-y-2.5">
+          {loyaltyOn ? (
+            <LoyaltyBar
+              config={loyaltyConfig}
+              customer={loyaltyCustomer}
+              onCustomer={setLoyaltyCustomer}
+            />
+          ) : null}
           <ProductBrowser
             products={data.products}
             categories={data.categories}
@@ -345,6 +376,7 @@ export function PosScreen() {
 
       {/* empties queue ------------------------------------------------------ */}
       <DepositsSheet open={depositsOpen} onOpenChange={setDepositsOpen} />
+      <VoidSaleSheet open={voidsOpen} onOpenChange={setVoidsOpen} />
 
       {/* escrow queue ------------------------------------------------------ */}
       <EscrowQueue escrows={data.heldEscrows} />
@@ -465,6 +497,15 @@ export function PosScreen() {
         open={checkoutOpen}
         onOpenChange={setCheckoutOpen}
         lines={lines}
+        loyalty={
+          loyaltyOn && loyaltyConfig && loyaltyCustomer
+            ? {
+                customer: loyaltyCustomer.customer,
+                balance: loyaltyCustomer.balance,
+                config: loyaltyConfig,
+              }
+            : null
+        }
         discount={totals.discount}
         approval={approval ? { id: approval.approved_by, full_name: approval.approved_by_name } : null}
         onComplete={(result, escrowMeta) => {

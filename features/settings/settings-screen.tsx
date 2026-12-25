@@ -30,6 +30,7 @@ import { AddBranchForm, AddStaffForm, BusinessEditor, PlanCard, SubscriptionCard
 import { BusinessShapeCard } from "./business-shape";
 import { CategoryFeaturesCard } from "./category-features";
 import { CounterSecurityCard } from "./counter-security";
+import { LoyaltyRulesCard } from "./loyalty-rules-card";
 import { InstallCard } from "@/components/pwa/install-prompt";
 import { revokeDevice, setStaffActive } from "@/lib/db/settings";
 
@@ -68,6 +69,10 @@ export function SettingsScreen() {
           the feature switches; the module card below keeps the older panel
           switches (and re-derives them when the trade changes). */}
       <CategoryFeaturesCard />
+
+      {/* The loyalty programme's rules, on the branch it runs at. Hidden unless
+          the shop switched the programme on. */}
+      <LoyaltyRulesCard />
 
       <BusinessShapeCard />
 

@@ -393,6 +393,13 @@ export type Sale = SyncColumns & {
    * Kept apart from `subtotal` so a deposit never inflates the sales figure.
    */
   deposit_total?: number;
+  /**
+   * Points spent on this bill, and the money they stood for. Snapshotted on the
+   * sale so a receipt reprinted next year still shows what the customer paid in
+   * points — and so a void knows exactly how many points to give back.
+   */
+  loyalty_points_redeemed?: number;
+  loyalty_discount_ugx?: number;
   note: string | null;
   sale_at: string;
   voided_at: string | null;
@@ -926,6 +933,85 @@ export type TesterRecord = SyncColumns & {
    * normal path — the guard refuses the duplicate instead.
    */
   override_reason: string | null;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Loyalty points                                                              */
+/* -------------------------------------------------------------------------- */
+
+export const LOYALTY_ENTRY_TYPES = ["EARN", "REDEEM", "ADJUST", "EXPIRE"] as const;
+export type LoyaltyEntryType = (typeof LOYALTY_ENTRY_TYPES)[number];
+
+/**
+ * A shop's loyalty rules, per branch.
+ *
+ * One row per branch because a supermarket's Kikuubo counter and its Ntinda
+ * branch may run different rates — and because the row is what "the programme is
+ * on" means: no config, no points. The till never invents a rate.
+ */
+export type LoyaltyConfig = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  /** Whole UGX a customer must spend to earn **one** point (1 000 = 1 pt). */
+  earn_rate_ugx: number;
+  /** What one point is worth when it is spent (1 pt = 50 UGX). */
+  redeem_value_ugx: number;
+  /** Below this balance the till does not offer a redemption at all. */
+  min_redeem_points: number;
+  /** Days after earning a point dies. Null = points never expire. */
+  expiry_days: number | null;
+  /** Category ids that earn nothing: airtime, soda, whatever the owner rules out. */
+  excluded_category_ids: string[];
+  /** A sale priced at a wholesale tier earns nothing when this is on. */
+  exclude_wholesale_sales: boolean;
+  /** Off = the rules are kept but the till stops earning and redeeming. */
+  is_active: boolean;
+};
+
+/**
+ * One movement of points. **Append-only**: a balance is never written on a
+ * customer row, because two phones offline would each overwrite the other's
+ * number and the customer would arrive at a third branch holding points that
+ * never existed.
+ *
+ * So the balance is the sum of the ledger, and `balance_after` is the chain that
+ * makes a disputed balance readable: "you had 120, earned 8, spent 100, kept 28."
+ */
+export type LoyaltyLedger = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  customer_id: string;
+  /** Frozen at write time: a renamed customer must not rewrite history. */
+  customer_name: string;
+  /** The sale that earned or spent them, when there was one. */
+  sale_id: string | null;
+  type: LoyaltyEntryType;
+  /**
+   * Signed. `EARN` and a positive `ADJUST` are positive; `REDEEM`, `EXPIRE` and
+   * a negative `ADJUST` are negative — so a balance is one sum, never a mix of
+   * "+EARN −REDEEM" rules in three places.
+   */
+  points: number;
+  /** The balance after this entry, in the order it was written. */
+  balance_after: number;
+  /** Whole UGX this entry was worth at the time (a discount given, or value earned). */
+  value_ugx: number;
+  /** "Receipt R-0042", "Manager correction", "Expired after 180 days". */
+  reason: string | null;
+  created_by: string;
+  created_by_name: string;
+  /** The manager whose PIN allowed a manual ADJUST. Null on every other type. */
+  approved_by: string | null;
+  approved_by_name: string | null;
+  occurred_at: string;
+  /**
+   * When this batch of points dies (`occurred_at + expiry_days`), on earn rows
+   * only. The sweep reads it instead of re-deriving a policy that may since have
+   * changed — a point earned under "never expires" stays alive.
+   */
+  expires_at: string | null;
 };
 
 /* -------------------------------------------------------------------------- */

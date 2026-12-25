@@ -28,12 +28,13 @@ export const DB_NAME = "hax_v1";
  * when. Additive again: a phone on v11 gains the store with every row intact,
  * and the session record starts with the first person who signs in after the
  * upgrade.
- * v13 adds `crate_deposits`, v14 adds `testers`, and v15 adds
- * `shelf_locations` — all three additive, each frozen in its own snapshot so a
- * phone upgrades one version at a time. The shelf columns themselves ride on
- * `products` (optional fields), so no existing store changes shape.
+ * v13 adds `crate_deposits`, v14 adds `testers`, v15 adds
+ * `shelf_locations` and v16 adds the loyalty pair (`loyalty_config`,
+ * `loyalty_ledger`) — all additive, each frozen in its own snapshot so a phone
+ * upgrades one version at a time. The shelf and loyalty columns that ride on
+ * `products` and `sales` are optional fields, so no existing store changes shape.
  */
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 16;
 
 /** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
 export const STORES = {
@@ -71,6 +72,16 @@ export const STORES = {
    */
   shelf_locations:
     "id, business_id, branch_id, bin_code, is_active, [branch_id+is_active], [business_id+bin_code]",
+  /**
+   * v16: one rules row per branch, and the append-only points ledger.
+   *
+   * The ledger is indexed by customer and time — "this person's history" is a
+   * range scan — and by sale, because a void must find the points a bill moved
+   * without reading the whole table on a slow phone.
+   */
+  loyalty_config: "id, business_id, branch_id, is_active, [business_id+branch_id]",
+  loyalty_ledger:
+    "id, business_id, branch_id, customer_id, sale_id, type, occurred_at, [customer_id+occurred_at], [branch_id+occurred_at], [sale_id]",
   payments:
     "id, business_id, branch_id, sale_id, customer_id, expense_id, method, paid_at, direction, sync_status, reconciled",
   customers: "id, business_id, phone, name, [business_id+phone]",
@@ -188,6 +199,8 @@ export const SYNCABLE_TABLES: TableName[] = [
   "crate_deposits",
   "testers",
   "shelf_locations",
+  "loyalty_config",
+  "loyalty_ledger",
   "payments",
   "customers",
   "customers_credit_ledger",
@@ -271,7 +284,17 @@ export const STORES_V14: Record<string, string | null> = Object.fromEntries(
  * columns on `products` are optional and need no store change, so a phone
  * upgrading here keeps every product row and simply gains a place to point it at.
  */
-export const STORES_V15 = { ...STORES } as Record<string, string | null>;
+export const STORES_V15: Record<string, string | null> = Object.fromEntries(
+  // Frozen once v16 arrived: a v15 phone must not be handed the loyalty stores.
+  Object.entries(STORES).filter(([store]) => store !== "loyalty_config" && store !== "loyalty_ledger"),
+);
+
+/**
+ * v16: loyalty (`loyalty_config`, `loyalty_ledger`). Additive — a shop with no
+ * programme simply has two empty tables, and turning the feature off keeps every
+ * point a customer ever earned.
+ */
+export const STORES_V16 = { ...STORES } as Record<string, string | null>;
 
 export function buildStores(db: Dexie) {
   return STORES;
