@@ -51,6 +51,43 @@ Rules:
    models, not a global store. There is no Redux, and there should not be:
    IndexedDB *is* the store, and Dexie already notifies subscribers.
 
+### Feature gates
+
+The trade preset (Step 1) decides which modules exist; the owner's switches
+(Step 2) decide which of them this shop actually uses. A screen asks the
+question in one line and renders nothing when the answer is no:
+
+```tsx
+const weigh = useFeature("weight_selling");
+{weigh ? <BaseUnitSelect /> : null}
+```
+
+`useFeature()` is the only reader of `business.settings.featureConfig` in UI
+code; it answers through `isFeatureEnabled()`, so a plan entitlement subtracts
+from the owner's choices in exactly one place. Turning a feature off is a **UI
+change only** — no product, batch, ticket, shift, credit row or sale is
+deleted, and the stored rows come back when the switch does.
+
+Where each switch lands on the sales floor (and where it cannot yet):
+
+| Feature | Surface it gates |
+| --- | --- |
+| `barcode_scanning` | Till scan button + scan dialog; the ScanLine button on the product grid (typed search still matches a barcode) |
+| `multi_pack_units` | Pack chips under a product card; the package ladder + packaging shapes in the product form (a new product starts with one unit, an existing ladder is never trimmed) |
+| `weight_selling` | g/ml as a base unit and the weight ladder in the product form |
+| `expiry_tracking` | Expiry/batch on the product form and in stock intake, the "tracks expiry" toggle, the expiring filter, the expiring KPI and batch health |
+| `customer_credit_tabs` | The Pay Later tender and the customer name/phone block at checkout |
+| `fast_pin_switch` | The cashier-switch button (the PIN lock screen itself is security, not a feature) |
+| `float_shift_tracking` | The compact float panel beside the till and the float tab in Operations |
+| `service_tickets` | The tickets tab in Operations and the "sells a service" flag on a product |
+| `commission_tracking` | The agent-commission field in the float panel |
+| `prep_waste_logs` | The prep/spoilage entry point on Stock. Row-level loss write-off stays — it is core stock control |
+| `table_tabs`, `imei_serial_tracking`, `crate_deposits`, `lot_grading_cogs`, `vehicle_compatibility` | No dedicated surface exists yet; the switch is stored and the presets seed it, so a shop that turns it on is not shown a half-built control. These are queued as screens, not faked as fields |
+
+`scripts/check-features.ts` asserts the table above by name: every listed gate
+must contain `useFeature("<key>")` in that file, and no gated screen may read
+`featureConfig` directly.
+
 ---
 
 ## 3. The offline layer

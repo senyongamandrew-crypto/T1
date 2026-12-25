@@ -13,9 +13,11 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { Banknote, LockKeyhole } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
+import { useFeature } from "@/lib/hooks/use-features";
 import { useI18n } from "@/lib/i18n/provider";
 import { useFormat } from "@/lib/i18n/format";
 import { ugx } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -29,6 +31,9 @@ export function FloatPanel() {
   const { t } = useI18n();
   const fmt = useFormat();
   const { business, branch, staff, role, can } = useSession();
+  // Agent commission is its own feature: a shop that does not pay commission
+  // still counts the drawer, it just does not get asked for the number.
+  const commissionOn = useFeature("commission_tracking");
 
   const ctx: FloatCtx | null =
     business && branch && staff
@@ -163,11 +168,13 @@ export function FloatPanel() {
 
           {can("sale.create") ? (
             <>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <Label htmlFor="fl-comm">{t("float.commissions")}</Label>
-                  <Input id="fl-comm" value={commissions} onChange={(e) => setCommissions(e.target.value)} inputMode="numeric" placeholder="0" />
-                </div>
+              <div className={cn("grid gap-2", commissionOn && "sm:grid-cols-2")}>
+                {commissionOn ? (
+                  <div className="space-y-1">
+                    <Label htmlFor="fl-comm">{t("float.commissions")}</Label>
+                    <Input id="fl-comm" value={commissions} onChange={(e) => setCommissions(e.target.value)} inputMode="numeric" placeholder="0" />
+                  </div>
+                ) : null}
                 <div className="space-y-1">
                   <Label htmlFor="fl-with">{t("float.withdrawals")}</Label>
                   <Input id="fl-with" value={withdrawals} onChange={(e) => setWithdrawals(e.target.value)} inputMode="numeric" placeholder="0" />

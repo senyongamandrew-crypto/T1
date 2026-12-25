@@ -17,6 +17,7 @@ import { EmptyState } from "@/components/shared/bits";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n/provider";
 import { useModules } from "@/lib/hooks/use-modules";
+import { useFeature } from "@/lib/hooks/use-features";
 import { cn } from "@/lib/utils";
 import { FloatPanel } from "./float-panel";
 import { TicketsPanel } from "./tickets-panel";
@@ -26,9 +27,13 @@ type Tab = "tickets" | "float";
 export function OperationsScreen() {
   const { t } = useI18n();
   const { has, category } = useModules();
+  // Two questions, both must be yes: the trade has the module (Step 1) and the
+  // owner left its feature switched on (Step 2). Either one off hides the tab.
+  const ticketsFeature = useFeature("service_tickets");
+  const floatFeature = useFeature("float_shift_tracking");
 
-  const ticketsOn = has("service_tickets");
-  const floatOn = has("float_shifts");
+  const ticketsOn = has("service_tickets") && ticketsFeature;
+  const floatOn = has("float_shifts") && floatFeature;
   const tabs: Tab[] = React.useMemo(
     () => [...(ticketsOn ? (["tickets"] as Tab[]) : []), ...(floatOn ? (["float"] as Tab[]) : [])],
     [ticketsOn, floatOn],

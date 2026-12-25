@@ -23,6 +23,7 @@ import { platformErrorText } from "@/lib/platform/messages";
 import { useI18n } from "@/lib/i18n/provider";
 import { useSession } from "@/components/providers/session-provider";
 import { useModules } from "@/lib/hooks/use-modules";
+import { useFeature } from "@/lib/hooks/use-features";
 import { ugxPlain } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { marginPct } from "@/lib/inventory/costing";
@@ -145,6 +146,16 @@ export function ProductSheet({
   const allowFractions = template ? template.fields.fractional_weights : true;
   const expiryRequired = template ? template.fields.expiry_date : false;
 
+  // The shelf decides what the form asks. A kiosk that sells one piece at a
+  // time is not shown a ladder of pack sizes, a shop without a scale is not
+  // offered grammes, and a shop that does not track batches is not asked for
+  // a date. Nothing here changes what is stored: it hides inputs.
+  const multiPack = useFeature("multi_pack_units");
+  const expiryOn = useFeature("expiry_tracking");
+  const serviceOn = useFeature("service_tickets");
+  const weighOn = useFeature("weight_selling");
+  const shownRungs = multiPack ? rungs : rungs.filter((r) => r.is_default_sale_unit);
+
   const rungsFromPreset = React.useCallback(
     (code: UnitPresetCode) => {
       const shape = presetByCode(code);
@@ -176,6 +187,8 @@ export function ProductSheet({
   // clear what the owner has already typed.
   const makeRungsRef = React.useRef(rungsFromPreset);
   makeRungsRef.current = rungsFromPreset;
+  const multiPackRef = React.useRef(multiPack);
+  multiPackRef.current = multiPack;
 
   /** Reset the whole sheet every time it opens — yesterday's product never lingers. */
   React.useEffect(() => {
@@ -190,14 +203,20 @@ export function ProductSheet({
     setOpeningBatch("");
     if (!productId) {
       const shape = makeRungsRef.current("piece_pack_carton");
+      // A new product in a shop without pack sizes starts with the one unit it
+      // sells. An existing ladder is never trimmed — editing keeps every pack.
+      const startRows = multiPackRef.current
+        ? shape.rows
+        : shape.rows.filter((row) => row.is_default_sale_unit).slice(0, 1);
+      const rows = startRows.length > 0 ? startRows : shape.rows.slice(0, 1);
       setName("");
       setSku("");
       setCategoryId(firstCategoryRef.current);
       setSupplierId("");
       setPreset("piece_pack_carton");
       setBaseUnit(shape.base);
-      setRungs(shape.rows);
-      setBulkMultiplier(shape.rows[shape.rows.length - 1]?.base_unit_multiplier ?? 1);
+      setRungs(rows);
+      setBulkMultiplier(rows[rows.length - 1]?.base_unit_multiplier ?? 1);
       setReorder(10);
       setExpiryTracked(false);
       setOpeningRung(shape.rows[0]?.base_unit_multiplier ?? 1);
@@ -357,7 +376,7 @@ export function ProductSheet({
     if (!requirePermission("stock.adjust")) return;
     // Opening stock for a product that expires is a batch; a batch without a
     // date cannot be sold FEFO and cannot warn anyone.
-    if (!editing && openingBase > 0 && (expiryTracked || expiryRequired) && !openingExpiry) {
+    if (expiryOn && !editing && openingBase > 0 && (expiryTracked || expiryRequired) && !openingExpiry) {
       toast.error(t("inv.expiryRequiredLine"));
       return;
     }
@@ -512,7 +531,9 @@ export function ProductSheet({
                   onChange={(e) => setBaseUnit(e.target.value as ProductUnit)}
                   className="h-8 rounded-md border border-input bg-card px-1.5 text-[11.5px] font-semibold text-foreground"
                 >
-                  {BASE_UNITS.map((u) => (
+                  {BASE_UNITS.filter(
+                    (u) => weighOn || (u.value !== "g" && u.value !== "ml") || u.value === baseUnit,
+                  ).map((u) => (
                     <option key={u.value} value={u.value}>
                       {u.label}
                     </option>
@@ -521,6 +542,7 @@ export function ProductSheet({
               </label>
             </div>
 
+            {multiPack ? (
             <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
               {UNIT_PRESETS.map((p) => (
                 <button
@@ -539,6 +561,7 @@ export function ProductSheet({
                 </button>
               ))}
             </div>
+            ) : null}
             <p className="mt-1 text-[10.5px] leading-snug text-muted-foreground">{t("prod.baseHint")}</p>
           </div>
 
@@ -603,19 +626,21 @@ export function ProductSheet({
               <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
                 {t("prod.packages")}
               </span>
-              <button
-                type="button"
-                onClick={addRung}
-                className="inline-flex h-8 items-center gap-1 rounded-md border px-2 text-[10.5px] font-bold uppercase tracking-wide text-muted-foreground hover:text-foreground"
-              >
-                <Plus className="size-3" />
-                {t("prod.addRung")}
-              </button>
+              {multiPack ? (
+                <button
+                  type="button"
+                  onClick={addRung}
+                  className="inline-flex h-8 items-center gap-1 rounded-md border px-2 text-[10.5px] font-bold uppercase tracking-wide text-muted-foreground hover:text-foreground"
+                >
+                  <Plus className="size-3" />
+                  {t("prod.addRung")}
+                </button>
+              ) : null}
             </div>
             <p className="mt-1 text-[10.5px] leading-snug text-muted-foreground">{t("prod.marginHint")}</p>
 
             <ul className="mt-2 divide-y rounded-lg border">
-              {rungs.map((rung) => {
+              {shownRungs.map((rung) => {
                 const cost =
                   baseCostMicros > 0
                     ? (baseCostMicros * rung.base_unit_multiplier) / COST_SCALE
@@ -698,6 +723,8 @@ export function ProductSheet({
                         )}
                       </div>
                       <div className="col-span-12 flex items-center justify-between gap-2 sm:col-span-2">
+                        {multiPack ? (
+                        <>
                         <button
                           type="button"
                           onClick={() => setDefault(rung.key)}
@@ -721,6 +748,8 @@ export function ProductSheet({
                         >
                           <Trash2 className="size-3.5" />
                         </button>
+                        </>
+                        ) : null}
                       </div>
                     </div>
 
@@ -828,7 +857,7 @@ export function ProductSheet({
                     className="tabular"
                   />
                 </label>
-                {(expiryTracked || expiryRequired) && (
+                {expiryOn && (expiryTracked || expiryRequired) && (
                   <>
                     <label className="col-span-6">
                       <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
@@ -853,7 +882,7 @@ export function ProductSheet({
                   </>
                 )}
               </div>
-              {sellsServices && (
+              {sellsServices && serviceOn && (
                 <label className="mt-2 flex items-start justify-between gap-3 border-t pt-2">
                   <span className="min-w-0">
                     <span className="block text-[12px] font-medium">{t("prod.isService")}</span>
@@ -869,6 +898,7 @@ export function ProductSheet({
                   />
                 </label>
               )}
+              {expiryOn ? (
               <label className="mt-2 flex items-center justify-between gap-3 border-t pt-2">
                 <span className="text-[12px] font-medium">{t("prod.tracksExpiry")}</span>
                 <input
@@ -879,6 +909,7 @@ export function ProductSheet({
                   className="size-5 accent-[var(--primary)]"
                 />
               </label>
+              ) : null}
               {!isService && (
                 <label className="mt-1 flex items-center justify-between gap-3">
                   <span className="text-[12px] font-medium">{t("prod.reorderLevel")}</span>

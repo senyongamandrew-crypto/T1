@@ -27,6 +27,7 @@ import { toast } from "sonner";
 import { platformErrorText } from "@/lib/platform/messages";
 import { useI18n } from "@/lib/i18n/provider";
 import { useSession } from "@/components/providers/session-provider";
+import { useFeature } from "@/lib/hooks/use-features";
 import { ugx, ugxPlain } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { COST_SCALE, calculateWeightedCost } from "@/lib/inventory/units";
@@ -246,7 +247,10 @@ export function IntakeSheet({
   const invoiceValue = Number(invoiceTotal) > 0 ? Math.round(Number(invoiceTotal)) : lineSum;
   const difference = invoiceValue - lineSum;
 
-  const missingExpiry = lines.some((l) => l.product.expiry_tracked && !l.expiryDate);
+  // Expiry is a feature: a shop that never records dates is neither blocked by
+  // a missing one nor shown two columns it will not fill.
+  const expiryOn = useFeature("expiry_tracking");
+  const missingExpiry = expiryOn && lines.some((l) => l.product.expiry_tracked && !l.expiryDate);
 
   const spread = () => {
     if (lines.length === 0) return;
@@ -549,6 +553,8 @@ export function IntakeSheet({
                           className="h-10 tabular"
                         />
                       </label>
+                      {expiryOn ? (
+                      <>
                       <label className="col-span-6">
                         <span className="mb-0.5 flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
                           {t("inv.expiry")}
@@ -575,6 +581,8 @@ export function IntakeSheet({
                           placeholder="B-2041"
                         />
                       </label>
+                      </>
+                      ) : null}
                     </div>
 
                     {math && math.baseQty > 0 && (

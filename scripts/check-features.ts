@@ -312,5 +312,62 @@ ok(
     /auto_parts: "hardware"/.test(settingsCard),
 );
 
+section("The sales floor asks the gate");
+/**
+ * The switches are only worth having if the screens read them. Each entry is a
+ * feature and the file that must ask for it by name — no screen reads
+ * `settings.featureConfig` itself, and no screen hardcodes a trade.
+ */
+const GATES: [string, string][] = [
+  ["barcode_scanning", "features/pos/pos-screen.tsx"],
+  ["barcode_scanning", "features/pos/product-grid.tsx"],
+  ["multi_pack_units", "features/pos/product-grid.tsx"],
+  ["multi_pack_units", "features/inventory/product-sheet.tsx"],
+  ["weight_selling", "features/inventory/product-sheet.tsx"],
+  ["expiry_tracking", "features/inventory/product-sheet.tsx"],
+  ["expiry_tracking", "features/inventory/intake-sheet.tsx"],
+  ["expiry_tracking", "features/inventory/stock-screen.tsx"],
+  ["customer_credit_tabs", "features/pos/checkout-dialog.tsx"],
+  ["fast_pin_switch", "features/pos/staff-switch.tsx"],
+  ["float_shift_tracking", "features/pos/pos-screen.tsx"],
+  ["float_shift_tracking", "features/operations/operations-screen.tsx"],
+  ["service_tickets", "features/operations/operations-screen.tsx"],
+  ["service_tickets", "features/inventory/product-sheet.tsx"],
+  ["prep_waste_logs", "features/inventory/stock-screen.tsx"],
+  ["commission_tracking", "features/operations/float-panel.tsx"],
+];
+ok(
+  "every gated key is a real feature",
+  GATES.every(([key]) => (FEATURE_KEYS as readonly string[]).includes(key)),
+  [...new Set(GATES.map(([key]) => key))].join(", "),
+);
+const gateSources = new Map<string, string>();
+for (const [key, file] of GATES) {
+  if (!gateSources.has(file)) gateSources.set(file, code(file));
+  ok(`${path.basename(file)} gates on ${key}`, gateSources.get(file)!.includes(`useFeature("${key}")`));
+}
+const checkout = gateSources.get("features/pos/checkout-dialog.tsx") ?? "";
+ok(
+  "a shop without Pay Later is not offered the credit tender",
+  /visibleTenders/.test(checkout) && /method !== "credit"/.test(checkout),
+);
+const ops = gateSources.get("features/operations/operations-screen.tsx") ?? "";
+ok(
+  "operations needs both the module and the feature",
+  /has\("service_tickets"\) && ticketsFeature/.test(ops) &&
+    /has\("float_shifts"\) && floatFeature/.test(ops),
+);
+const batchHealth = code("features/inventory/stock-screen.tsx");
+ok(
+  "the loss write-off survives with prep/spoilage switched off",
+  /wasteOn \?/.test(batchHealth) && /onWastage=\{/.test(batchHealth),
+);
+/** Every gated screen reads the hook, never the stored config. */
+const screens = [...gateSources.keys()].map((file) => [file, gateSources.get(file)!] as const);
+ok(
+  "no gated screen reads featureConfig directly",
+  screens.every(([, src]) => !/featureConfig/.test(src)),
+);
+
 console.log(failures === 0 ? "\n✅ feature registry: all checks passed" : `\n❌ feature registry: ${failures} failure(s)`);
 process.exit(failures === 0 ? 0 : 1);
