@@ -44,6 +44,7 @@ import {
   presetFeatures,
   presetOf,
   recommends,
+  type FeatureKey,
   sanitiseFeatures,
 } from "../lib/features/registry";
 
@@ -177,6 +178,33 @@ ok(
   "the custom shop recommends what every counter needs",
   recommends(hybrid, "barcode_scanning") && recommends(hybrid, "fast_pin_switch"),
 );
+
+section("The ten specialised trades recommend their day, not a generic till");
+/*
+ * Each row is the trade's own reason for existing, taken from what happens at
+ * that counter — the scanner that never stops, the tab that settles at the end,
+ * the empties that come back, the bay that pays its attendant. If a preset
+ * stops recommending one of these, the picker would quietly hand that shop a
+ * duka's till.
+ */
+const SPECIAL_RECOMMENDS: [string, FeatureKey[]][] = [
+  ["supermarket", ["barcode_scanning", "fast_pin_switch"]],
+  ["restaurant", ["table_tabs", "prep_waste_logs"]],
+  ["butchery_bakery", ["weight_selling", "prep_waste_logs", "expiry_tracking"]],
+  ["electronics", ["imei_serial_tracking", "expiry_tracking"]],
+  ["auto_parts", ["vehicle_compatibility", "customer_credit_tabs"]],
+  ["stationery_printing", ["service_tickets", "barcode_scanning"]],
+  ["cosmetics", ["multi_pack_units", "expiry_tracking"]],
+  ["liquor", ["crate_deposits", "multi_pack_units"]],
+  ["laundry_tailoring", ["service_tickets", "customer_credit_tabs"]],
+  ["carwash_garage", ["service_tickets", "vehicle_compatibility", "commission_tracking"]],
+];
+for (const [id, keys] of SPECIAL_RECOMMENDS) {
+  ok(
+    `${id} recommends ${keys.join(" + ")}`,
+    keys.every((key) => recommends(presetOf(id), key)),
+  );
+}
 
 section("Lookup is total");
 ok("a known id finds its preset", findPreset("pharmacy")?.id === "pharmacy");
