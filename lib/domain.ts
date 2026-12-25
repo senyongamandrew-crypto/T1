@@ -53,6 +53,11 @@ export const PAYMENT_METHODS = [
   "bank_transfer",
   "credit",
   "escrow",
+  /**
+   * No money moved. Stock became a tester, or a cost was recorded at the moment
+   * it was incurred — the row exists so the P&L is true, not so a drawer opened.
+   */
+  "internal",
 ] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
@@ -90,6 +95,8 @@ export const EXPENSE_CATEGORIES = [
   "licensing",
   "tax",
   "security",
+  /** Free samples, counter testers and demo stock: cost out, no sale. */
+  "marketing",
   "other",
 ] as const;
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
@@ -178,7 +185,7 @@ export type TaxKind = (typeof TAX_KINDS)[number];
  */
 export const PAYMENT_META: Record<
   PaymentMethod,
-  { tone: "mtn" | "airtel" | "cash" | "bank" | "credit" | "escrow" }
+  { tone: "mtn" | "airtel" | "cash" | "bank" | "credit" | "escrow" | "internal" }
 > = {
   cash: { tone: "cash" },
   mtn_momo: { tone: "mtn" },
@@ -186,6 +193,7 @@ export const PAYMENT_META: Record<
   bank_transfer: { tone: "bank" },
   credit: { tone: "credit" },
   escrow: { tone: "escrow" },
+  internal: { tone: "internal" },
 };
 
 /**
@@ -205,6 +213,7 @@ export const PAYMENT_LABEL_KEY: Record<PaymentMethod, TranslationKey> = {
   bank_transfer: "pay.bank",
   credit: "pay.credit",
   escrow: "pay.escrow",
+  internal: "pay.internal",
 };
 
 export const PAYMENT_SHORT_KEY: Record<PaymentMethod, TranslationKey> = {
@@ -214,6 +223,7 @@ export const PAYMENT_SHORT_KEY: Record<PaymentMethod, TranslationKey> = {
   bank_transfer: "pay.bankShort",
   credit: "pay.creditShort",
   escrow: "pay.escrowShort",
+  internal: "pay.internalShort",
 };
 
 export const PAYMENT_RAIL_KEY: Record<PaymentMethod, TranslationKey> = {
@@ -223,6 +233,7 @@ export const PAYMENT_RAIL_KEY: Record<PaymentMethod, TranslationKey> = {
   bank_transfer: "pay.bankRail",
   credit: "pay.creditShort",
   escrow: "pay.escrowShort",
+  internal: "pay.internalRail",
 };
 
 export const EXPENSE_LABEL_KEY: Record<ExpenseCategory, TranslationKey> = {
@@ -235,6 +246,7 @@ export const EXPENSE_LABEL_KEY: Record<ExpenseCategory, TranslationKey> = {
   licensing: "cat.licensing",
   tax: "cat.tax",
   security: "cat.security",
+  marketing: "cat.marketing",
   other: "cat.other",
 };
 

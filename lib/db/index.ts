@@ -26,6 +26,7 @@ import type {
   Shift,
   StockBatch,
   StockLevel,
+  TesterRecord,
   StockMovement,
   Supplier,
   TaxObligation,
@@ -54,6 +55,7 @@ import {
   STORES_V11,
   STORES_V12,
   STORES_V13,
+  STORES_V14,
 } from "./schema";
 
 export class HaxDatabase extends Dexie {
@@ -71,6 +73,8 @@ export class HaxDatabase extends Dexie {
   sale_items!: Table<SaleItem, string>;
   /** v13: the empties the shop is holding money against. */
   crate_deposits!: Table<CrateDeposit, string>;
+  /** v14: sealed stock opened as a tester, and how it ended. */
+  testers!: Table<TesterRecord, string>;
   payments!: Table<Payment, string>;
   customers!: Table<Customer, string>;
   customers_credit_ledger!: Table<CreditEntry, string>;
@@ -160,6 +164,10 @@ export class HaxDatabase extends Dexie {
     // simply never writes here; a shop that turns the switch off keeps every
     // held row refundable, because turning a feature off is a UI act.
     this.version(13).stores(STORES_V13);
+    // v14 is additive: tester / opened stock. The rows are the explanation for
+    // stock that left the shelf without a sale, so they are never deleted —
+    // a closed tester keeps its cost, its opener and its closing note.
+    this.version(14).stores(STORES_V14);
   }
 }
 

@@ -3,7 +3,7 @@
  *
  * Two layers, one file, one source of truth:
  *
- *   · **`FEATURES`** — the sixteen shapes of work Hax can switch on. A feature
+ *   · **`FEATURES`** — the seventeen shapes of work Hax can switch on. A feature
  *     is not a screen: it is a fact about the trade ("this shop weighs what it
  *     sells", "this shop holds a customer's phone for a week"). The till, the
  *     stock sheet and the settings list all need to name it the same way, so the
@@ -13,13 +13,13 @@
  *     ones it may *want* (`optionalFeatures`, offered and left off). A preset is
  *     a starting point, never a cage — an owner can always switch more on.
  *
- * The counts are part of the contract: exactly 16 features and exactly 21
+ * The counts are part of the contract: exactly 17 features and exactly 21
  * categories. `scripts/check-features.ts` fails if either drifts, if a feature
  * appears in both lists of one preset, if a preset repeats a key, or if a
  * feature is never recommended by any trade (which would mean it ships dead).
  *
  * This sits beside `lib/categories/modules.ts`, not on top of it: the nine
- * modules are what the current screens already render, and these sixteen are the
+ * modules are what the current screens already render, and these seventeen are the
  * wider catalogue the settings and onboarding surfaces will be built from. Where
  * the two overlap — expiry, batches, units, service tickets, float shifts,
  * grading, credit, waste — they describe the same behaviour under the name the
@@ -28,7 +28,7 @@
 
 /* ------------------------------------------------------------------ types */
 
-/** The sixteen features. Every switch in the product is one of these. */
+/** The seventeen features. Every switch in the product is one of these. */
 export type FeatureKey =
   | "barcode_scanning"
   | "multi_pack_units"
@@ -45,7 +45,8 @@ export type FeatureKey =
   | "vehicle_compatibility"
   | "commission_tracking"
   | "fast_pin_switch"
-  | "serving_price_tiers";
+  | "serving_price_tiers"
+  | "tester_tracking";
 
 /**
  * Where a feature belongs when the product asks "what else can this shop do".
@@ -130,6 +131,13 @@ export const FEATURES: Record<FeatureKey, FeatureDefinition> = {
     key: "vehicle_compatibility",
     label: "Vehicle compatibility",
     description: "Match a part to the make, model and year it fits before it leaves the shelf.",
+    group: "inventory",
+  },
+  tester_tracking: {
+    key: "tester_tracking",
+    label: "Tester & opened stock",
+    description:
+      "Open one sealed piece as a counter tester, expense its cost and track when it stops being fit to use.",
     group: "inventory",
   },
 
@@ -298,7 +306,7 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
     id: "salon",
     name: "Salon & barbershop",
     recommendedFeatures: ["service_tickets", "commission_tracking", "fast_pin_switch"],
-    optionalFeatures: ["expiry_tracking", "multi_pack_units", "customer_credit_tabs"],
+    optionalFeatures: ["expiry_tracking", "multi_pack_units", "customer_credit_tabs", "tester_tracking"],
   },
   {
     id: "workshop",
@@ -331,6 +339,7 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
       "vehicle_compatibility",
       "commission_tracking",
       "serving_price_tiers",
+      "tester_tracking",
     ],
   },
 
@@ -404,7 +413,7 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
     // carries a date.
     id: "cosmetics",
     name: "Cosmetics / beauty supply & perfumery",
-    recommendedFeatures: ["multi_pack_units", "expiry_tracking", "barcode_scanning"],
+    recommendedFeatures: ["multi_pack_units", "expiry_tracking", "barcode_scanning", "tester_tracking"],
     optionalFeatures: ["weight_selling", "commission_tracking", "customer_credit_tabs", "fast_pin_switch"],
   },
   {

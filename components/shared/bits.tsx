@@ -25,6 +25,8 @@ export function PaymentChip({
     bank: "bg-bank/10 text-bank border-bank/30",
     credit: "bg-warning/12 text-warning border-warning/30",
     escrow: "bg-info/12 text-info border-info/30",
+    // No money moved: a tester's cost, recorded where the value went.
+    internal: "bg-muted text-muted-foreground border-border",
   }[meta.tone];
 
   return (
