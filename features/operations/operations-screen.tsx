@@ -25,8 +25,9 @@ import { TestersPanel } from "./testers-panel";
 import { WarrantyPanel } from "@/features/warranty/warranty-panel";
 import { TradeInPanel } from "@/features/trade-in/trade-in-sheet";
 import { CoreReturnsPanel } from "@/features/core-exchange/core-returns-panel";
+import { SessionsBoard } from "@/features/metered/sessions-board";
 
-type Tab = "tickets" | "float" | "testers" | "warranty" | "tradeIn" | "cores";
+type Tab = "tickets" | "float" | "testers" | "warranty" | "tradeIn" | "cores" | "stations";
 
 export function OperationsScreen() {
   const { t } = useI18n();
@@ -45,6 +46,9 @@ export function OperationsScreen() {
   // Cores are a promise on a clock: the shop holds a mechanic's money until the
   // old part comes back, and someone has to know who to ring.
   const coresFeature = useFeature("core_exchange_ledger");
+  // Timed stations are a clock the shop is charging for. The board is where the
+  // cashier starts, pauses and stops it — the money is still taken at the till.
+  const meteredFeature = useFeature("metered_services");
 
   const ticketsOn = has("service_tickets") && ticketsFeature;
   const floatOn = has("float_shifts") && floatFeature;
@@ -52,6 +56,7 @@ export function OperationsScreen() {
   const warrantyOn = warrantyFeature;
   const tradeInOn = tradeInFeature;
   const coresOn = coresFeature;
+  const stationsOn = meteredFeature;
   const tabs: Tab[] = React.useMemo(
     () => [
       ...(ticketsOn ? (["tickets"] as Tab[]) : []),
@@ -60,8 +65,9 @@ export function OperationsScreen() {
       ...(warrantyOn ? (["warranty"] as Tab[]) : []),
       ...(tradeInOn ? (["tradeIn"] as Tab[]) : []),
       ...(coresOn ? (["cores"] as Tab[]) : []),
+      ...(stationsOn ? (["stations"] as Tab[]) : []),
     ],
-    [ticketsOn, floatOn, testersOn, warrantyOn, tradeInOn, coresOn],
+    [ticketsOn, floatOn, testersOn, warrantyOn, tradeInOn, coresOn, stationsOn],
   );
   const [tab, setTab] = React.useState<Tab>(
     ticketsOn
@@ -74,7 +80,9 @@ export function OperationsScreen() {
             ? "warranty"
             : tradeInOn
               ? "tradeIn"
-              : "cores",
+              : stationsOn
+                ? "stations"
+                : "cores",
   );
   const active = tabs.includes(tab) ? tab : tabs[0];
 
@@ -128,7 +136,9 @@ export function OperationsScreen() {
                       ? t("ops.tabWarranty")
                       : key === "tradeIn"
                         ? t("ops.tabTradeIn")
-                        : t("ops.tabCores")}
+                        : key === "stations"
+                          ? t("metered.board")
+                          : t("ops.tabCores")}
             </button>
           ))}
         </div>
@@ -144,6 +154,8 @@ export function OperationsScreen() {
         <WarrantyPanel />
       ) : active === "tradeIn" ? (
         <TradeInPanel />
+      ) : active === "stations" ? (
+        <SessionsBoard />
       ) : (
         <CoreReturnsPanel />
       )}

@@ -34,7 +34,7 @@ export const DB_NAME = "hax_v1";
  * upgrades one version at a time. The shelf and loyalty columns that ride on
  * `products` and `sales` are optional fields, so no existing store changes shape.
  */
-export const SCHEMA_VERSION = 18;
+export const SCHEMA_VERSION = 19;
 
 /** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
 export const STORES = {
@@ -110,6 +110,16 @@ export const STORES = {
     "id, business_id, product_id, is_active, [business_id+product_id]",
   core_ledger_entries:
     "id, business_id, branch_id, sale_id, product_id, customer_id, status, due_date, [branch_id+status], [sale_id], [customer_id+status]",
+  /**
+   * v19: per-page and per-minute work. The service is a price list; the session
+   * is a person at a machine, indexed by station and by the bills that paid for
+   * it. Both are read live on the board, so the indexes match those questions:
+   * "what is running at this counter?" and "what is stopped and still unpaid?".
+   */
+  metered_services:
+    "id, business_id, branch_id, product_id, billing_mode, is_active, [branch_id+billing_mode]",
+  timed_sessions:
+    "id, business_id, branch_id, service_id, station_name, status, sale_id, [branch_id+status], [sale_id]",
   payments:
     "id, business_id, branch_id, sale_id, customer_id, expense_id, method, paid_at, direction, sync_status, reconciled",
   customers: "id, business_id, phone, name, [business_id+phone]",
@@ -234,6 +244,8 @@ export const SYNCABLE_TABLES: TableName[] = [
   "trade_ins",
   "core_deposit_rules",
   "core_ledger_entries",
+  "metered_services",
+  "timed_sessions",
   "payments",
   "customers",
   "customers_credit_ledger",
@@ -355,8 +367,22 @@ export const STORES_V17: Record<string, string | null> = Object.fromEntries(
  * v18: core deposits. Additive — a shop that sells no parts with a core simply
  * has two empty tables, and the switch off stops new core charges without
  * touching a deposit already held.
+ *
+ * Frozen once v19 arrived: a v18 phone must not be handed the metered stores a
+ * version early.
  */
-export const STORES_V18 = { ...STORES } as Record<string, string | null>;
+export const STORES_V18: Record<string, string | null> = Object.fromEntries(
+  Object.entries(STORES).filter(
+    ([store]) => store !== "metered_services" && store !== "timed_sessions",
+  ),
+);
+
+/**
+ * v19: per-page and per-minute work. Additive — a shop that sells no metered
+ * service has two empty tables, and the switch off hides the calculator and the
+ * board without touching a price list or a session already stored.
+ */
+export const STORES_V19 = { ...STORES } as Record<string, string | null>;
 
 export function buildStores(db: Dexie) {
   return STORES;

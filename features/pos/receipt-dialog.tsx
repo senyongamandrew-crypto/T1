@@ -126,6 +126,11 @@ export function ReceiptDialog({
           {result.items.map((item) => (
             <div key={item.id} className="mb-0.5">
               <div className="leading-tight">{item.product_name}</div>
+              {/* A metered job says what it was — the customer can count pages
+                  even though they cannot count a price off a shelf. */}
+              {item.metered_note ? (
+                <div className="leading-tight opacity-80">{item.metered_note}</div>
+              ) : null}
               <div className="flex justify-between">
                 <span>
                   {"  "}

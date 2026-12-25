@@ -56,7 +56,7 @@ const ok = (label: string, cond: boolean, detail = "") => {
 const section = (name: string) => console.log(`\n── ${name} ${"─".repeat(Math.max(0, 56 - name.length))}`);
 
 section("The counts");
-ok("exactly 22 features", FEATURE_KEYS.length === 22, `${FEATURE_KEYS.length} features`);
+ok("exactly 23 features", FEATURE_KEYS.length === 23, `${FEATURE_KEYS.length} features`);
 ok("exactly 21 categories", CATEGORY_PRESETS.length === 21, `${CATEGORY_PRESETS.length} categories`);
 ok("the 11 existing trades are still here", [
   "retail",
@@ -93,7 +93,7 @@ ok(
 );
 
 section("Every feature is usable");
-ok("all 21 keys are real feature keys", FEATURE_KEYS.every((key) => isFeatureKey(key)));
+ok(`all ${FEATURE_KEYS.length} keys are real feature keys`, FEATURE_KEYS.every((key) => isFeatureKey(key)));
 ok(
   "each definition carries its own key",
   FEATURE_LIST.every((feature) => feature.key === FEATURES[feature.key].key),
@@ -193,7 +193,7 @@ const SPECIAL_RECOMMENDS: [string, FeatureKey[]][] = [
   ["butchery_bakery", ["weight_selling", "prep_waste_logs", "expiry_tracking"]],
   ["electronics", ["imei_serial_tracking", "expiry_tracking", "warranty_records", "trade_ins"]],
   ["auto_parts", ["vehicle_compatibility", "customer_credit_tabs", "core_exchange_ledger"]],
-  ["stationery_printing", ["service_tickets", "barcode_scanning"]],
+  ["stationery_printing", ["service_tickets", "barcode_scanning", "metered_services"]],
   ["cosmetics", ["multi_pack_units", "expiry_tracking", "tester_tracking"]],
   ["liquor", ["crate_deposits", "multi_pack_units"]],
   ["laundry_tailoring", ["service_tickets", "customer_credit_tabs"]],
@@ -985,6 +985,147 @@ section("A core deposit has a clock, a rail back, and a PIN");
         absent.length > 0 &&
         !/core exchange/i.test(absent) &&
         !/return exchange ledger/i.test(absent),
+    );
+  }
+}
+
+section("A page and a minute are priced by a list, and the clock is derived");
+{
+  const domain = read("types/domain.ts");
+  const pricing = code("lib/metered/pricing.ts");
+  const clock = code("lib/metered/session.ts");
+  const store = code("lib/db/metered.ts");
+  const pos = code("lib/db/pos.ts");
+  const cart = code("lib/pos/cart.ts");
+  const till = code("features/pos/pos-screen.tsx");
+  const calculator = code("features/metered/print-calculator.tsx");
+  const board = code("features/metered/sessions-board.tsx");
+  const panel = code("features/operations/operations-screen.tsx");
+  const settings = code("features/settings/settings-screen.tsx");
+  const priceCard = code("features/metered/price-list-sheet.tsx");
+  const schema = code("lib/db/schema.ts");
+  const index = code("lib/db/index.ts");
+  const sql = read("supabase/migrations/0022_metered_services.sql");
+  const docs = read("docs/CATEGORIES.md");
+
+  ok(
+    "the price list and the session carry the spec's fields",
+    /export type MeteredService = SyncColumns & \{/.test(domain) &&
+      /METERED_BILLING_MODES = \["PER_UNIT_TIERED", "PER_MINUTE"\]/.test(domain) &&
+      /min_charge_ugx: number/.test(domain) &&
+      /rounding_step: number/.test(domain) &&
+      /tiers: MeteredTier\[\]/.test(domain) &&
+      /consumable_links: MeteredConsumable\[\]/.test(domain) &&
+      /export type TimedSession = SyncColumns & \{/.test(domain) &&
+      /export const TIMED_SESSION_STATUSES = \[/.test(domain) &&
+      /"STOPPED_UNPAID"/.test(domain) &&
+      /total_paused_sec: number/.test(domain) &&
+      /total_ugx: number/.test(domain),
+  );
+  ok(
+    "the calculator is pure arithmetic — the break, the modifiers, the floor, the rounding",
+    !/from "@\/lib\/db/.test(pricing) &&
+      /export function unitRateFor/.test(pricing) &&
+      /export function modifiedRate/.test(pricing) &&
+      /export function sheetsFor/.test(pricing) &&
+      /export function consumablesFor/.test(pricing) &&
+      /export function priceMetered/.test(pricing) &&
+      /export function roundUpTo/.test(pricing) &&
+      /export const ROUNDING_STEPS/.test(pricing),
+  );
+  ok(
+    "a sheet is counted, not a side: duplex halves the ream's loss",
+    /export function sheetsFor\(pages: number, duplex: boolean\)/.test(pricing) &&
+      /Math\.ceil\(sides \/ 2\)/.test(pricing) &&
+      /consumablesFor\(service\.consumable_links \?\? \[\], sheets\)/.test(pricing),
+  );
+  ok(
+    "elapsed time is subtraction from the row, never a stored counter or a tick",
+    /export function elapsedSeconds/.test(clock) &&
+      /end - start/.test(clock) &&
+      /total_paused_sec/.test(clock) &&
+      !/setInterval|setTimeout/.test(clock) &&
+      !/elapsed/.test(store) &&
+      /elapsedSeconds\(session, now\)/.test(board),
+  );
+  ok(
+    "stopping freezes the price, and a write-off needs a reason",
+    /const charge = sessionCharge\(stamped, at\)/.test(store) &&
+      /status: "STOPPED_UNPAID" as const/.test(store) &&
+      /Only a cashier allowed to void can write off a session/.test(store) &&
+      /note\.length < 5/.test(store),
+  );
+  ok(
+    "the till deducts the paper the job ate, on the same shelf check as the goods",
+    /line\.consumables \?\? \[\]/.test(pos) &&
+      /const consumables = new Map/.test(pos) &&
+      /perProduct\.set\(productId, \(perProduct\.get\(productId\) \?\? 0\) \+ used\.quantity\)/.test(pos) &&
+      /this job needs/.test(pos) &&
+      /metered_note/.test(pos),
+  );
+  ok(
+    "the bill settles the session at the figure it froze, and a void hands it back",
+    /session\[0\]\.unitPrice !== session\.total_ugx|line\[0\]\.unitPrice !== session\.total_ugx/.test(pos) &&
+      /status: "PAID" as const/.test(pos) &&
+      /reopenedSessions/.test(pos) &&
+      /db\.timed_sessions\.where\("sale_id"\)/.test(pos),
+  );
+  ok(
+    "a metered job is its own cart line, never merged into a product line",
+    /export type CartJob/.test(cart) &&
+      /export function addJobToCart/.test(cart) &&
+      /job\?: CartJob/.test(cart) &&
+      /if \(line\.job\) return delta < 0/.test(cart),
+  );
+  ok(
+    "the till carries the calculator and the board, both behind the switch",
+    /useFeature\("metered_services"\)/.test(till) &&
+      /PrintCalculatorDialog/.test(till) &&
+      /SessionsBoard/.test(till) &&
+      /priceMetered\(/.test(calculator) &&
+      /jobSummary\(/.test(calculator),
+  );
+  ok(
+    "the board starts, pauses and stops, and Operations offers the tab",
+    /startTimedSession\(/.test(board) &&
+      /pauseTimedSession\(/.test(board) &&
+      /resumeTimedSession\(/.test(board) &&
+      /stopTimedSession\(/.test(board) &&
+      /SessionsBoard/.test(panel) &&
+      /useFeature\("metered_services"\)/.test(panel),
+  );
+  ok(
+    "Settings writes the price list, and retires rather than deletes",
+    /MeteredPriceListCard/.test(settings) &&
+      /saveMeteredService\(/.test(priceCard) &&
+      /retireMeteredService\(/.test(priceCard) &&
+      /useFeature\("metered_services"\)/.test(priceCard),
+  );
+  ok(
+    "the stores exist offline and a newer phone keeps them additive",
+    /metered_services:/.test(schema) &&
+      /timed_sessions:/.test(schema) &&
+      /metered_services!: Table/.test(index) &&
+      /timed_sessions!: Table/.test(index) &&
+      /export const STORES_V19 = \{ \.\.\.STORES \}/.test(schema) &&
+      /store !== "metered_services"/.test(schema),
+  );
+  ok(
+    "Postgres mirrors the two tables, the enums and the receipt column",
+    /create table if not exists metered_services/.test(sql) &&
+      /create table if not exists timed_sessions/.test(sql) &&
+      /create type metered_billing_mode/.test(sql) &&
+      /create type timed_session_status/.test(sql) &&
+      /add column if not exists metered_note/.test(sql) &&
+      /enable row level security/.test(sql),
+  );
+  {
+    const absent = /no feature in the registry yet[^.]*\./.exec(docs)?.[0] ?? "";
+    ok(
+      "the docs describe metered services as a feature and no longer as absent",
+      /### Metered services/.test(docs) &&
+        absent.length > 0 &&
+        !/per-page|per-minute|page pricing/i.test(absent),
     );
   }
 }

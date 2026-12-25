@@ -31,6 +31,7 @@ import { BusinessShapeCard } from "./business-shape";
 import { CategoryFeaturesCard } from "./category-features";
 import { CounterSecurityCard } from "./counter-security";
 import { LoyaltyRulesCard } from "./loyalty-rules-card";
+import { MeteredPriceListCard } from "@/features/metered/price-list-sheet";
 import { InstallCard } from "@/components/pwa/install-prompt";
 import { revokeDevice, setStaffActive } from "@/lib/db/settings";
 
@@ -73,6 +74,11 @@ export function SettingsScreen() {
       {/* The loyalty programme's rules, on the branch it runs at. Hidden unless
           the shop switched the programme on. */}
       <LoyaltyRulesCard />
+
+      {/* What a page and a minute cost, and the paper the job eats. Hidden
+          unless the shop switched metered pricing on; the price lists survive
+          the switch either way. */}
+      <MeteredPriceListCard />
 
       <BusinessShapeCard />
 

@@ -29,6 +29,8 @@ import type {
   LoyaltyLedger,
   CoreDepositRule,
   CoreLedgerEntry,
+  MeteredService,
+  TimedSession,
   TradeInTicket,
   WarrantyPolicy,
   WarrantyRecord,
@@ -68,6 +70,7 @@ import {
   STORES_V16,
   STORES_V17,
   STORES_V18,
+  STORES_V19,
 } from "./schema";
 
 export class HaxDatabase extends Dexie {
@@ -98,6 +101,8 @@ export class HaxDatabase extends Dexie {
   trade_ins!: Table<TradeInTicket, string>;
   core_deposit_rules!: Table<CoreDepositRule, string>;
   core_ledger_entries!: Table<CoreLedgerEntry, string>;
+  metered_services!: Table<MeteredService, string>;
+  timed_sessions!: Table<TimedSession, string>;
   payments!: Table<Payment, string>;
   customers!: Table<Customer, string>;
   customers_credit_ledger!: Table<CreditEntry, string>;
@@ -205,7 +210,13 @@ export class HaxDatabase extends Dexie {
     // A shop that sells nothing with a serial has three empty tables; a shop
     // that stops offering warranties keeps every promise it already made.
     this.version(17).stores(STORES_V17);
-  this.version(18).stores(STORES_V18);
+    // v18 is additive: the refundable core on an old part, and the rows that
+    // chase it. A shop that never sells a core has two empty tables.
+    this.version(18).stores(STORES_V18);
+    // v19 is additive too: per-page price lists and timed sessions. A shop that
+    // sells neither has two empty tables, and switching the feature off never
+    // touches a stored price list or a minute already billed.
+    this.version(19).stores(STORES_V19);
   }
 }
 

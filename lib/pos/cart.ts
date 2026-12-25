@@ -58,6 +58,25 @@ export type CartLine<P extends SellableProduct = SellableProduct> = {
    * inside `total` beside the empties and nowhere near `subtotal`.
    */
   core?: number;
+  /**
+   * A metered job — a print run, a timed session — priced as one line. The work
+   * is never merged with the tile's product (two 24-page jobs are two prices,
+   * and the second may fall in a different tier), so the line carries its own
+   * key, the sentence that explains the price, and the raw stock it ate.
+   */
+  job?: CartJob;
+};
+
+/** What a metered line knows that a product line does not. */
+export type CartJob = {
+  /** “24 pages · colour · A4 · double-sided”, printed on the receipt. */
+  note: string;
+  /** The paper (or toner) this job takes off a shelf, in base units. */
+  consumables: { product: Product; quantity: number }[];
+  /** The stopped timed session this line settles, when it bills one. */
+  sessionId: string | null;
+  /** Monotonic key part, so two identical jobs stay two lines. */
+  seq: number;
 };
 
 export const EMPTY_CART: CartLine[] = [];
@@ -180,6 +199,44 @@ export function addToCart<P extends SellableProduct>(args: {
   };
 }
 
+/**
+ * Put a metered job in the cart as its own line.
+ *
+ * A job is sold one at a time: the page count is *inside* the price, so a
+ * quantity of two would charge the second run at the first run's tier. The
+ * next job is a new line, priced again.
+ */
+export function addJobToCart<P extends SellableProduct>(args: {
+  lines: CartLine<P>[];
+  product: P;
+  unitPrice: number;
+  unit: ProductSellingUnit | null;
+  note: string;
+  consumables?: { product: Product; quantity: number }[];
+  sessionId?: string | null;
+}): CartLine<P>[] {
+  const seq = args.lines.reduce((max, line) => Math.max(max, line.job?.seq ?? 0), 0) + 1;
+  return [
+    ...args.lines,
+    {
+      key: `job::${args.product.id}::${seq}`,
+      product: args.product,
+      unit: args.unit,
+      quantity: 1,
+      unitPrice: Math.max(0, Math.round(args.unitPrice)),
+      serving: null,
+      deposit: 0,
+      core: 0,
+      job: {
+        note: args.note,
+        consumables: args.consumables ?? [],
+        sessionId: args.sessionId ?? null,
+        seq,
+      },
+    } as CartLine<P>,
+  ];
+}
+
 export function stepLine<P extends SellableProduct>(
   lines: CartLine<P>[],
   key: string,
@@ -188,6 +245,9 @@ export function stepLine<P extends SellableProduct>(
   return lines
     .map((line) => {
       if (line.key !== key) return line;
+      // A job is one sale of one price. Minus removes it; plus does nothing,
+      // because a second run is a second line with its own tier.
+      if (line.job) return delta < 0 ? { ...line, quantity: 0 } : line;
       const next = line.quantity + delta;
       if (delta > 0 && line.product.track_stock) {
         const promised = cartBaseQty(lines, line.product.id) + multiplierOf(line.unit);
