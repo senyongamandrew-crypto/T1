@@ -836,6 +836,77 @@ export type StockBatch = SyncColumns & {
 export type ProductBatch = StockBatch;
 
 /* -------------------------------------------------------------------------- */
+/* Tester / opened stock                                                       */
+/* -------------------------------------------------------------------------- */
+
+/** Why a sealed piece left the shelf to become a tester. */
+export const TESTER_REASONS = ["COUNTER_TESTER", "SALON_USE", "EXPIRED_WRITE_OFF"] as const;
+export type TesterReason = (typeof TESTER_REASONS)[number];
+
+/**
+ * `ACTIVE` is the only state that is on the shelf of the counter; `EMPTY` and
+ * `DAMAGED` are how it ended. Nothing is deleted — a tester that was opened and
+ * used is the proof that the stock was not stolen.
+ */
+export const TESTER_STATUSES = ["ACTIVE", "EMPTY", "DAMAGED"] as const;
+export type TesterStatus = (typeof TESTER_STATUSES)[number];
+
+/**
+ * One sealed piece opened for customers to see, touch or smell — a foundation
+ * shade on the counter, a perfume the attendant sprays, a serum past its date
+ * that cannot be sold but must still be explained.
+ *
+ * The point of the record is the *money*: the piece already left sellable stock,
+ * so its cost was moved to Marketing / Tester Expense in the same transaction.
+ * A shop that cannot say "this is a tester" says "this is missing" instead, and
+ * the next stock count blames the cashier.
+ *
+ * Field names follow the rest of the schema (`opened_at`, `pao_months`), because
+ * the offline rows, the SQL mirror and the sync payload are one shape.
+ */
+export type TesterRecord = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  product_id: string;
+  /** Frozen at open time: a renamed product must not rewrite the history. */
+  product_name: string;
+  /**
+   * The shade / scent / size the tester actually is ("Sand 04", "50ml"). Free
+   * text because the catalogue has no variant table; null when it does not
+   * matter, and part of the duplicate test when it does.
+   */
+  sku_variant: string | null;
+  /** The batch the piece came out of (FEFO when the opener did not choose). */
+  batch_id: string | null;
+  /** When the seal was broken — the audit timestamp, not a date. */
+  opened_at: string;
+  /** Period after opening, in months, from the label. Null = not stated. */
+  pao_months: number | null;
+  opened_by: string;
+  opened_by_name: string;
+  /** Base pieces taken out of sellable stock. Always 1 today; the column is not a constant. */
+  initial_qty_units: number;
+  status: TesterStatus;
+  /** What the piece cost, moved to Marketing / Tester Expense. Whole UGX. */
+  cost_expensed_ugx: number;
+  reason: TesterReason;
+  closed_at: string | null;
+  closed_by: string | null;
+  closed_by_name: string | null;
+  /** "Finished", "Dried out", "Spoiled" — the human note on how it ended. */
+  close_note: string | null;
+  /** The manager whose PIN allowed the conversion. Never empty. */
+  approved_by: string;
+  approved_by_name: string;
+  /**
+   * Why a second ACTIVE tester was allowed for the same product. Null on the
+   * normal path — the guard refuses the duplicate instead.
+   */
+  override_reason: string | null;
+};
+
+/* -------------------------------------------------------------------------- */
 /* Returnable empties (crate deposits)                                         */
 /* -------------------------------------------------------------------------- */
 

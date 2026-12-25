@@ -1,12 +1,12 @@
 /**
  * The feature registry, pinned.
  *
- * `lib/features/registry.ts` is a table with a contract around it: fifteen
+ * `lib/features/registry.ts` is a table with a contract around it: seventeen
  * features, twenty-one trades, and every trade saying plainly which features it
  * needs and which it merely offers. TypeScript already refuses an unknown key or
  * a missing `Record` entry. This script covers the things a type cannot see:
  *
- *   1. **The counts** — 16 features, 21 categories, no duplicate ids.
+ *   1. **The counts** — 17 features, 21 categories, no duplicate ids.
  *   2. **The presets are readable** — recommended and optional never overlap,
  *      neither list repeats a key, no preset is empty, and the custom/hybrid
  *      shop offers every feature it does not recommend (that is what "custom"
@@ -56,7 +56,7 @@ const ok = (label: string, cond: boolean, detail = "") => {
 const section = (name: string) => console.log(`\n── ${name} ${"─".repeat(Math.max(0, 56 - name.length))}`);
 
 section("The counts");
-ok("exactly 16 features", FEATURE_KEYS.length === 16, `${FEATURE_KEYS.length} features`);
+ok("exactly 17 features", FEATURE_KEYS.length === 17, `${FEATURE_KEYS.length} features`);
 ok("exactly 21 categories", CATEGORY_PRESETS.length === 21, `${CATEGORY_PRESETS.length} categories`);
 ok("the 11 existing trades are still here", [
   "retail",
@@ -93,7 +93,7 @@ ok(
 );
 
 section("Every feature is usable");
-ok("all 16 keys are real feature keys", FEATURE_KEYS.every((key) => isFeatureKey(key)));
+ok("all 17 keys are real feature keys", FEATURE_KEYS.every((key) => isFeatureKey(key)));
 ok(
   "each definition carries its own key",
   FEATURE_LIST.every((feature) => feature.key === FEATURES[feature.key].key),
@@ -194,7 +194,7 @@ const SPECIAL_RECOMMENDS: [string, FeatureKey[]][] = [
   ["electronics", ["imei_serial_tracking", "expiry_tracking"]],
   ["auto_parts", ["vehicle_compatibility", "customer_credit_tabs"]],
   ["stationery_printing", ["service_tickets", "barcode_scanning"]],
-  ["cosmetics", ["multi_pack_units", "expiry_tracking"]],
+  ["cosmetics", ["multi_pack_units", "expiry_tracking", "tester_tracking"]],
   ["liquor", ["crate_deposits", "multi_pack_units"]],
   ["laundry_tailoring", ["service_tickets", "customer_credit_tabs"]],
   ["carwash_garage", ["service_tickets", "vehicle_compatibility", "commission_tracking"]],
@@ -416,6 +416,70 @@ section("A refundable empty has a way back");
     "the deposit is held money, not revenue",
     /deposit_total/.test(pos) && /depositLine/.test(pos),
   );
+}
+
+section("A tester is a piece, a cost and a signature");
+{
+  const domain = read("types/domain.ts");
+  const engine = code("lib/inventory/tester.ts");
+  const ledger = code("lib/db/testers.ts");
+  const sheet = code("features/inventory/tester-sheet.tsx");
+  const stock = code("features/inventory/stock-screen.tsx");
+  const panel = code("features/operations/testers-panel.tsx");
+  const ops = code("features/operations/operations-screen.tsx");
+  const schema = code("lib/db/schema.ts");
+  const sql = read("supabase/migrations/0017_tester_tracking.sql");
+
+  ok("the record carries the spec's fields", /export type TesterRecord = SyncColumns & \{/.test(domain) &&
+    /pao_months: number \| null/.test(domain) &&
+    /cost_expensed_ugx: number/.test(domain) &&
+    /override_reason: string \| null/.test(domain));
+  ok(
+    "three reasons and three states, named once",
+    /"COUNTER_TESTER"/.test(domain) && /"SALON_USE"/.test(domain) && /"EXPIRED_WRITE_OFF"/.test(domain) &&
+      /"ACTIVE"/.test(domain) && /"EMPTY"/.test(domain) && /"DAMAGED"/.test(domain),
+  );
+  ok(
+    "PAO is calendar arithmetic and a board state",
+    /export function addMonths/.test(engine) && /export function paoState/.test(engine),
+  );
+  ok(
+    "the duplicate guard is variant-aware",
+    /export function findOpenTester/.test(engine) && /sameVariant/.test(engine),
+  );
+  ok("the store exists in the offline schema", /testers:/.test(schema) && /testers!: Table/.test(read("lib/db/index.ts")));
+  ok(
+    "opening takes one base piece, writes the row, the expense and the movement in one transaction",
+    /await db\.transaction\(/.test(ledger) &&
+      /db\.testers\.put\(tester\)/.test(ledger) &&
+      /db\.expenses\.put\(expense\)/.test(ledger) &&
+      /movement_type: "adjustment"/.test(ledger),
+  );
+  ok("its cost is Marketing, and no cash moved", /category: "marketing"/.test(ledger) && /payment_method: "internal"/.test(ledger));
+  ok(
+    "an Owner/Manager approval is required and re-checked against the roster",
+    /assertApproved/.test(ledger) && /person\.role !== "owner" && person\.role !== "manager"/.test(ledger),
+  );
+  ok(
+    "nothing ever deletes a tester",
+    !/db\.testers\.(delete|bulkDelete|clear)/.test(ledger) && /status: input\.status/.test(ledger),
+  );
+  ok(
+    "the stock row only offers it behind the switch",
+    /useFeature\("tester_tracking"\)/.test(stock) && /onTester \? \(/.test(stock),
+  );
+  ok(
+    "the open sheet asks for the PIN, not a role",
+    /ManagerOverrideDialog/.test(sheet) && /permission="stock\.adjust"/.test(sheet),
+  );
+  ok(
+    "the board shows PAO and one-tap close, and Operations carries it",
+    /paoState/.test(panel) && /closeTester/.test(panel) && /TestersPanel/.test(ops) &&
+      /useFeature\("tester_tracking"\)/.test(ops),
+  );
+  ok("Postgres mirrors the table and the two money words", /create table if not exists testers/.test(sql) &&
+    /add value if not exists 'marketing'/.test(sql) && /add value if not exists 'internal'/.test(sql));
+  ok("the docs no longer list tester stock as absent", !/tester stock/i.test(read("docs/CATEGORIES.md")));
 }
 
 section("The sales floor asks the gate");

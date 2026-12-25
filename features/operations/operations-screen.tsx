@@ -21,8 +21,9 @@ import { useFeature } from "@/lib/hooks/use-features";
 import { cn } from "@/lib/utils";
 import { FloatPanel } from "./float-panel";
 import { TicketsPanel } from "./tickets-panel";
+import { TestersPanel } from "./testers-panel";
 
-type Tab = "tickets" | "float";
+type Tab = "tickets" | "float" | "testers";
 
 export function OperationsScreen() {
   const { t } = useI18n();
@@ -31,14 +32,22 @@ export function OperationsScreen() {
   // owner left its feature switched on (Step 2). Either one off hides the tab.
   const ticketsFeature = useFeature("service_tickets");
   const floatFeature = useFeature("float_shift_tracking");
+  // Testers are stock, not a module: a cosmetics counter, a salon or a pharmacy
+  // opens a piece for customers to try, and the board is where that piece ends.
+  const testersFeature = useFeature("tester_tracking");
 
   const ticketsOn = has("service_tickets") && ticketsFeature;
   const floatOn = has("float_shifts") && floatFeature;
+  const testersOn = testersFeature;
   const tabs: Tab[] = React.useMemo(
-    () => [...(ticketsOn ? (["tickets"] as Tab[]) : []), ...(floatOn ? (["float"] as Tab[]) : [])],
-    [ticketsOn, floatOn],
+    () => [
+      ...(ticketsOn ? (["tickets"] as Tab[]) : []),
+      ...(floatOn ? (["float"] as Tab[]) : []),
+      ...(testersOn ? (["testers"] as Tab[]) : []),
+    ],
+    [ticketsOn, floatOn, testersOn],
   );
-  const [tab, setTab] = React.useState<Tab>(ticketsOn ? "tickets" : "float");
+  const [tab, setTab] = React.useState<Tab>(ticketsOn ? "tickets" : floatOn ? "float" : "testers");
   const active = tabs.includes(tab) ? tab : tabs[0];
 
   if (tabs.length === 0) {
@@ -81,13 +90,23 @@ export function OperationsScreen() {
                 active === key ? "bg-card text-foreground shadow-[inset_0_-2px_0_0_hsl(var(--brand))]" : "text-muted-foreground",
               )}
             >
-              {key === "tickets" ? t("ops.tabTickets") : t("ops.tabFloat")}
+              {key === "tickets"
+                ? t("ops.tabTickets")
+                : key === "float"
+                  ? t("ops.tabFloat")
+                  : t("tester.tab")}
             </button>
           ))}
         </div>
       ) : null}
 
-      {active === "tickets" ? <TicketsPanel /> : <FloatPanel />}
+      {active === "tickets" ? (
+        <TicketsPanel />
+      ) : active === "float" ? (
+        <FloatPanel />
+      ) : (
+        <TestersPanel />
+      )}
     </div>
   );
 }

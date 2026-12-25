@@ -16,6 +16,7 @@ import {
   PackageCheck,
   CalendarClock,
   ClipboardList,
+  FlaskConical,
   PackageMinus,
   PackagePlus,
   PencilLine,
@@ -45,6 +46,7 @@ import { markOrderReceived } from "@/lib/db/inventory";
 import type { PurchaseOrder } from "@/types/domain";
 import { IntakeSheet } from "./intake-sheet";
 import { WastageSheet } from "./wastage-sheet";
+import { TesterSheet } from "./tester-sheet";
 import { ProductSheet } from "./product-sheet";
 import { BatchHealth } from "./batch-health";
 import { PurchaseOrderSheet } from "./purchase-order-sheet";
@@ -87,6 +89,9 @@ export function StockScreen() {
   const [orderOpen, setOrderOpen] = React.useState(false);
   const [productOpen, setProductOpen] = React.useState(false);
   const [productTarget, setProductTarget] = React.useState<string | null>(null);
+  /** The item the "Open as tester" button was pressed on. */
+  const [testerRow, setTesterRow] = React.useState<InventoryRow | null>(null);
+  const [testerOpen, setTesterOpen] = React.useState(false);
 
   const costVisible = can("product.view_cost");
 
@@ -128,12 +133,21 @@ export function StockScreen() {
   // itself is core stock control and stays reachable from the row menu.
   const expiryOn = useFeature("expiry_tracking");
   const wasteOn = useFeature("prep_waste_logs");
+  // A cosmetics counter, a salon or a pharmacy opens a piece for customers to
+  // try; a duka never does, so the action is a switch and not a permanent icon.
+  const testersOn = useFeature("tester_tracking");
   const filters = React.useMemo(() => (expiryOn ? FILTERS : FILTERS.filter((f) => f.key !== "expiring")), [expiryOn]);
 
   const openWastage = (row: InventoryRow | null = null) => {
     if (!requirePermission("stock.adjust")) return;
     setTarget(row);
     setWastageOpen(true);
+  };
+
+  const openTester = (row: InventoryRow) => {
+    if (!requirePermission("stock.adjust")) return;
+    setTesterRow(row);
+    setTesterOpen(true);
   };
 
   const openProduct = (productId: string | null = null) => {
@@ -341,6 +355,7 @@ export function StockScreen() {
                   costVisible={costVisible}
                   onRestock={() => openIntake(row)}
                   onWastage={() => openWastage(row)}
+                  onTester={testersOn ? () => openTester(row) : null}
                   onEdit={() => openProduct(row.product.id)}
                 />
               ))}
@@ -427,6 +442,16 @@ export function StockScreen() {
       />
 
       <PurchaseOrderSheet open={orderOpen} onOpenChange={setOrderOpen} data={data} />
+
+      {/* open a sealed piece as a tester ---------------------------------- */}
+      <TesterSheet
+        open={testerOpen}
+        onOpenChange={(next) => {
+          setTesterOpen(next);
+          if (!next) setTesterRow(null);
+        }}
+        row={testerRow}
+      />
     </div>
   );
 }
@@ -440,12 +465,15 @@ function StockRow({
   costVisible,
   onRestock,
   onWastage,
+  onTester,
   onEdit,
 }: {
   row: InventoryRow;
   costVisible: boolean;
   onRestock: () => void;
   onWastage: () => void;
+  /** Null when the shop does not track testers — the button is not drawn. */
+  onTester: (() => void) | null;
   onEdit: () => void;
 }) {
   const { t } = useI18n();
@@ -575,6 +603,17 @@ function StockRow({
           >
             <PackagePlus className="size-4" />
           </button>
+          {onTester ? (
+            <button
+              type="button"
+              onClick={onTester}
+              aria-label={t("tester.open")}
+              title={t("tester.open")}
+              className="flex size-11 items-center justify-center rounded-lg border bg-card text-muted-foreground transition-colors hover:border-brand/40 hover:bg-brand-soft hover:text-brand-ink"
+            >
+              <FlaskConical className="size-4" />
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={onWastage}

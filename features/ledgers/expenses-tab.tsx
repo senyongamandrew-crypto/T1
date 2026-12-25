@@ -55,6 +55,8 @@ const TONE: Record<ExpenseCategory, string> = {
   licensing: "bg-muted text-muted-foreground",
   tax: "bg-muted text-muted-foreground",
   security: "bg-muted text-muted-foreground",
+  // Testers and samples: cost recorded, no cash moved.
+  marketing: "bg-muted text-muted-foreground",
   other: "bg-muted text-muted-foreground",
 };
 

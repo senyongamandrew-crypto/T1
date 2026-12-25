@@ -96,7 +96,7 @@ one carries what its day actually needs rather than a duka's defaults:
 | Electronics / phones & accessories | IMEI/serial, expiry, scanner | Every box has a serial and a warranty date before money moves |
 | Auto parts / spare parts & tyres | vehicle compatibility, customer credit, scanner | "Does it fit a 2011 Premio?" — and the mechanic buys on account |
 | Stationery / bookshop & printing | service tickets, scanner, pack sizes | A book is stock, a photocopy is a service sold per page |
-| Cosmetics / beauty supply & perfumery | pack sizes, expiry, scanner | Shade, scent and size are packs of one product; skincare has a date |
+| Cosmetics / beauty supply & perfumery | pack sizes, expiry, scanner, tester tracking | Shade, scent and size are packs of one product; skincare has a date, and the counter tester is not theft |
 | Liquor store / depot & wines & spirits | crate deposits, cold & bar pricing, pack sizes, fast PIN switch | Single bottle or crate, cold from the chiller or warm to carry, and the empties come back |
 | Laundry / dry cleaning & tailoring | service tickets, customer credit | A ticket per bag, a deposit at drop-off, a balance at pickup |
 | Car wash / garage & fuel / lubricants | service tickets, vehicle compatibility, commission | A bay is a ticket, the attendant is paid on the work |
@@ -123,16 +123,39 @@ The switch is `serving_price_tiers` (recommended for `liquor`, optional for
 per piece and only on a *warm takeaway* line, so a bottle drunk at the bar
 carries no crate deposit.
 
+### Testers — the piece that leaves without a sale
+
+A cosmetics counter opens one foundation for customers to try; a salon opens a
+bottle of oil it uses on every client; a pharmacy pulls a serum that reached its
+date. Each is a sealed piece leaving sellable stock **without a sale**, and a
+shop with no word for it writes "missing" at the next count — and blames the
+cashier for stock they did not take.
+
+So a tester is a record, not an adjustment (`lib/db/testers.ts`):
+
+| Rule | How it is kept |
+| --- | --- |
+| One piece, never a pack | One base unit leaves the shelf (one tube, one bottle). A carton of twelve is not a tester |
+| The money is explained | The same transaction posts the piece's cost — the shelf's own cost per base piece — as an expense under **Marketing / Tester Expense**, and moves stock by −1 with a movement that points at the tester |
+| Nothing left the till | That expense carries the `internal` rail: no cash moved, so no payment row is faked and the drawer still reconciles |
+| A manager signed it | An Owner/Manager PIN approval is required, and the approval is re-checked against the roster, so a cashier cannot approve their own tester |
+| One open tester per product & shade | A second one needs an override sentence (5+ characters) stored on the row; the shade is part of the test |
+| PAO is a calendar promise | "12M" on the label means the same day twelve months later, not 365 days. The board warns 30 days out and turns red once it has passed |
+| It ends, it is not deleted | `EMPTY` / `DAMAGED` with who said so and when. The cost stays on the row |
+
+The switch is `tester_tracking` (recommended for `cosmetics`, optional for
+`salon`). Where it is off, no "Open as tester" button is drawn, the Operations
+board is not offered, and every existing row stays exactly as it was.
+
 **What these presets do not pretend to have.** Several capabilities named in the
 trade descriptions have no feature in the registry yet — shelf/aisle locations
 and loyalty, kitchen and bar order slips, recipe-level ingredient deduction,
 warranty registration, trade-in values, per-page/per-minute service pricing,
-tester stock, service bays and pump litres. They are
-left out on purpose: a switch that hides nothing is worse than no switch,
-because the owner pays for a promise the till cannot keep. The parts that map
-cleanly do exist and are gated — the scanner, pack sizes, weight units,
-expiry/batch, credit tabs, tickets, crate deposits, cold & bar pricing,
-commission and the float.
+service bays and pump litres. They are left out on purpose: a switch that hides
+nothing is worse than no switch, because the owner pays for a promise the till
+cannot keep. The parts that map cleanly do exist and are gated — the scanner,
+pack sizes, weight units, expiry/batch, credit tabs, tickets, crate deposits,
+cold & bar pricing, tester tracking, commission and the float.
 
 `scripts/check-features.ts` pins one row of this table per trade, so a preset
 cannot drift back to a generic till without a test going red.

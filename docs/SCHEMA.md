@@ -245,6 +245,29 @@ product, and neither is revenue.
 | `sales.deposit_total` | the part of `total` that is held, not earned. `sales_total_math` became `total = subtotal - discount_total + coalesce(deposit_total, 0)` |
 | `crate_deposits` | one row per line that left with a deposit: `sale_id`, `receipt_no`, `product_id`, `quantity`, `unit_deposit`, `amount_ugx`, `status` (`held`/`refunded`), `held_at`, `refunded_at`, `refunded_by`. `CHECK (amount_ugx = unit_deposit * quantity)` and a refunded row must be dated and signed |
 
+### Tester / opened stock — `0017_tester_tracking.sql`
+
+A sealed piece opened for customers to try leaves sellable stock without a sale.
+Without a row it looks like theft, so the table carries the whole story:
+
+| Table / column | Notes |
+| --- | --- |
+| `testers` | `product_id`, `sku_variant` (shade/scent), `batch_id`, `opened_at`, `pao_months`, `opened_by(_name)`, `initial_qty_units`, `status` (`ACTIVE`/`EMPTY`/`DAMAGED`), `cost_expensed_ugx`, `reason` (`COUNTER_TESTER`/`SALON_USE`/`EXPIRED_WRITE_OFF`), `closed_at`, `closed_by(_name)`, `close_note`, `approved_by(_name)`, `override_reason` |
+| checks | a closed row must be dated and signed, an open one must not pretend to be; an `override_reason` must be at least 5 characters |
+| indexes | a **partial unique index** allows one `ACTIVE` tester per branch + product + variant, unless an override reason was written; plus `(branch_id, status)` and `(product_id, opened_at desc)` |
+| `enum payment_method` | gains `internal` — a cost recorded where no cash moved |
+| `enum expense_category` | gains `marketing` — samples, testers and demo stock |
+
+The cost is posted in the same local transaction as the stock movement: one base
+piece off the shelf, `cost_expensed_ugx` (the shelf's average cost per base unit)
+into Marketing, and an audit row naming the manager whose PIN allowed it.
+`payments` gets no row — the cash left at purchase, and a tester moves value
+between two accounts rather than out of the drawer.
+
+Mirrored into IndexedDB as Dexie **v14** (`testers`); `STORES_V13` stays frozen so
+a phone on v13 upgrades exactly once. Nothing is deleted: closing a tester turns
+its status and keeps its cost.
+
 Mirrored into IndexedDB as Dexie **v13** (`crate_deposits`); `STORES_V12` stays
 frozen so a phone on v12 upgrades exactly once. Refunding never deletes: the row
 keeps its amount, the person who handed the money back, and the shift it

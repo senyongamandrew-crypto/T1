@@ -29,7 +29,7 @@ export const DB_NAME = "hax_v1";
  * and the session record starts with the first person who signs in after the
  * upgrade.
  */
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 /** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
 export const STORES = {
@@ -55,6 +55,9 @@ export const STORES = {
   /** v13: refundable empties. One row per line that left with a deposit. */
   crate_deposits:
     "id, business_id, branch_id, sale_id, product_id, status, held_at, [branch_id+status], [customer_id+status]",
+  /** v14: sealed stock opened as a tester, and how it ended. */
+  testers:
+    "id, business_id, branch_id, product_id, status, opened_at, [branch_id+status], [product_id+status]",
   payments:
     "id, business_id, branch_id, sale_id, customer_id, expense_id, method, paid_at, direction, sync_status, reconciled",
   customers: "id, business_id, phone, name, [business_id+phone]",
@@ -170,6 +173,7 @@ export const SYNCABLE_TABLES: TableName[] = [
   "sales",
   "sale_items",
   "crate_deposits",
+  "testers",
   "payments",
   "customers",
   "customers_credit_ledger",
@@ -233,8 +237,17 @@ export const STORES_V12: Record<string, string | null> = Object.fromEntries(
   Object.entries(STORES).filter(([store]) => store !== "crate_deposits"),
 );
 
-/** v13: refundable empties (`crate_deposits`). Additive — no store changes. */
-export const STORES_V13 = { ...STORES } as Record<string, string | null>;
+/**
+ * v13: refundable empties (`crate_deposits`). Additive — no store changes.
+ *
+ * Frozen once v14 arrived: a v13 phone must not be handed the tester table.
+ */
+export const STORES_V13: Record<string, string | null> = Object.fromEntries(
+  Object.entries(STORES).filter(([store]) => store !== "testers"),
+);
+
+/** v14: tester / opened stock (`testers`). Additive — no store changes. */
+export const STORES_V14 = { ...STORES } as Record<string, string | null>;
 
 export function buildStores(db: Dexie) {
   return STORES;
