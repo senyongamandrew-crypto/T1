@@ -56,7 +56,7 @@ const ok = (label: string, cond: boolean, detail = "") => {
 const section = (name: string) => console.log(`\n── ${name} ${"─".repeat(Math.max(0, 56 - name.length))}`);
 
 section("The counts");
-ok("exactly 21 features", FEATURE_KEYS.length === 21, `${FEATURE_KEYS.length} features`);
+ok("exactly 22 features", FEATURE_KEYS.length === 22, `${FEATURE_KEYS.length} features`);
 ok("exactly 21 categories", CATEGORY_PRESETS.length === 21, `${CATEGORY_PRESETS.length} categories`);
 ok("the 11 existing trades are still here", [
   "retail",
@@ -192,7 +192,7 @@ const SPECIAL_RECOMMENDS: [string, FeatureKey[]][] = [
   ["restaurant", ["table_tabs", "prep_waste_logs"]],
   ["butchery_bakery", ["weight_selling", "prep_waste_logs", "expiry_tracking"]],
   ["electronics", ["imei_serial_tracking", "expiry_tracking", "warranty_records", "trade_ins"]],
-  ["auto_parts", ["vehicle_compatibility", "customer_credit_tabs"]],
+  ["auto_parts", ["vehicle_compatibility", "customer_credit_tabs", "core_exchange_ledger"]],
   ["stationery_printing", ["service_tickets", "barcode_scanning"]],
   ["cosmetics", ["multi_pack_units", "expiry_tracking", "tester_tracking"]],
   ["liquor", ["crate_deposits", "multi_pack_units"]],
@@ -883,6 +883,108 @@ section("A warranty follows the IMEI, and a trade-in is stock at its own price")
     ok(
       "the docs no longer list warranty registration or trade-in values as absent",
       absent.length > 0 && !/warranty registration/i.test(absent) && !/trade-in values/i.test(absent),
+    );
+  }
+}
+
+section("A core deposit has a clock, a rail back, and a PIN");
+{
+  const domain = read("types/domain.ts");
+  const engine = code("lib/core-exchange/ledger.ts");
+  const ledger = code("lib/db/core-exchange.ts");
+  const pos = code("lib/db/pos.ts");
+  const cart = code("lib/pos/cart.ts");
+  const panel = code("features/operations/operations-screen.tsx");
+  const board = code("features/core-exchange/core-returns-panel.tsx");
+  const form = code("features/inventory/product-sheet.tsx");
+  const till = code("features/pos/pos-screen.tsx");
+  const schema = code("lib/db/schema.ts");
+  const index = code("lib/db/index.ts");
+  const sql = read("supabase/migrations/0021_core_exchange.sql");
+  const docs = read("docs/CATEGORIES.md");
+
+  ok(
+    "the rule and the entry carry the spec's fields",
+    /export type CoreDepositRule = SyncColumns & \{/.test(domain) &&
+      /core_value_ugx: number/.test(domain) &&
+      /return_window_days: number/.test(domain) &&
+      /condition_notes: string/.test(domain) &&
+      /export type CoreLedgerEntry = SyncColumns & \{/.test(domain) &&
+      /qty_owed: number/.test(domain) &&
+      /qty_returned: number/.test(domain) &&
+      /due_date: string/.test(domain) &&
+      /CORE_STATUSES = \["AWAITING_CORE", "RETURNED_FULL", "FORFEITED", "REFUNDED"\]/.test(domain),
+  );
+  ok(
+    "the engine is pure arithmetic — a rule, a window, a split refund, a forfeiture test",
+    !/from "@\/lib\/db/.test(engine) &&
+      /export function cleanCoreRule/.test(engine) &&
+      /export function coreDepositFor/.test(engine) &&
+      /export function refundFor/.test(engine) &&
+      /export function forfeitProblem/.test(engine) &&
+      /export function summariseCores/.test(engine),
+  );
+  ok(
+    "the bill carries the core apart from the goods, in the sale's own transaction",
+    /core_total: coreTotal/.test(pos) &&
+      /coreLinesFor\(/.test(pos) &&
+      /buildCoreEntries\(/.test(pos) &&
+      /db\.core_ledger_entries\.bulkPut\(coreEntries\)/.test(pos),
+  );
+  ok(
+    "the cart shows a refundable core line, not a discount",
+    /core\?: number/.test(cart) && /total: subtotal - applied \+ deposit \+ core/.test(cart),
+  );
+  ok(
+    "a refund is money out of the rail the customer chose",
+    /direction: "out"/.test(ledger) && /movement_type: "return_in"/.test(ledger) && /condition: "scrap"/.test(ledger),
+  );
+  ok(
+    "only a manager can keep a deposit, and the row says who",
+    /person\.role !== "owner" && person\.role !== "manager"/.test(ledger) &&
+      /status: "FORFEITED"/.test(ledger) &&
+      /approved_by_name: approval\.approved_by_name/.test(ledger),
+  );
+  ok(
+    "a void releases the core without paying it out twice",
+    /releaseCoreEntriesForVoid/.test(pos) && /coresReleased: releasedCores\.length/.test(pos),
+  );
+  ok(
+    "the product form offers the rule behind its switch",
+    /useFeature\("core_exchange_ledger"\)/.test(form) && /saveCoreRule\(/.test(form),
+  );
+  ok(
+    "the board lives in Operations and the till carries the core",
+    /CoreReturnsPanel/.test(panel) &&
+      /useFeature\("core_exchange_ledger"\)/.test(panel) &&
+      /returnCore/.test(board) &&
+      /ManagerOverrideDialog/.test(board) &&
+      /coreRules/.test(till),
+  );
+  ok(
+    "the stores exist offline and a newer phone keeps them additive",
+    /core_deposit_rules:/.test(schema) &&
+      /core_ledger_entries:/.test(schema) &&
+      /core_deposit_rules!: Table/.test(index) &&
+      /STORES_V17: Record<string, string \| null> = Object\.fromEntries\(/.test(schema) &&
+      /store !== "core_deposit_rules"/.test(schema),
+  );
+  ok(
+    "Postgres mirrors the two tables, the enum and the sale column",
+    /create table if not exists core_deposit_rules/.test(sql) &&
+      /create table if not exists core_ledger_entries/.test(sql) &&
+      /create type core_status/.test(sql) &&
+      /alter table sales/.test(sql) &&
+      /add column if not exists core_total/.test(sql),
+  );
+  {
+    const absent = /no feature in the registry yet[^.]*\./.exec(docs)?.[0] ?? "";
+    ok(
+      "the docs describe the core ledger as a feature and no longer as absent",
+      /### Core exchange/.test(docs) &&
+        absent.length > 0 &&
+        !/core exchange/i.test(absent) &&
+        !/return exchange ledger/i.test(absent),
     );
   }
 }

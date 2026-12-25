@@ -3,7 +3,13 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { getDb } from "@/lib/db";
 import { isToday } from "@/lib/analytics";
-import type { Category, EscrowTransaction, Product, ProductSellingUnit } from "@/types/domain";
+import type {
+  Category,
+  CoreDepositRule,
+  EscrowTransaction,
+  Product,
+  ProductSellingUnit,
+} from "@/types/domain";
 
 export type PosProduct = Product & {
   /** Base units on the shelf — what every stock check is made against. */
@@ -25,6 +31,8 @@ export type PosData = {
   heldEscrows: EscrowTransaction[];
   customers: { id: string; name: string; phone: string }[];
   customersById: Map<string, { id: string; name: string; phone: string }>;
+  /** Live core rules, keyed by product — what the till charges and promises. */
+  coreRules: Map<string, CoreDepositRule>;
   today: { total: number; count: number };
 };
 
@@ -34,7 +42,7 @@ export function usePosData(businessId: string | undefined, branchId: string | un
     const db = getDb();
     // Every read is scoped: another shop's catalogue must never appear on this
     // till, even though both tenants live in the same IndexedDB.
-    const [products, levels, units, categories, escrows, customers, sales, shelfRows] = await Promise.all([
+    const [products, levels, units, categories, escrows, customers, sales, shelfRows, coreRows] = await Promise.all([
       db.products.where("business_id").equals(businessId).toArray(),
       db.stock_levels.where("branch_id").equals(branchId).toArray(),
       db.product_units.where("business_id").equals(businessId).toArray(),
@@ -43,7 +51,14 @@ export function usePosData(businessId: string | undefined, branchId: string | un
       db.customers.where("business_id").equals(businessId).toArray(),
       db.sales.where("branch_id").equals(branchId).toArray(),
       db.shelf_locations.where("branch_id").equals(branchId).toArray(),
+      db.core_deposit_rules.where("business_id").equals(businessId).toArray(),
     ]);
+
+    const coreRules = new Map(
+      coreRows
+        .filter((row) => row.deleted_at === null && row.is_active)
+        .map((row) => [row.product_id, row] as const),
+    );
 
     const binById = new Map(
       shelfRows
@@ -86,8 +101,13 @@ export function usePosData(businessId: string | undefined, branchId: string | un
 
     const completed = sales.filter((s) => s.status === "completed" && isToday(s.sale_at));
     return {
+      // A deposit or a core is held money, not trading — the header strip says
+      // what the shop actually sold.
       today: {
-        total: completed.reduce((sum, s) => sum + s.total, 0),
+        total: completed.reduce(
+          (sum, s) => sum + s.total - (s.deposit_total ?? 0) - (s.core_total ?? 0),
+          0,
+        ),
         count: completed.length,
       },
       products: all,
@@ -97,6 +117,7 @@ export function usePosData(businessId: string | undefined, branchId: string | un
         .sort((a, b) => b.held_at.localeCompare(a.held_at)),
       customers: slim,
       customersById: new Map(slim.map((c) => [c.id, c])),
+      coreRules,
     };
   }, [businessId, branchId]);
 }

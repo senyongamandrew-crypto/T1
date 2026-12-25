@@ -52,6 +52,12 @@ export type CartLine<P extends SellableProduct = SellableProduct> = {
    * cart, the receipt and the deposit ledger cannot disagree about it.
    */
   deposit?: number;
+  /**
+   * Refundable **core** deposit for one piece of this line, in UGX — the old
+   * alternator the mechanic brings back. It is held, not earned, so it sits
+   * inside `total` beside the empties and nowhere near `subtotal`.
+   */
+  core?: number;
 };
 
 export const EMPTY_CART: CartLine[] = [];
@@ -122,6 +128,8 @@ export function addToCart<P extends SellableProduct>(args: {
   serving?: ServingCondition | null;
   /** Refundable deposit per piece, already decided by the till. */
   deposit?: number;
+  /** Refundable core deposit per piece, from the product's core rule. */
+  core?: number;
 }): AddResult<P> {
   const { lines, product, unit } = args;
   const quantity = Math.max(1, Math.round(args.quantity ?? 1));
@@ -164,6 +172,7 @@ export function addToCart<P extends SellableProduct>(args: {
         unitPrice,
         serving: args.serving ?? null,
         deposit: Math.max(0, Math.round(args.deposit ?? 0)),
+        core: Math.max(0, Math.round(args.core ?? 0)),
       } as CartLine<P>,
     ],
     status: "added",
@@ -208,6 +217,8 @@ export type CartTotals = {
    * it) but never inside `subtotal`, which stays the price of the goods.
    */
   deposit: number;
+  /** Refundable cores in this cart — held money, like the empties. */
+  core: number;
   total: number;
 };
 
@@ -267,13 +278,20 @@ export function cartTotals(lines: CartLine[], discount = 0): CartTotals {
     (sum, line) => sum + Math.max(0, Math.round(line.deposit ?? 0)) * Math.max(0, Math.round(line.quantity)),
     0,
   );
+  // A core is the same kind of money as an empty: the customer pays it today,
+  // the shop owes it back when the old part arrives.
+  const core = lines.reduce(
+    (sum, line) => sum + Math.max(0, Math.round(line.core ?? 0)) * Math.max(0, Math.round(line.quantity)),
+    0,
+  );
   return {
     subtotal,
     discount: applied,
     count,
     tax,
     deposit,
-    total: subtotal - applied + deposit,
+    core,
+    total: subtotal - applied + deposit + core,
   };
 }
 

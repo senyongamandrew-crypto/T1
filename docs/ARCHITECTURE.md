@@ -88,6 +88,7 @@ Where each switch lands on the sales floor (and where it cannot yet):
 | `shelf_locations` | The bin badge on the stock row and the till card, the Shelves button on Stock that opens the Shelf Map (bins, bulk placement, shelf counts, the refill strip and the printable talker) |
 | `warranty_records` | The warranty serial block at checkout (one IMEI per unit, refused without it), the IMEI/phone lookup with claim logging, the "Warranty" button in the till header, the Warranty tab in Operations, and the policy select on the product form |
 | `trade_ins` | The "Trade-in" button in the till header and the Trade-ins tab in Operations (quote → accept with a manager's PIN → used unit at appraised cost), the trade-in credit row at checkout, and the condition field on the product form |
+| `core_exchange_ledger` | The "Requires core exchange" panel on the product form (value, window, condition notes), the refundable core line in the cart and on the bill (`core_total`), and the Cores tab in Operations — the pending returns board with one-tap return (refund out of the drawer, part into Scrap / Rebuild) and a manager-PIN forfeiture that recognises income |
 | `table_tabs`, `imei_serial_tracking`, `lot_grading_cogs`, `vehicle_compatibility` | No dedicated surface exists yet; the switch is stored and the presets seed it, so a shop that turns it on is not shown a half-built control. These are queued as screens, not faked as fields |
 
 `scripts/check-features.ts` asserts the table above by name: every listed gate

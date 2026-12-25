@@ -34,7 +34,7 @@ export const DB_NAME = "hax_v1";
  * upgrades one version at a time. The shelf and loyalty columns that ride on
  * `products` and `sales` are optional fields, so no existing store changes shape.
  */
-export const SCHEMA_VERSION = 17;
+export const SCHEMA_VERSION = 18;
 
 /** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
 export const STORES = {
@@ -100,6 +100,16 @@ export const STORES = {
    */
   trade_ins:
     "id, business_id, branch_id, ticket_no, status, customer_id, imei, linked_sale_id, [branch_id+status], [business_id+imei], [linked_sale_id]",
+  /**
+   * v18: the core charge. The rule is the product's promise to take the old
+   * part back; the entry is the money actually held on one bill. Both are indexed
+   * by product and status, because the returns board is "what is still out?" and
+   * the till asks "does this product carry a core?" on every tap.
+   */
+  core_deposit_rules:
+    "id, business_id, product_id, is_active, [business_id+product_id]",
+  core_ledger_entries:
+    "id, business_id, branch_id, sale_id, product_id, customer_id, status, due_date, [branch_id+status], [sale_id], [customer_id+status]",
   payments:
     "id, business_id, branch_id, sale_id, customer_id, expense_id, method, paid_at, direction, sync_status, reconciled",
   customers: "id, business_id, phone, name, [business_id+phone]",
@@ -222,6 +232,8 @@ export const SYNCABLE_TABLES: TableName[] = [
   "warranty_policies",
   "warranty_records",
   "trade_ins",
+  "core_deposit_rules",
+  "core_ledger_entries",
   "payments",
   "customers",
   "customers_credit_ledger",
@@ -329,8 +341,22 @@ export const STORES_V16: Record<string, string | null> = Object.fromEntries(
  * v17: warranty records and trade-ins. Additive — a shop that sells nothing
  * serialised has three empty tables, and turning either switch off keeps every
  * promise already made and every device already taken in.
+ *
+ * Frozen once v18 arrived: a v17 phone must not be handed the core-exchange
+ * stores a version early.
  */
-export const STORES_V17 = { ...STORES } as Record<string, string | null>;
+export const STORES_V17: Record<string, string | null> = Object.fromEntries(
+  Object.entries(STORES).filter(
+    ([store]) => store !== "core_deposit_rules" && store !== "core_ledger_entries",
+  ),
+);
+
+/**
+ * v18: core deposits. Additive — a shop that sells no parts with a core simply
+ * has two empty tables, and the switch off stops new core charges without
+ * touching a deposit already held.
+ */
+export const STORES_V18 = { ...STORES } as Record<string, string | null>;
 
 export function buildStores(db: Dexie) {
   return STORES;

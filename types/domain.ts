@@ -221,7 +221,7 @@ export type ProductUnit = "pcs" | "kg" | "g" | "litre" | "ml" | "box" | "crate" 
 /** Uganda VAT treatment: standard 18%, zero-rated (exports), or exempt. */
 export type VatClass = "standard" | "zero_rated" | "exempt";
 
-export const PRODUCT_CONDITIONS = ["new", "used_a", "used_b", "used_c", "defective"] as const;
+export const PRODUCT_CONDITIONS = ["new", "used_a", "used_b", "used_c", "defective", "scrap"] as const;
 export type ProductCondition = (typeof PRODUCT_CONDITIONS)[number];
 
 export type Product = SyncColumns & {
@@ -408,6 +408,12 @@ export type Sale = SyncColumns & {
    * Kept apart from `subtotal` so a deposit never inflates the sales figure.
    */
   deposit_total?: number;
+  /**
+   * Refundable core deposits carried by this bill — a liability, not revenue.
+   * Kept apart from `deposit_total` because a core comes back on a different
+   * clock (a return window) and is chased by a person, not by the empties queue.
+   */
+  core_total?: number;
   /**
    * Points spent on this bill, and the money they stood for. Snapshotted on the
    * sale so a receipt reprinted next year still shows what the customer paid in
@@ -1250,6 +1256,82 @@ export type CrateDeposit = SyncColumns & {
   held_at: string;
   refunded_at: string | null;
   refunded_by: string | null;
+  note: string | null;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Core exchange (refundable old-part deposits)                                */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * What a product asks for its old part before the new one leaves the counter.
+ *
+ * An alternator is sold with a core charge because the old alternator has value
+ * to a rebuilder. The shop is not selling the core: it is **holding money until
+ * the part comes back**. That is why the value lives here as a rule and not as a
+ * price, why the sale books it as a liability, and why an unredeemed core can be
+ * forfeited to income only by a manager.
+ */
+export const CORE_STATUSES = ["AWAITING_CORE", "RETURNED_FULL", "FORFEITED", "REFUNDED"] as const;
+export type CoreStatus = (typeof CORE_STATUSES)[number];
+
+export type CoreDepositRule = SyncColumns & {
+  id: string;
+  business_id: string;
+  /** One live rule per product; the product row is the identity. */
+  product_id: string;
+  /** UGX per unit held on top of the shelf price. */
+  core_value_ugx: number;
+  /** Days the mechanic has to bring the old part back. */
+  return_window_days: number;
+  /** What counts as a returnable core: "complete, not cracked, no cut wires". */
+  condition_notes: string;
+  /** Off = new sales stop asking; entries already held stay exactly as they are. */
+  is_active: boolean;
+};
+
+/**
+ * One promise to take a part back and refund what was held for it.
+ *
+ * A line of three alternators is **one entry with `qty_owed: 3`** rather than
+ * three rows: the mechanic returns them together, and a shop chasing a customer
+ * wants one conversation, not three. `qty_returned` may climb one core at a time,
+ * and the money follows it (`refunded_ugx`), so a partial return is honest money
+ * rather than a rounded guess.
+ */
+export type CoreLedgerEntry = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  sale_id: string | null;
+  receipt_no: string | null;
+  customer_id: string | null;
+  /** Frozen at sale time — the board says who to ring, not what they are called now. */
+  customer_name: string | null;
+  customer_phone: string | null;
+  product_id: string;
+  product_name: string;
+  /** The part owed, in the shop's words ("Alternator — Toyota Premio 2011"). */
+  core_part_name: string;
+  /** Deposit held for the whole entry: `unit_value_ugx × qty_owed`. */
+  expected_value_ugx: number;
+  unit_value_ugx: number;
+  qty_owed: number;
+  qty_returned: number;
+  /** Money already handed back against this entry (partial returns add up). */
+  refunded_ugx: number;
+  status: CoreStatus;
+  /** `expected - refunded`; what a forfeiture would recognise as income. */
+  forfeited_ugx?: number;
+  due_date: string;
+  returned_at: string | null;
+  received_by: string | null;
+  received_by_name: string | null;
+  refund_method: PaymentMethod | null;
+  forfeited_at: string | null;
+  /** The Manager whose PIN allowed a forfeiture or a no-core refund. */
+  approved_by: string | null;
+  approved_by_name: string | null;
   note: string | null;
 };
 

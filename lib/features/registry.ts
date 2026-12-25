@@ -50,7 +50,8 @@ export type FeatureKey =
   | "shelf_locations"
   | "loyalty_points"
   | "warranty_records"
-  | "trade_ins";
+  | "trade_ins"
+  | "core_exchange_ledger";
 
 /**
  * Where a feature belongs when the product asks "what else can this shop do".
@@ -227,6 +228,13 @@ export const FEATURES: Record<FeatureKey, FeatureDefinition> = {
     description: "Keep one record per handset or device, from the IMEI taken at intake to the buyer.",
     group: "tracking",
   },
+  core_exchange_ledger: {
+    key: "core_exchange_ledger",
+    label: "Core exchange ledger",
+    description:
+      "Hold a refundable deposit for an old part, track who owes what and when, refund it on return and scrap the part that comes back.",
+    group: "operations",
+  },
   warranty_records: {
     key: "warranty_records",
     label: "Warranty registration",
@@ -386,6 +394,7 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
       "loyalty_points",
       "warranty_records",
       "trade_ins",
+      "core_exchange_ledger",
     ],
   },
 
@@ -458,7 +467,12 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
     // come back with the core.
     id: "auto_parts",
     name: "Auto parts / spare parts & tyres",
-    recommendedFeatures: ["vehicle_compatibility", "customer_credit_tabs", "barcode_scanning"],
+    recommendedFeatures: [
+      "vehicle_compatibility",
+      "customer_credit_tabs",
+      "barcode_scanning",
+      "core_exchange_ledger",
+    ],
     // Spares live in a coded bin, not on a shelf: "where is the Premio filter?"
     optionalFeatures: ["multi_pack_units", "service_tickets", "fast_pin_switch", "shelf_locations"],
   },
@@ -505,7 +519,7 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
     id: "carwash_garage",
     name: "Car wash / garage & fuel / lubricants",
     recommendedFeatures: ["service_tickets", "vehicle_compatibility", "commission_tracking"],
-    optionalFeatures: ["weight_selling", "customer_credit_tabs", "fast_pin_switch"],
+    optionalFeatures: ["weight_selling", "customer_credit_tabs", "fast_pin_switch", "core_exchange_ledger"],
   },
 ];
 

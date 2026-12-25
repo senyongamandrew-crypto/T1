@@ -27,6 +27,8 @@ import type {
   StockBatch,
   LoyaltyConfig,
   LoyaltyLedger,
+  CoreDepositRule,
+  CoreLedgerEntry,
   TradeInTicket,
   WarrantyPolicy,
   WarrantyRecord,
@@ -65,6 +67,7 @@ import {
   STORES_V15,
   STORES_V16,
   STORES_V17,
+  STORES_V18,
 } from "./schema";
 
 export class HaxDatabase extends Dexie {
@@ -93,6 +96,8 @@ export class HaxDatabase extends Dexie {
   warranty_policies!: Table<WarrantyPolicy, string>;
   warranty_records!: Table<WarrantyRecord, string>;
   trade_ins!: Table<TradeInTicket, string>;
+  core_deposit_rules!: Table<CoreDepositRule, string>;
+  core_ledger_entries!: Table<CoreLedgerEntry, string>;
   payments!: Table<Payment, string>;
   customers!: Table<Customer, string>;
   customers_credit_ledger!: Table<CreditEntry, string>;
@@ -200,6 +205,7 @@ export class HaxDatabase extends Dexie {
     // A shop that sells nothing with a serial has three empty tables; a shop
     // that stops offering warranties keeps every promise it already made.
     this.version(17).stores(STORES_V17);
+  this.version(18).stores(STORES_V18);
   }
 }
 

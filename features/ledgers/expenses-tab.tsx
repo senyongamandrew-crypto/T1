@@ -196,6 +196,59 @@ export function ExpensesTab({ data }: { data: LedgersData }) {
         )}
       </div>
 
+      {/* Core deposits — money held for old parts, and the part of it the shop
+          was allowed to keep once the window closed. Income, not a new payment. */}
+      {data.cores.kept.length > 0 || data.cores.openCount > 0 ? (
+        <div className="hax-card overflow-hidden">
+          <header className="flex items-center justify-between border-b px-3.5 py-2.5">
+            <h3 className="font-display text-[13px] font-bold">{t("core.incomeTitle")}</h3>
+            <span className="text-[10.5px] font-semibold tabular text-success">
+              {ugxPlain(data.cores.forfeitedMonth)} {t("core.thisMonth")}
+            </span>
+          </header>
+          <div className="grid grid-cols-2 gap-2 px-3.5 py-2.5 text-[10.5px]">
+            <div>
+              <p className="text-muted-foreground">{t("core.metricHeld")}</p>
+              <p className="text-[13px] font-bold tabular">{ugx(data.cores.heldUgx)}</p>
+              <p className="text-[9.5px] text-muted-foreground">
+                {t("core.unitsOutCount", { count: data.cores.unitsOut })}
+              </p>
+            </div>
+            <div>
+              <p className="text-muted-foreground">{t("core.incomeAll")}</p>
+              <p className="text-[13px] font-bold tabular">{ugx(data.cores.forfeitedAll)}</p>
+              <p className="text-[9.5px] text-muted-foreground">{t("core.incomeHint")}</p>
+            </div>
+          </div>
+          {data.cores.kept.length === 0 ? (
+            <p className="border-t px-3.5 py-3 text-center text-[11.5px] text-muted-foreground">
+              {t("core.incomeEmpty")}
+            </p>
+          ) : (
+            <ul className="divide-y border-t">
+              {data.cores.kept.slice(0, 5).map((row) => (
+                <li key={row.id} className="flex items-center gap-2.5 px-3.5 py-2">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-success/12 text-success">
+                    <Package className="size-3.5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[12px] font-semibold">{row.core_part_name}</p>
+                    <p className="text-[9.5px] text-muted-foreground">
+                      {row.customer_name ?? t("core.walkIn")}
+                      {row.receipt_no ? ` · ${row.receipt_no}` : ""}
+                      {row.approved_by_name ? ` · ${row.approved_by_name}` : ""}
+                    </p>
+                  </div>
+                  <p className="shrink-0 text-[12px] font-bold tabular text-success">
+                    +{ugxPlain(row.forfeited_ugx ?? 0)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
+
       <ExpenseDialog
         open={open}
         onOpenChange={setOpen}

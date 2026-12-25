@@ -52,8 +52,15 @@ import {
   surchargeOf,
 } from "@/lib/pos/serving";
 import { normaliseDepositUgx } from "@/lib/pos/deposits";
+import {
+  CoreExchangeError,
+  coreRuleForProduct,
+  saveCoreRule,
+} from "@/lib/db/core-exchange";
+import { DEFAULT_CORE_WINDOW_DAYS, cleanCoreRule } from "@/lib/core-exchange/ledger";
 import type {
   CategoryTemplate,
+  CoreDepositRule,
   ProductUnit,
   ServingCondition,
   ServingPrice,
@@ -205,8 +212,17 @@ export function ProductSheet({
   // never shows a control that stores nothing.
   const warrantyOn = useFeature("warranty_records");
   const tradeInOn = useFeature("trade_ins");
+  // A core charge is a promise to take an old part back. It exists only behind
+  // its switch, and switching it off retires the rule instead of deleting it —
+  // deposits already held keep the window they were sold under.
+  const coreOn = useFeature("core_exchange_ledger");
   const [condition, setCondition] = React.useState<ProductCondition>("new");
   const [policyId, setPolicyId] = React.useState("");
+  const [coreEnabled, setCoreEnabled] = React.useState(false);
+  const [coreValue, setCoreValue] = React.useState("");
+  const [coreWindow, setCoreWindow] = React.useState(String(DEFAULT_CORE_WINDOW_DAYS));
+  const [coreNotes, setCoreNotes] = React.useState("");
+  const savedCore = React.useRef<CoreDepositRule | null>(null);
   const policies = useLiveQuery(
     async (): Promise<WarrantyPolicy[]> =>
       branch?.id
@@ -292,6 +308,11 @@ export function ProductSheet({
       setOpeningRung(shape.rows[0]?.base_unit_multiplier ?? 1);
       setCondition("new");
       setPolicyId("");
+      savedCore.current = null;
+      setCoreEnabled(false);
+      setCoreValue("");
+      setCoreWindow(String(DEFAULT_CORE_WINDOW_DAYS));
+      setCoreNotes("");
       return;
     }
     let alive = true;
@@ -303,6 +324,16 @@ export function ProductSheet({
         return;
       }
       const product = draft.product;
+      // The core rule is its own row: read it after the product, and open the
+      // panel on whatever the shop already promised.
+      const rule = await coreRuleForProduct(product.business_id, product.id);
+      if (alive) {
+        savedCore.current = rule;
+        setCoreEnabled(Boolean(rule?.is_active));
+        setCoreValue(rule ? String(rule.core_value_ugx) : "");
+        setCoreWindow(String(rule?.return_window_days ?? DEFAULT_CORE_WINDOW_DAYS));
+        setCoreNotes(rule?.condition_notes ?? "");
+      }
       setName(product.name);
       setSku(product.sku);
       setCategoryId(product.category_id ?? "");
@@ -485,12 +516,29 @@ export function ProductSheet({
       is_default_sale_unit: r.is_default_sale_unit,
     }));
 
+    // A core rule is validated *before* the product is written: a card that says
+    // "requires core exchange" with no deposit behind it would be a lie.
+    let coreDraft: ReturnType<typeof cleanCoreRule> | null = null;
+    if (coreOn && coreEnabled) {
+      try {
+        coreDraft = cleanCoreRule({
+          core_value_ugx: Math.round(Number(coreValue.replace(/[^\d]/g, "")) || 0),
+          return_window_days: Math.round(Number(coreWindow) || DEFAULT_CORE_WINDOW_DAYS),
+          condition_notes: coreNotes,
+          is_active: true,
+        });
+      } catch (err) {
+        toast.error((err as Error).message);
+        return;
+      }
+    }
+
     setBusy(true);
     try {
       const existingSkus = new Set(
         data.rows.filter((r) => r.product.id !== productId).map((r) => r.product.sku.toUpperCase()),
       );
-      await saveProduct({
+      const saved = await saveProduct({
         ctx: { business_id: business.id, branch_id: branch.id, staff, role },
         productId,
         draft: {
@@ -538,12 +586,41 @@ export function ProductSheet({
               }
             : null,
       });
+      // The core rule rides on the product it protects. Saving the product first
+      // gives it an id; a new product can therefore be born with a core charge.
+      if (coreOn) {
+        const prior = savedCore.current;
+        if (coreDraft) {
+          await saveCoreRule({
+            ctx: { business_id: business.id, branch_id: branch.id, staff, role },
+            productId: saved.productId,
+            draft: coreDraft,
+          });
+        } else if (prior) {
+          // Off keeps the value it had, so re-enabling later is one tap.
+          await saveCoreRule({
+            ctx: { business_id: business.id, branch_id: branch.id, staff, role },
+            productId: saved.productId,
+            draft: {
+              core_value_ugx: prior.core_value_ugx,
+              return_window_days: prior.return_window_days,
+              condition_notes: prior.condition_notes,
+              is_active: false,
+            },
+          });
+        }
+      }
       toast.success(t("prod.saved", { name: name.trim() }), {
         description: ugxPlain(Number(openingCost) || 0),
       });
       onOpenChange(false);
     } catch (err) {
-      toast.error(platformErrorText(err, t) ?? (err instanceof CatalogError ? err.message : t("err.generic")));
+      toast.error(
+        platformErrorText(err, t) ??
+          (err instanceof CatalogError || err instanceof CoreExchangeError
+            ? err.message
+            : t("err.generic")),
+      );
     } finally {
       setBusy(false);
     }
@@ -1179,6 +1256,70 @@ export function ProductSheet({
                     <option value="defective">{t("product.conditionDefective")}</option>
                   </select>
                 </label>
+              ) : null}
+              {coreOn ? (
+                <div className="mt-1 space-y-1.5 border-t pt-2">
+                  <label className="flex items-center justify-between gap-3">
+                    <span className="text-[12px] font-medium">{t("core.panelTitle")}</span>
+                    <input
+                      type="checkbox"
+                      checked={coreEnabled}
+                      onChange={(e) => setCoreEnabled(e.target.checked)}
+                      className="size-5 accent-[var(--primary)]"
+                      aria-label={t("core.panelTitle")}
+                    />
+                  </label>
+                  <p className="text-[10px] leading-snug text-muted-foreground">
+                    {t("core.panelHint")}
+                  </p>
+                  {coreEnabled ? (
+                    <>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block">
+                          <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                            {t("core.valueLabel")}
+                          </span>
+                          <Input
+                            type="number"
+                            inputMode="numeric"
+                            min={0}
+                            step={1000}
+                            value={coreValue}
+                            onChange={(e) => setCoreValue(e.target.value)}
+                            placeholder="0"
+                            className="h-9 tabular"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                            {t("core.windowLabel")}
+                          </span>
+                          <Input
+                            type="number"
+                            inputMode="numeric"
+                            min={1}
+                            max={365}
+                            value={coreWindow}
+                            onChange={(e) => setCoreWindow(e.target.value)}
+                            className="h-9 tabular"
+                          />
+                        </label>
+                      </div>
+                      <label className="block">
+                        <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                          {t("core.notesLabel")}
+                        </span>
+                        <Input
+                          value={coreNotes}
+                          onChange={(e) => setCoreNotes(e.target.value)}
+                          maxLength={240}
+                          placeholder={t("core.notesPlaceholder")}
+                          className="h-9"
+                        />
+                      </label>
+                    </>
+                  ) : null}
+                </div>
               ) : null}
               {!isService && (
                 <label className="mt-1 flex items-center justify-between gap-3">

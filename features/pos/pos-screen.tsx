@@ -53,6 +53,10 @@ import { discountDecision } from "@/lib/rbac";
 import type { Approval } from "@/lib/db/staff";
 import { ShiftPanel } from "./shift-panel";
 import type { PosProduct } from "./use-pos-data";
+import type { CoreDepositRule } from "@/types/domain";
+
+/** No rules loaded yet — the till must render before a switch is answered. */
+const EMPTY_CORE_RULES = new Map<string, CoreDepositRule>();
 
 export function PosScreen() {
   const { t } = useI18n();
@@ -79,8 +83,13 @@ export function PosScreen() {
   // counter answers without leaving the till.
   const warrantyOn = useFeature("warranty_records");
   const tradeInOn = useFeature("trade_ins");
+  // A core is a deposit on the old part: the till shows it on the line and the
+  // receipt charges it, and the returns board chases it.
+  const coreOn = useFeature("core_exchange_ledger");
   const loyaltyConfig = useLoyaltyConfig(loyaltyOn ? branch?.id : undefined);
   const data = usePosData(business?.id, branch?.id);
+  /** Core rules are read once per render pass, not per product tap. */
+  const coreRules = data?.coreRules ?? EMPTY_CORE_RULES;
 
   const [lines, setLines] = React.useState<CartLine<PosProduct>[]>([]);
   const [query, setQuery] = React.useState("");
@@ -125,6 +134,7 @@ export function PosScreen() {
       : DEFAULT_DISCOUNT_LIMIT;
 
   /** Clear everything that was authorised for a cart that no longer exists. */
+
   const resetDiscount = () => {
     setDiscount(0);
     setApproval(null);
@@ -176,6 +186,8 @@ export function PosScreen() {
           deposit: depositsOn
             ? depositPerPiece({ product, serving: serving ?? null })
             : 0,
+          // One core per piece, from the product's own rule.
+          core: coreOn ? Math.round(coreRules.get(product.id)?.core_value_ugx ?? 0) : 0,
         });
         if (result.status === "stock") {
           const free = Math.floor(
@@ -191,7 +203,7 @@ export function PosScreen() {
         return result.lines;
       });
     },
-    [depositsOn],
+    [depositsOn, coreOn, coreRules],
   );
 
   const inc = (key: string) =>
