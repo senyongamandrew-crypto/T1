@@ -12,12 +12,14 @@ import {
   type ExpiryState,
 } from "@/lib/inventory/costing";
 import { basePerPackage } from "@/lib/inventory/units";
+import { restockAdvice } from "@/lib/inventory/shelf";
 import type {
   Category,
   CategoryTemplate,
   Product,
   ProductSellingUnit,
   PurchaseOrder,
+  ShelfLocation,
   StockBatch,
   StockLevel,
   StockMovement,
@@ -59,6 +61,10 @@ export type InventoryRow = {
   cover_days: number | null;
   value_cost: number;
   value_retail: number;
+  /** The bin this product lives in, for the badge — null when unplaced. */
+  shelf_bin: string | null;
+  /** True when the shelf is at or below its refill point (a placement alert). */
+  shelf_low: boolean;
 };
 
 export type InventoryData = {
@@ -72,6 +78,8 @@ export type InventoryData = {
   orders: PurchaseOrder[];
   recentMovements: StockMovement[];
   supplierById: Map<string, Supplier>;
+  /** The branch's shelf bins — the map screen reads them, the rows carry a code. */
+  shelfLocations: ShelfLocation[];
   kpi: {
     skus: number;
     unitsOnHand: number;
@@ -111,17 +119,23 @@ export function useInventoryData(
     const now = new Date();
     const cutoff30 = now.getTime() - 30 * 86_400_000;
 
-    const [products, levels, batches, units, categories, suppliers, orders, movements, templates] = await Promise.all([
-      db.products.where("business_id").equals(businessId).toArray(),
-      db.stock_levels.where("branch_id").equals(branchId).toArray(),
-      db.stock_batches.where("branch_id").equals(branchId).toArray(),
-      db.product_units.where("business_id").equals(businessId).toArray(),
-      db.categories.where("business_id").equals(businessId).toArray(),
-      db.suppliers.where("business_id").equals(businessId).toArray(),
-      db.purchase_orders.where("business_id").equals(businessId).toArray(),
-      db.stock_movements.where("branch_id").equals(branchId).toArray(),
-      db.category_templates.toArray(),
-    ]);
+    const [products, levels, batches, units, categories, suppliers, orders, movements, templates, shelfRows] =
+      await Promise.all([
+        db.products.where("business_id").equals(businessId).toArray(),
+        db.stock_levels.where("branch_id").equals(branchId).toArray(),
+        db.stock_batches.where("branch_id").equals(branchId).toArray(),
+        db.product_units.where("business_id").equals(businessId).toArray(),
+        db.categories.where("business_id").equals(businessId).toArray(),
+        db.suppliers.where("business_id").equals(businessId).toArray(),
+        db.purchase_orders.where("business_id").equals(businessId).toArray(),
+        db.stock_movements.where("branch_id").equals(branchId).toArray(),
+        db.category_templates.toArray(),
+        db.shelf_locations.where("branch_id").equals(branchId).toArray(),
+      ]);
+
+    // A bin that was archived stops badging products, but its rows stay.
+    const shelfLocations = shelfRows.filter((row) => row.deleted_at === null && row.is_active);
+    const binById = new Map(shelfLocations.map((row) => [row.id, row.bin_code]));
 
     const unitsByProduct = new Map<string, ProductSellingUnit[]>();
     for (const unit of units) {
@@ -205,6 +219,8 @@ export function useInventoryData(
           cover_days: perDay > 0 ? Math.round(quantity / perDay) : null,
           value_cost: Math.round(quantity * avg_cost),
           value_retail: Math.round((quantity / packSize) * sellPrice),
+          shelf_bin: product.shelf_location_id ? binById.get(product.shelf_location_id) ?? null : null,
+          shelf_low: Boolean(product.shelf_location_id) && restockAdvice(product).needed,
         };
       })
       .sort((a, b) => {
@@ -236,6 +252,7 @@ export function useInventoryData(
       orders: [...orders].sort((a, b) => b.created_at.localeCompare(a.created_at)),
       recentMovements,
       supplierById: new Map(suppliers.map((s) => [s.id, s])),
+      shelfLocations,
       kpi: {
         skus: rows.length,
         unitsOnHand: rows.reduce((s, r) => s + r.quantity, 0),

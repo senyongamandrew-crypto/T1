@@ -322,6 +322,43 @@
     visibility: visible !important;
   }
 
+  /*
+   * Shelf talkers (the label on the shelf edge). Same trick as the receipt: the
+   * slip is the only thing left visible. Two papers, because `@page` size is set
+   * per print run by the sheet (80 mm roll or A4), and the width follows it.
+   */
+  .talker-print,
+  .talker-print * {
+    visibility: visible !important;
+  }
+
+  .talker-print {
+    position: fixed !important;
+    inset: 0 auto auto 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #fff !important;
+    color: #000 !important;
+    box-shadow: none !important;
+  }
+
+  .talker-print.thermal {
+    width: 76mm !important;
+    padding: 3mm !important;
+  }
+
+  .talker-print.a4 {
+    width: 194mm !important;
+  }
+
+  .talker-print.a4 .talker-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  }
+
   .receipt-print {
     position: fixed !important;
     inset: 0 auto auto 0 !important;

@@ -90,7 +90,7 @@ one carries what its day actually needs rather than a duka's defaults:
 
 | Trade (Step 1 name) | Recommended on arrival | The counter it describes |
 | --- | --- | --- |
-| Supermarket / minimart | scanner, pack sizes, expiry, fast PIN switch | A queue that cannot wait; the second till is a second cashier on the same phone |
+| Supermarket / minimart | scanner, pack sizes, expiry, fast PIN switch, shelf locations | A queue that cannot wait; the second till is a second cashier on the same phone, and four thousand lines have a bin code |
 | Restaurant / café & bar | table tabs, prep/spoilage log, fast PIN switch | Tabs settle at the end, the kitchen writes off what it did not sell |
 | Butchery / bakery & fresh produce | weight selling, pack sizes, expiry, prep/spoilage | Cut to order by the kilo, dated the morning it was weighed |
 | Electronics / phones & accessories | IMEI/serial, expiry, scanner | Every box has a serial and a warranty date before money moves |
@@ -148,14 +148,39 @@ The switch is `tester_tracking` (recommended for `cosmetics`, optional for
 board is not offered, and every existing row stays exactly as it was.
 
 **What these presets do not pretend to have.** Several capabilities named in the
-trade descriptions have no feature in the registry yet — shelf/aisle locations
-and loyalty, kitchen and bar order slips, recipe-level ingredient deduction,
-warranty registration, trade-in values, per-page/per-minute service pricing,
-service bays and pump litres. They are left out on purpose: a switch that hides
+trade descriptions have no feature in the registry yet — loyalty, kitchen and bar
+order slips, recipe-level ingredient deduction, warranty registration, trade-in
+values, per-page/per-minute service pricing, service bays and pump litres. They are left out on purpose: a switch that hides
 nothing is worse than no switch, because the owner pays for a promise the till
 cannot keep. The parts that map cleanly do exist and are gated — the scanner,
 pack sizes, weight units, expiry/batch, credit tabs, tickets, crate deposits,
 cold & bar pricing, tester tracking, commission and the float.
+
+### Shelf locations — where the thing actually is
+
+A supermarket cannot answer "do we have the 100 ml Colgate?" by walking the
+aisles during a queue, and a hardware shop cannot tell a new attendant which rack
+the 4-inch nails are on. Neither problem is a stock count: the units are already
+in the shop. What is missing is a **place** with a code the shelf edge, the phone
+and the printed label spell the same way.
+
+So a location is a row (`lib/db/shelves.ts`), and it is a place, never a quantity:
+
+| Rule | How it is kept |
+| --- | --- |
+| One shelf, one spelling | The code is normalised (`normaliseBinCode`): `"a3 m2"`, `"A3-M2"` and `"a3/m2"` are one bin. A second live bin with the same code is refused |
+| A bin is a place | `shelf_locations` carries zone, aisle, level and `bin_code` (`A3-M2`), plus a label a person reads out. The product points at it with `shelf_location_id` |
+| Shelf + store = one count | `products.qty_on_shelf + qty_in_store = stock_levels.quantity`. The split is clamped arithmetic: counting a shelf writes **no** movement, expense or payment, because nothing was bought or sold |
+| The refill alert is placement | `qty_on_shelf <= shelf_min_qty` → "move stock from Store to A3-M2". It fires only when *both* numbers exist, because "we never counted" is not "empty" |
+| One errand per bin | `restockGroups` says the alert once per bin, so a shopkeeper walks to A3-M2 with one tray |
+| Bulk, not forty taps | `assignProducts` places many products in one bin in one transaction, one audit row naming them, one outbox row each |
+| A bin is retired, not deleted | Archiving sets `is_active` false and is refused while products still point at it — a badge must never name a place the map has retired |
+| The shelf edge cannot disagree | The talker prints name, barcode, price and bin from the same row the till sells, on an 80 mm roll or an A4 sheet |
+
+The switch is `shelf_locations` (recommended for `supermarket`; optional for
+`hardware`, `pharmacy` and `auto_parts`). Off, the badge disappears from the
+stock list and the till card, the map is not offered, and every bin, assignment
+and count stays exactly as it was.
 
 `scripts/check-features.ts` pins one row of this table per trade, so a preset
 cannot drift back to a generic till without a test going red.

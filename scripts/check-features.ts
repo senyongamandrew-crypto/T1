@@ -1,12 +1,12 @@
 /**
  * The feature registry, pinned.
  *
- * `lib/features/registry.ts` is a table with a contract around it: seventeen
+ * `lib/features/registry.ts` is a table with a contract around it: eighteen
  * features, twenty-one trades, and every trade saying plainly which features it
  * needs and which it merely offers. TypeScript already refuses an unknown key or
  * a missing `Record` entry. This script covers the things a type cannot see:
  *
- *   1. **The counts** — 17 features, 21 categories, no duplicate ids.
+ *   1. **The counts** — 18 features, 21 categories, no duplicate ids.
  *   2. **The presets are readable** — recommended and optional never overlap,
  *      neither list repeats a key, no preset is empty, and the custom/hybrid
  *      shop offers every feature it does not recommend (that is what "custom"
@@ -56,7 +56,7 @@ const ok = (label: string, cond: boolean, detail = "") => {
 const section = (name: string) => console.log(`\n── ${name} ${"─".repeat(Math.max(0, 56 - name.length))}`);
 
 section("The counts");
-ok("exactly 17 features", FEATURE_KEYS.length === 17, `${FEATURE_KEYS.length} features`);
+ok("exactly 18 features", FEATURE_KEYS.length === 18, `${FEATURE_KEYS.length} features`);
 ok("exactly 21 categories", CATEGORY_PRESETS.length === 21, `${CATEGORY_PRESETS.length} categories`);
 ok("the 11 existing trades are still here", [
   "retail",
@@ -188,7 +188,7 @@ section("The ten specialised trades recommend their day, not a generic till");
  * duka's till.
  */
 const SPECIAL_RECOMMENDS: [string, FeatureKey[]][] = [
-  ["supermarket", ["barcode_scanning", "fast_pin_switch"]],
+  ["supermarket", ["barcode_scanning", "fast_pin_switch", "shelf_locations"]],
   ["restaurant", ["table_tabs", "prep_waste_logs"]],
   ["butchery_bakery", ["weight_selling", "prep_waste_logs", "expiry_tracking"]],
   ["electronics", ["imei_serial_tracking", "expiry_tracking"]],
@@ -482,6 +482,105 @@ section("A tester is a piece, a cost and a signature");
   ok("the docs no longer list tester stock as absent", !/tester stock/i.test(read("docs/CATEGORIES.md")));
 }
 
+section("Every bottle has a home, and the shelf says when it is low");
+{
+  const domain = read("types/domain.ts");
+  const engine = code("lib/inventory/shelf.ts");
+  const ledger = code("lib/db/shelves.ts");
+  const schema = code("lib/db/schema.ts");
+  const index = code("lib/db/index.ts");
+  const stock = code("features/inventory/stock-screen.tsx");
+  const grid = code("features/pos/product-grid.tsx");
+  const map = code("features/inventory/shelf-map-sheet.tsx");
+  const talker = code("features/inventory/shelf-talker-sheet.tsx");
+  const data = code("features/inventory/use-shelf-data.ts");
+  const css = read("app/globals.css");
+  const sql = read("supabase/migrations/0018_shelf_locations.sql");
+
+  ok(
+    "the location carries the spec's fields",
+    /export type ShelfLocation = SyncColumns & \{/.test(domain) &&
+      /bin_code: string/.test(domain) &&
+      /rack_level: string \| null/.test(domain) &&
+      /is_active: boolean/.test(domain),
+  );
+  ok(
+    "the product keeps a shelf id, a split and a refill point",
+    /shelf_location_id\?: string \| null/.test(domain) &&
+      /qty_on_shelf\?: number \| null/.test(domain) &&
+      /qty_in_store\?: number \| null/.test(domain) &&
+      /shelf_min_qty\?: number \| null/.test(domain),
+  );
+  ok(
+    "a bin code is normalised once, so one shelf has one spelling",
+    /export function normaliseBinCode/.test(engine) && /export function binCodeFrom/.test(engine),
+  );
+  ok(
+    "the refill alert fires at or below the minimum, and only when both numbers exist",
+    /export function restockAdvice/.test(engine) && /onShelf <= target/.test(engine),
+  );
+  ok(
+    "the split is arithmetic on one number — it cannot create or destroy a unit",
+    /export function splitOf/.test(engine) && /Math\.min\(safeTotal/.test(engine),
+  );
+  ok(
+    "the talker is printed for a thermal roll and an A4 sheet",
+    /export function shelfTalker/.test(engine) &&
+      /thermal: string\[\]/.test(engine) &&
+      /a4: string\[\]/.test(engine) &&
+      /TALKER_WIDTH = 40/.test(engine),
+  );
+  ok("the store exists in the offline schema", /shelf_locations:/.test(schema) && /shelf_locations!: Table/.test(index));
+  ok(
+    "a v14 phone is not handed the shelf store early",
+    /STORES_V14: Record<string, string \| null> = Object\.fromEntries\(/.test(schema) &&
+      /store !== "shelf_locations"/.test(schema),
+  );
+  ok(
+    "many products go into one bin in one transaction",
+    /export async function assignProducts/.test(ledger) &&
+      /await db\.products\.bulkPut\(changed\)/.test(ledger) &&
+      /await db\.transaction\("rw"/.test(ledger),
+  );
+  ok(
+    "a bin still holding products cannot be archived",
+    /export async function archiveShelfLocation/.test(ledger) && /"in_use"/.test(ledger),
+  );
+  ok(
+    "counting a shelf never touches the stock level, a movement or an expense",
+    /const level: StockLevel \| undefined = await db\.stock_levels/.test(ledger) &&
+      !/db\.stock_levels\.(put|bulkPut|update|delete)/.test(ledger) &&
+      !/db\.(stock_movements|expenses|payments)\./.test(ledger),
+  );
+  ok("nothing ever deletes a shelf", !/db\.shelf_locations\.(delete|bulkDelete|clear)/.test(ledger));
+  ok(
+    "the stock row and the till card badge the bin behind the switch",
+    /useFeature\("shelf_locations"\)/.test(stock) &&
+      /ShelfBadge/.test(stock) &&
+      /ShelfMapSheet/.test(stock) &&
+      /useFeature\("shelf_locations"\)/.test(grid) &&
+      /ShelfBadge/.test(grid),
+  );
+  ok(
+    "the map creates, filters and bulk-places bins",
+    /export function ShelfMapSheet/.test(map) &&
+      /saveShelfLocation/.test(map) &&
+      /assignProducts/.test(map) &&
+      /setShelfPlan/.test(map),
+  );
+  ok(
+    "the map reads one branch's bins and the branch's stock level",
+    /db\.shelf_locations\.where\("branch_id"\)/.test(data) && /db\.stock_levels\.where\("branch_id"\)/.test(data),
+  );
+  ok(
+    "the talker prints through the browser, on both papers",
+    /window\.print\(\)/.test(talker) && /@page \{ size: A4 portrait/.test(talker) && /\.talker-print/.test(css),
+  );
+  ok("Postgres mirrors the table, the code format and the product columns", /create table if not exists shelf_locations/.test(sql) &&
+    /bin_code ~ /.test(sql) && /add column if not exists shelf_location_id/.test(sql));
+  ok("the docs no longer list shelf locations as absent", !/shelf\/aisle locations/i.test(read("docs/CATEGORIES.md")));
+}
+
 section("The sales floor asks the gate");
 /**
  * The switches are only worth having if the screens read them. Each entry is a
@@ -505,6 +604,8 @@ const GATES: [string, string][] = [
   ["service_tickets", "features/inventory/product-sheet.tsx"],
   ["prep_waste_logs", "features/inventory/stock-screen.tsx"],
   ["commission_tracking", "features/operations/float-panel.tsx"],
+  ["shelf_locations", "features/inventory/stock-screen.tsx"],
+  ["shelf_locations", "features/pos/product-grid.tsx"],
 ];
 ok(
   "every gated key is a real feature",

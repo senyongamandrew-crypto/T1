@@ -15,6 +15,8 @@ export type PosProduct = Product & {
   sell_unit: ProductSellingUnit | null;
   /** Every package this product can be sold in (tiered prices). */
   units: ProductSellingUnit[];
+  /** The bin code on the shelf edge — what the counter walks to. */
+  shelf_bin: string | null;
 };
 
 export type PosData = {
@@ -32,7 +34,7 @@ export function usePosData(businessId: string | undefined, branchId: string | un
     const db = getDb();
     // Every read is scoped: another shop's catalogue must never appear on this
     // till, even though both tenants live in the same IndexedDB.
-    const [products, levels, units, categories, escrows, customers, sales] = await Promise.all([
+    const [products, levels, units, categories, escrows, customers, sales, shelfRows] = await Promise.all([
       db.products.where("business_id").equals(businessId).toArray(),
       db.stock_levels.where("branch_id").equals(branchId).toArray(),
       db.product_units.where("business_id").equals(businessId).toArray(),
@@ -40,7 +42,14 @@ export function usePosData(businessId: string | undefined, branchId: string | un
       db.escrow_transactions.where("branch_id").equals(branchId).toArray(),
       db.customers.where("business_id").equals(businessId).toArray(),
       db.sales.where("branch_id").equals(branchId).toArray(),
+      db.shelf_locations.where("branch_id").equals(branchId).toArray(),
     ]);
+
+    const binById = new Map(
+      shelfRows
+        .filter((row) => row.deleted_at === null && row.is_active)
+        .map((row) => [row.id, row.bin_code]),
+    );
 
     const byProduct = new Map(levels.map((l) => [l.product_id, l]));
     const unitsByProduct = new Map<string, ProductSellingUnit[]>();
@@ -66,6 +75,7 @@ export function usePosData(businessId: string | undefined, branchId: string | un
           reorder: byProduct.get(p.id)?.reorder_level ?? p.reorder_level,
           sell_unit: sellUnit,
           units: productUnits,
+          shelf_bin: p.shelf_location_id ? binById.get(p.shelf_location_id) ?? null : null,
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name));

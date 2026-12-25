@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import type { Category, ProductSellingUnit, ServingCondition } from "@/types/domain";
 import { activeServingPrices } from "@/lib/pos/serving";
 import { shortUnitLabel } from "@/lib/pos/cart";
+import { ShelfBadge } from "@/features/inventory/shelf-badge";
 import type { PosProduct } from "./use-pos-data";
 
 /** The three chips read short at the counter: Shelf / Cold / Bar. */
@@ -50,6 +51,9 @@ export function ProductBrowser({
   const scanOn = useFeature("barcode_scanning");
   const packOn = useFeature("multi_pack_units");
   const servingOn = useFeature("serving_price_tiers");
+  // The bin code is how the counter finds the tin without leaving the queue —
+  // only for a shop that keeps a shelf map.
+  const shelvesOn = useFeature("shelf_locations");
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -170,6 +174,9 @@ export function ProductBrowser({
                 </div>
                 <div className="mt-1">
                   <div className="line-clamp-2 text-[11.5px] font-semibold leading-tight">{p.name}</div>
+                  {shelvesOn && p.shelf_bin ? (
+                    <ShelfBadge bin={p.shelf_bin} className="mt-0.5" />
+                  ) : null}
                   <div className="mt-0.5 flex items-baseline gap-1">
                     <span className="font-display text-[13px] font-bold tabular">
                       {ugxPlain(p.sell_unit?.retail_price ?? p.sell_price)}

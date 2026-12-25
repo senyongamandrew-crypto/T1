@@ -25,6 +25,7 @@ import type {
   SaleItem,
   Shift,
   StockBatch,
+  ShelfLocation,
   StockLevel,
   TesterRecord,
   StockMovement,
@@ -56,6 +57,7 @@ import {
   STORES_V12,
   STORES_V13,
   STORES_V14,
+  STORES_V15,
 } from "./schema";
 
 export class HaxDatabase extends Dexie {
@@ -75,6 +77,8 @@ export class HaxDatabase extends Dexie {
   crate_deposits!: Table<CrateDeposit, string>;
   /** v14: sealed stock opened as a tester, and how it ended. */
   testers!: Table<TesterRecord, string>;
+  /** v15: the shelves, aisles and bins stock actually lives in. */
+  shelf_locations!: Table<ShelfLocation, string>;
   payments!: Table<Payment, string>;
   customers!: Table<Customer, string>;
   customers_credit_ledger!: Table<CreditEntry, string>;
@@ -168,6 +172,11 @@ export class HaxDatabase extends Dexie {
     // stock that left the shelf without a sale, so they are never deleted —
     // a closed tester keeps its cost, its opener and its closing note.
     this.version(14).stores(STORES_V14);
+    // v15 is additive: shelf / aisle locations. The products table only gains
+    // optional columns (`shelf_location_id`, the two shelf counts and the refill
+    // point), so a phone upgrading here keeps every row it had and simply gains
+    // a store to point them at.
+    this.version(15).stores(STORES_V15);
   }
 }
 
