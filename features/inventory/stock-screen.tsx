@@ -17,6 +17,7 @@ import {
   CalendarClock,
   ClipboardList,
   FlaskConical,
+  MapPin,
   PackageMinus,
   PackagePlus,
   PencilLine,
@@ -47,6 +48,8 @@ import type { PurchaseOrder } from "@/types/domain";
 import { IntakeSheet } from "./intake-sheet";
 import { WastageSheet } from "./wastage-sheet";
 import { TesterSheet } from "./tester-sheet";
+import { ShelfBadge } from "./shelf-badge";
+import { ShelfMapSheet } from "./shelf-map-sheet";
 import { ProductSheet } from "./product-sheet";
 import { BatchHealth } from "./batch-health";
 import { PurchaseOrderSheet } from "./purchase-order-sheet";
@@ -92,6 +95,8 @@ export function StockScreen() {
   /** The item the "Open as tester" button was pressed on. */
   const [testerRow, setTesterRow] = React.useState<InventoryRow | null>(null);
   const [testerOpen, setTesterOpen] = React.useState(false);
+  /** The shelf map — bins, placement and the refill alert. */
+  const [shelfOpen, setShelfOpen] = React.useState(false);
 
   const costVisible = can("product.view_cost");
 
@@ -136,6 +141,9 @@ export function StockScreen() {
   // A cosmetics counter, a salon or a pharmacy opens a piece for customers to
   // try; a duka never does, so the action is a switch and not a permanent icon.
   const testersOn = useFeature("tester_tracking");
+  // A supermarket's bins and a hardware rack are places, not counts: the badge
+  // and the map only exist for a shop that said it wants them.
+  const shelvesOn = useFeature("shelf_locations");
   const filters = React.useMemo(() => (expiryOn ? FILTERS : FILTERS.filter((f) => f.key !== "expiring")), [expiryOn]);
 
   const openWastage = (row: InventoryRow | null = null) => {
@@ -193,6 +201,23 @@ export function StockScreen() {
             <Button size="sm" variant="outline" onClick={() => openWastage()} className="gap-1.5">
               <Skull className="size-3.5" />
               <span className="hidden sm:inline">{t("inv.wastage")}</span>
+            </Button>
+          ) : null}
+          {shelvesOn ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setShelfOpen(true)}
+              className="gap-1.5"
+              title={t("shelf.title")}
+            >
+              <MapPin className="size-3.5" />
+              <span className="hidden sm:inline">{t("shelf.mapButton")}</span>
+              {data.shelfLocations.length > 0 && (
+                <span className="rounded bg-muted px-1 text-[10px] font-bold tabular">
+                  {data.shelfLocations.length}
+                </span>
+              )}
             </Button>
           ) : null}
           <Button size="sm" variant="outline" onClick={() => openProduct(null)} className="gap-1.5">
@@ -254,6 +279,9 @@ export function StockScreen() {
           locked={!costVisible}
         />
       </div>
+
+      {/* the shelves that are running down -------------------------------- */}
+      {shelvesOn ? <ShelfRestockStrip rows={data.rows} onOpenMap={() => setShelfOpen(true)} /> : null}
 
       {/* list -------------------------------------------------------------- */}
       <div className="hax-card overflow-hidden">
@@ -356,6 +384,7 @@ export function StockScreen() {
                   onRestock={() => openIntake(row)}
                   onWastage={() => openWastage(row)}
                   onTester={testersOn ? () => openTester(row) : null}
+                  shelfOn={shelvesOn}
                   onEdit={() => openProduct(row.product.id)}
                 />
               ))}
@@ -443,6 +472,9 @@ export function StockScreen() {
 
       <PurchaseOrderSheet open={orderOpen} onOpenChange={setOrderOpen} data={data} />
 
+      {/* where everything lives ------------------------------------------- */}
+      <ShelfMapSheet open={shelfOpen} onOpenChange={setShelfOpen} />
+
       {/* open a sealed piece as a tester ---------------------------------- */}
       <TesterSheet
         open={testerOpen}
@@ -466,6 +498,7 @@ function StockRow({
   onRestock,
   onWastage,
   onTester,
+  shelfOn,
   onEdit,
 }: {
   row: InventoryRow;
@@ -474,6 +507,8 @@ function StockRow({
   onWastage: () => void;
   /** Null when the shop does not track testers — the button is not drawn. */
   onTester: (() => void) | null;
+  /** The shelf badge is drawn only for a shop running the shelf map. */
+  shelfOn: boolean;
   onEdit: () => void;
 }) {
   const { t } = useI18n();
@@ -507,6 +542,9 @@ function StockRow({
                 {expiry}
               </Badge>
             )}
+            {shelfOn ? (
+              <ShelfBadge bin={row.shelf_bin} low={row.shelf_low} title={t("shelf.badgeTitle", { bin: row.shelf_bin ?? "" })} />
+            ) : null}
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-muted-foreground">
             <span className="font-mono text-[9.5px] uppercase">{row.product.sku}</span>
@@ -656,6 +694,57 @@ function StockRow({
         )}
       </div>
     </li>
+  );
+}
+
+/**
+ * "Move stock from Store to A3-M2" — the refill alert, said once per bin.
+ *
+ * It is a **placement** message: the units are already at the branch, so nothing
+ * is bought, sold or written off. Only the top two bins are shown — a strip that
+ * lists eleven aisles is a wall the owner stops reading.
+ */
+function ShelfRestockStrip({ rows, onOpenMap }: { rows: InventoryRow[]; onOpenMap: () => void }) {
+  const { t } = useI18n();
+  const groups = React.useMemo(() => {
+    const byBin = new Map<string, { bin: string; count: number }>();
+    for (const row of rows) {
+      if (!row.shelf_low || !row.shelf_bin) continue;
+      const group = byBin.get(row.shelf_bin) ?? { bin: row.shelf_bin, count: 0 };
+      group.count += 1;
+      byBin.set(row.shelf_bin, group);
+    }
+    return [...byBin.values()].sort((a, b) => b.count - a.count);
+  }, [rows]);
+
+  if (groups.length === 0) return null;
+
+  return (
+    <section className="rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-2">
+      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-warning">
+        <TriangleAlert className="size-3" />
+        {t("shelf.restockTitle")}
+      </div>
+      <ul className="mt-1 space-y-0.5">
+        {groups.slice(0, 2).map((group) => (
+          <li key={group.bin} className="flex items-center gap-2 text-[11.5px]">
+            <span className="min-w-0 flex-1 truncate font-semibold">
+              {t("shelf.restockLine", { bin: group.bin })}
+            </span>
+            <span className="shrink-0 text-[10px] font-semibold text-muted-foreground tabular">
+              {group.count}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <button
+        type="button"
+        onClick={onOpenMap}
+        className="mt-1 text-[10.5px] font-bold uppercase tracking-wide text-warning underline-offset-2 hover:underline"
+      >
+        {t("shelf.openMap")}
+      </button>
+    </section>
   );
 }
 

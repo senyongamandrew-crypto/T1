@@ -28,8 +28,12 @@ export const DB_NAME = "hax_v1";
  * when. Additive again: a phone on v11 gains the store with every row intact,
  * and the session record starts with the first person who signs in after the
  * upgrade.
+ * v13 adds `crate_deposits`, v14 adds `testers`, and v15 adds
+ * `shelf_locations` — all three additive, each frozen in its own snapshot so a
+ * phone upgrades one version at a time. The shelf columns themselves ride on
+ * `products` (optional fields), so no existing store changes shape.
  */
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 /** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
 export const STORES = {
@@ -58,6 +62,15 @@ export const STORES = {
   /** v14: sealed stock opened as a tester, and how it ended. */
   testers:
     "id, business_id, branch_id, product_id, status, opened_at, [branch_id+status], [product_id+status]",
+  /**
+   * v15: where stock physically lives — "A3-M2", "Cold Drinks".
+   *
+   * Indexed by branch and by the code, because both questions are asked on
+   * every visit to the map: "what shelves does this branch have?" and "is this
+   * code already taken?".
+   */
+  shelf_locations:
+    "id, business_id, branch_id, bin_code, is_active, [branch_id+is_active], [business_id+bin_code]",
   payments:
     "id, business_id, branch_id, sale_id, customer_id, expense_id, method, paid_at, direction, sync_status, reconciled",
   customers: "id, business_id, phone, name, [business_id+phone]",
@@ -174,6 +187,7 @@ export const SYNCABLE_TABLES: TableName[] = [
   "sale_items",
   "crate_deposits",
   "testers",
+  "shelf_locations",
   "payments",
   "customers",
   "customers_credit_ledger",
@@ -247,7 +261,17 @@ export const STORES_V13: Record<string, string | null> = Object.fromEntries(
 );
 
 /** v14: tester / opened stock (`testers`). Additive — no store changes. */
-export const STORES_V14 = { ...STORES } as Record<string, string | null>;
+export const STORES_V14: Record<string, string | null> = Object.fromEntries(
+  // Frozen once v15 arrived: a v14 phone must not be handed the shelf store.
+  Object.entries(STORES).filter(([store]) => store !== "shelf_locations"),
+);
+
+/**
+ * v15: shelf / aisle locations (`shelf_locations`). Additive — the shelf
+ * columns on `products` are optional and need no store change, so a phone
+ * upgrading here keeps every product row and simply gains a place to point it at.
+ */
+export const STORES_V15 = { ...STORES } as Record<string, string | null>;
 
 export function buildStores(db: Dexie) {
   return STORES;

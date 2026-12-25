@@ -273,6 +273,28 @@ export type Product = SyncColumns & {
    * condition — a soda opened at the bar does not leave with a crate.
    */
   deposit_ugx?: number;
+  /**
+   * The physical place this product lives — a `ShelfLocation.id`. Absent means
+   * the shop has not said where it is, and no badge is drawn.
+   */
+  shelf_location_id?: string | null;
+  /**
+   * How many **base units** of it are on the shop floor right now, and how many
+   * are still in the store room. Together they are the branch's stock level:
+   * `qty_on_shelf + qty_in_store = stock_levels.quantity`.
+   *
+   * `qty_in_store` is a cache written with `qty_on_shelf` by the same act; the
+   * stock level is still the truth. Absent = the shop does not split its stock,
+   * and the restock alert stays silent.
+   */
+  qty_on_shelf?: number | null;
+  qty_in_store?: number | null;
+  /**
+   * The shelf refill point, in base units. At or below this number the stock
+   * screen says "move stock from Store to <bin>" — a message about *placement*,
+   * never a stock movement: the units already belong to the branch.
+   */
+  shelf_min_qty?: number | null;
 };
 
 /** How a drink leaves the shop. Ordered as the till shows the chips. */
@@ -904,6 +926,43 @@ export type TesterRecord = SyncColumns & {
    * normal path — the guard refuses the duplicate instead.
    */
   override_reason: string | null;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Shelf / aisle locations                                                     */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One physical place stock lives: a supermarket bay, a hardware rack, a
+ * pharmacy shelf, a bin in the spares room.
+ *
+ * The point is not tidiness. A shop where nobody wrote down *where* the last
+ * box of 100ml Colgate is answers "do we have it?" by walking the aisles, and a
+ * supermarket with 4,000 lines cannot afford that walk during a queue. A
+ * location is therefore a row with a code the shelf edge carries — `A3-M2` —
+ * that the till, the stock sheet and the printed talker all say the same way.
+ *
+ * `bin_code` is the identity (`A3-M2`); zone/aisle/level are how a human reads
+ * it out loud ("Aisle 3, middle rack, Cold Drinks"). Archiving sets
+ * `is_active` false; the row and every assignment stay, because a bin that
+ * moves is a rename, not a deletion.
+ */
+export type ShelfLocation = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  /** "Cold Drinks", "Household" — the sign over the aisle. */
+  zone: string;
+  /** "3", "A", "Produce" — the aisle, as this shop numbers it. */
+  aisle: string;
+  /** "M2", "Top", "1.2m" — the level on the rack. Null when it does not matter. */
+  rack_level: string | null;
+  /** The code that appears on the shelf edge, the badge and the talker: "A3-M2". */
+  bin_code: string;
+  /** Free text a person would read out: "Colgate 100ml", "Chiller door". */
+  label: string | null;
+  /** Off = archived. Assignments stay; no new product can be put in it. */
+  is_active: boolean;
 };
 
 /* -------------------------------------------------------------------------- */

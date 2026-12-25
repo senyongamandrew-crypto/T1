@@ -3,7 +3,7 @@
  *
  * Two layers, one file, one source of truth:
  *
- *   · **`FEATURES`** — the seventeen shapes of work Hax can switch on. A feature
+ *   · **`FEATURES`** — the eighteen shapes of work Hax can switch on. A feature
  *     is not a screen: it is a fact about the trade ("this shop weighs what it
  *     sells", "this shop holds a customer's phone for a week"). The till, the
  *     stock sheet and the settings list all need to name it the same way, so the
@@ -13,13 +13,13 @@
  *     ones it may *want* (`optionalFeatures`, offered and left off). A preset is
  *     a starting point, never a cage — an owner can always switch more on.
  *
- * The counts are part of the contract: exactly 17 features and exactly 21
+ * The counts are part of the contract: exactly 18 features and exactly 21
  * categories. `scripts/check-features.ts` fails if either drifts, if a feature
  * appears in both lists of one preset, if a preset repeats a key, or if a
  * feature is never recommended by any trade (which would mean it ships dead).
  *
  * This sits beside `lib/categories/modules.ts`, not on top of it: the nine
- * modules are what the current screens already render, and these seventeen are the
+ * modules are what the current screens already render, and these eighteen are the
  * wider catalogue the settings and onboarding surfaces will be built from. Where
  * the two overlap — expiry, batches, units, service tickets, float shifts,
  * grading, credit, waste — they describe the same behaviour under the name the
@@ -28,7 +28,7 @@
 
 /* ------------------------------------------------------------------ types */
 
-/** The seventeen features. Every switch in the product is one of these. */
+/** The eighteen features. Every switch in the product is one of these. */
 export type FeatureKey =
   | "barcode_scanning"
   | "multi_pack_units"
@@ -46,7 +46,8 @@ export type FeatureKey =
   | "commission_tracking"
   | "fast_pin_switch"
   | "serving_price_tiers"
-  | "tester_tracking";
+  | "tester_tracking"
+  | "shelf_locations";
 
 /**
  * Where a feature belongs when the product asks "what else can this shop do".
@@ -138,6 +139,13 @@ export const FEATURES: Record<FeatureKey, FeatureDefinition> = {
     label: "Tester & opened stock",
     description:
       "Open one sealed piece as a counter tester, expense its cost and track when it stops being fit to use.",
+    group: "inventory",
+  },
+  shelf_locations: {
+    key: "shelf_locations",
+    label: "Shelf & aisle locations",
+    description:
+      "Give every product a bin code like A3-M2, badge it on the stock list and till, and refill a shelf when it runs down.",
     group: "inventory",
   },
 
@@ -270,13 +278,14 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
     id: "pharmacy",
     name: "Pharmacy / health",
     recommendedFeatures: ["barcode_scanning", "expiry_tracking", "multi_pack_units"],
-    optionalFeatures: ["customer_credit_tabs", "service_tickets", "fast_pin_switch"],
+    optionalFeatures: ["customer_credit_tabs", "service_tickets", "fast_pin_switch", "shelf_locations"],
   },
   {
     id: "hardware",
     name: "Hardware",
     recommendedFeatures: ["weight_selling", "multi_pack_units", "customer_credit_tabs"],
-    optionalFeatures: ["barcode_scanning", "expiry_tracking", "fast_pin_switch"],
+    // A bin code is how a new attendant finds the 4-inch nails without asking.
+    optionalFeatures: ["barcode_scanning", "expiry_tracking", "fast_pin_switch", "shelf_locations"],
   },
   {
     id: "boutique",
@@ -340,6 +349,7 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
       "commission_tracking",
       "serving_price_tiers",
       "tester_tracking",
+      "shelf_locations",
     ],
   },
 
@@ -349,17 +359,25 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
    * lists are the answer to "what does this till need on by default?", taken
    * from what the trade actually does at the counter — not from what would be
    * nice to have. A capability named in the trade's description that the
-   * registry has no feature for yet (shelf locations, loyalty, kitchen slips,
+   * registry has no feature for yet (loyalty, kitchen slips,
    * recipe deduction, warranty dates, trade-in values, per-page pricing,
    * tester stock, cold-vs-takeaway pricing, service bays, pump litres) is
    * deliberately absent here rather than faked as a switch.
    */
   {
     // Scanning is the whole point of a till that never stops; fast cashier
-    // switching is the second counter on a Saturday.
+    // switching is the second counter on a Saturday. Four thousand lines need
+    // somewhere to be — a bin code on every row, and a shelf that says when it
+    // is running down.
     id: "supermarket",
     name: "Supermarket / minimart",
-    recommendedFeatures: ["barcode_scanning", "multi_pack_units", "expiry_tracking", "fast_pin_switch"],
+    recommendedFeatures: [
+      "barcode_scanning",
+      "multi_pack_units",
+      "expiry_tracking",
+      "fast_pin_switch",
+      "shelf_locations",
+    ],
     optionalFeatures: ["weight_selling", "crate_deposits", "customer_credit_tabs"],
   },
   {
@@ -398,7 +416,8 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
     id: "auto_parts",
     name: "Auto parts / spare parts & tyres",
     recommendedFeatures: ["vehicle_compatibility", "customer_credit_tabs", "barcode_scanning"],
-    optionalFeatures: ["multi_pack_units", "service_tickets", "fast_pin_switch"],
+    // Spares live in a coded bin, not on a shelf: "where is the Premio filter?"
+    optionalFeatures: ["multi_pack_units", "service_tickets", "fast_pin_switch", "shelf_locations"],
   },
   {
     // A book is stock; a photocopy is a service sold per page. Both sit on the

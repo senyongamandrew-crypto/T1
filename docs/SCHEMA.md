@@ -268,6 +268,27 @@ Mirrored into IndexedDB as Dexie **v14** (`testers`); `STORES_V13` stays frozen 
 a phone on v13 upgrades exactly once. Nothing is deleted: closing a tester turns
 its status and keeps its cost.
 
+### Shelf / aisle locations — `0018_shelf_locations.sql`
+
+Where stock physically lives, and the split between the shop floor and the store
+room. A place, never a quantity:
+
+| Table / column | Notes |
+| --- | --- |
+| `shelf_locations` | `zone`, `aisle`, `rack_level`, `bin_code` (`A3-M2`, `CHECK (bin_code ~ '^[A-Z0-9][A-Z0-9-]{0,11}$')`), `label`, `is_active`. One live code per branch (partial unique index); archiving is an UPDATE, never a delete |
+| `products.shelf_location_id` | the bin the product lives in, `ON DELETE SET NULL` — a bin that disappears must not take the product with it |
+| `products.qty_on_shelf` / `qty_in_store` | base units on the floor and in the store; both nullable, because "we have not counted the shelf" must not read as zero |
+| `products.shelf_min_qty` | the refill point. `CHECK` requires a count to compare it against |
+
+`qty_on_shelf + qty_in_store = stock_levels.quantity` is maintained client-side in
+one transaction (`setShelfPlan`): the shelf number is clamped to what the branch
+holds, the store number is the remainder, and **no movement, expense or payment is
+written** — restocking a shelf changes placement, not ownership.
+
+Mirrored into IndexedDB as Dexie **v15** (`shelf_locations`); `STORES_V14` stays
+frozen so a phone on v14 upgrades exactly once. The product columns are optional,
+so no existing store changes shape and every product row survives the upgrade.
+
 Mirrored into IndexedDB as Dexie **v13** (`crate_deposits`); `STORES_V12` stays
 frozen so a phone on v12 upgrades exactly once. Refunding never deletes: the row
 keeps its amount, the person who handed the money back, and the shift it
