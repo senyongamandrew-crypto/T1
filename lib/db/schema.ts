@@ -34,7 +34,7 @@ export const DB_NAME = "hax_v1";
  * upgrades one version at a time. The shelf and loyalty columns that ride on
  * `products` and `sales` are optional fields, so no existing store changes shape.
  */
-export const SCHEMA_VERSION = 19;
+export const SCHEMA_VERSION = 20;
 
 /** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
 export const STORES = {
@@ -120,6 +120,36 @@ export const STORES = {
     "id, business_id, branch_id, product_id, billing_mode, is_active, [branch_id+billing_mode]",
   timed_sessions:
     "id, business_id, branch_id, service_id, station_name, status, sale_id, [branch_id+status], [sale_id]",
+  /**
+   * v20: the restaurant pass, the recipe book, the forecourt and the pumps.
+   *
+   * Five stores for order slips: the stations on the pass, the table's running
+   * order (the tab and its lines), and the slips fired to a station with their
+   * items. They are read live — "what is on the board at Kitchen?" and "what has
+   * this tab already fired?" — so those are the compound indexes.
+   */
+  order_stations: "id, business_id, branch_id, name, sort_order, [branch_id+name]",
+  table_tabs: "id, business_id, branch_id, status, opened_at, sale_id, [branch_id+status]",
+  table_tab_lines: "id, business_id, branch_id, tab_id, product_id, [tab_id], [tab_id+station_id]",
+  order_slips:
+    "id, business_id, branch_id, tab_id, station_id, status, sent_at, [branch_id+status], [tab_id], [station_id+status]",
+  order_slip_items: "id, business_id, branch_id, slip_id, tab_line_id, product_id, [slip_id], [tab_line_id]",
+  /** v20: the recipe (a yield) and the raw materials that make it. */
+  recipes: "id, business_id, branch_id, output_product_id, [branch_id], [output_product_id]",
+  recipe_ingredients: "id, business_id, branch_id, recipe_id, raw_product_id, [recipe_id], [raw_product_id]",
+  /** v20: service bays, the per-vehicle price list, and the vehicles in them. */
+  service_bays: "id, business_id, branch_id, status, bay_type, sort_order, [branch_id+status]",
+  bay_tariffs: "id, business_id, branch_id, product_id, [branch_id+product_id]",
+  bay_jobs:
+    "id, business_id, branch_id, bay_id, status, started_at, sale_id, [branch_id+status], [bay_id+status], [sale_id]",
+  /** v20: tanks, nozzles and each attendant's meter reading. */
+  fuel_tanks: "id, business_id, branch_id, product_id, name, [branch_id]",
+  pump_nozzles: "id, business_id, branch_id, tank_id, nozzle_code, [tank_id], [branch_id+nozzle_code]",
+  pump_shift_readings:
+    "id, business_id, branch_id, nozzle_id, shift_id, solved_at, [branch_id+shift_id], [nozzle_id], [branch_id+solved_at]",
+  /** v20: what the bays owe the people who did the work. */
+  staff_commissions:
+    "id, business_id, branch_id, staff_id, status, source_id, [branch_id+status], [staff_id+status], [source_id]",
   payments:
     "id, business_id, branch_id, sale_id, customer_id, expense_id, method, paid_at, direction, sync_status, reconciled",
   customers: "id, business_id, phone, name, [business_id+phone]",
@@ -246,6 +276,19 @@ export const SYNCABLE_TABLES: TableName[] = [
   "core_ledger_entries",
   "metered_services",
   "timed_sessions",
+  "order_stations",
+  "table_tabs",
+  "table_tab_lines",
+  "order_slips",
+  "order_slip_items",
+  "recipes",
+  "recipe_ingredients",
+  "service_bays",
+  "bay_tariffs",
+  "bay_jobs",
+  "fuel_tanks",
+  "pump_nozzles",
+  "pump_shift_readings",
   "payments",
   "customers",
   "customers_credit_ledger",
@@ -377,12 +420,42 @@ export const STORES_V18: Record<string, string | null> = Object.fromEntries(
   ),
 );
 
+/** The fourteen stores v20 adds, named once so v19 can exclude them. */
+const STORES_V20_ONLY = new Set([
+  "order_stations",
+  "table_tabs",
+  "table_tab_lines",
+  "order_slips",
+  "order_slip_items",
+  "recipes",
+  "recipe_ingredients",
+  "service_bays",
+  "bay_tariffs",
+  "bay_jobs",
+  "fuel_tanks",
+  "pump_nozzles",
+  "pump_shift_readings",
+  "staff_commissions",
+]);
+
 /**
  * v19: per-page and per-minute work. Additive — a shop that sells no metered
  * service has two empty tables, and the switch off hides the calculator and the
  * board without touching a price list or a session already stored.
+ *
+ * Frozen once v20 arrived: a v19 phone must not be handed the restaurant,
+ * recipe, bay and pump stores a version early.
  */
-export const STORES_V19 = { ...STORES } as Record<string, string | null>;
+export const STORES_V19: Record<string, string | null> = Object.fromEntries(
+  Object.entries(STORES).filter(([store]) => !STORES_V20_ONLY.has(store)),
+);
+
+/**
+ * v20: the kitchen pass, the recipe book, the service bays and the fuel pumps.
+ * Additive — a duka keeps thirteen empty tables, and every switch off hides its
+ * screens without touching a slip, a recipe, a bay or a meter already written.
+ */
+export const STORES_V20 = { ...STORES } as Record<string, string | null>;
 
 export function buildStores(db: Dexie) {
   return STORES;

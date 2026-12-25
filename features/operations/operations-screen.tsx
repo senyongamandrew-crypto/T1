@@ -26,8 +26,25 @@ import { WarrantyPanel } from "@/features/warranty/warranty-panel";
 import { TradeInPanel } from "@/features/trade-in/trade-in-sheet";
 import { CoreReturnsPanel } from "@/features/core-exchange/core-returns-panel";
 import { SessionsBoard } from "@/features/metered/sessions-board";
+import { TabsPanel } from "@/features/orders/tabs-panel";
+import { PassBoard } from "@/features/orders/pass-board";
+import { BayBoard } from "@/features/bays/bay-board";
+import { PumpScreen } from "@/features/pumps/pump-board";
+import { PrepPanel } from "@/features/inventory/prep-panel";
 
-type Tab = "tickets" | "float" | "testers" | "warranty" | "tradeIn" | "cores" | "stations";
+type Tab =
+  | "tickets"
+  | "float"
+  | "testers"
+  | "warranty"
+  | "tradeIn"
+  | "cores"
+  | "stations"
+  | "tables"
+  | "kitchen"
+  | "bays"
+  | "pumps"
+  | "prep";
 
 export function OperationsScreen() {
   const { t } = useI18n();
@@ -49,6 +66,14 @@ export function OperationsScreen() {
   // Timed stations are a clock the shop is charging for. The board is where the
   // cashier starts, pauses and stops it — the money is still taken at the till.
   const meteredFeature = useFeature("metered_services");
+  // The pass is four questions with four switches: what the table ordered
+  // (order_slips), what the kitchen is cooking (the same engine's board), which
+  // vehicle is in which bay (service_bays), and what the pump meters say
+  // (pump_meters). Recipes are a stock question — the book and the batch prep.
+  const orderSlipsFeature = useFeature("order_slips");
+  const recipeFeature = useFeature("recipe_bom");
+  const baysFeature = useFeature("service_bays");
+  const pumpsFeature = useFeature("pump_meters");
 
   const ticketsOn = has("service_tickets") && ticketsFeature;
   const floatOn = has("float_shifts") && floatFeature;
@@ -57,6 +82,11 @@ export function OperationsScreen() {
   const tradeInOn = tradeInFeature;
   const coresOn = coresFeature;
   const stationsOn = meteredFeature;
+  const tablesOn = orderSlipsFeature;
+  const kitchenOn = orderSlipsFeature;
+  const baysOn = baysFeature;
+  const pumpsOn = pumpsFeature;
+  const prepOn = recipeFeature;
   const tabs: Tab[] = React.useMemo(
     () => [
       ...(ticketsOn ? (["tickets"] as Tab[]) : []),
@@ -66,8 +96,26 @@ export function OperationsScreen() {
       ...(tradeInOn ? (["tradeIn"] as Tab[]) : []),
       ...(coresOn ? (["cores"] as Tab[]) : []),
       ...(stationsOn ? (["stations"] as Tab[]) : []),
+      ...(tablesOn ? (["tables"] as Tab[]) : []),
+      ...(kitchenOn ? (["kitchen"] as Tab[]) : []),
+      ...(baysOn ? (["bays"] as Tab[]) : []),
+      ...(pumpsOn ? (["pumps"] as Tab[]) : []),
+      ...(prepOn ? (["prep"] as Tab[]) : []),
     ],
-    [ticketsOn, floatOn, testersOn, warrantyOn, tradeInOn, coresOn, stationsOn],
+    [
+      ticketsOn,
+      floatOn,
+      testersOn,
+      warrantyOn,
+      tradeInOn,
+      coresOn,
+      stationsOn,
+      tablesOn,
+      kitchenOn,
+      baysOn,
+      pumpsOn,
+      prepOn,
+    ],
   );
   const [tab, setTab] = React.useState<Tab>(
     ticketsOn
@@ -138,7 +186,17 @@ export function OperationsScreen() {
                         ? t("ops.tabTradeIn")
                         : key === "stations"
                           ? t("metered.board")
-                          : t("ops.tabCores")}
+                          : key === "tables"
+                            ? t("ops.tabTables")
+                            : key === "kitchen"
+                              ? t("ops.tabKitchen")
+                              : key === "bays"
+                                ? t("ops.tabBays")
+                                : key === "pumps"
+                                  ? t("ops.tabPumps")
+                                  : key === "prep"
+                                    ? t("ops.tabPrep")
+                                    : t("ops.tabCores")}
             </button>
           ))}
         </div>
@@ -156,6 +214,16 @@ export function OperationsScreen() {
         <TradeInPanel />
       ) : active === "stations" ? (
         <SessionsBoard />
+      ) : active === "tables" ? (
+        <TabsPanel />
+      ) : active === "kitchen" ? (
+        <PassBoard />
+      ) : active === "bays" ? (
+        <BayBoard />
+      ) : active === "pumps" ? (
+        <PumpScreen />
+      ) : active === "prep" ? (
+        <PrepPanel />
       ) : (
         <CoreReturnsPanel />
       )}

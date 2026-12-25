@@ -3,7 +3,7 @@
  *
  * Two layers, one file, one source of truth:
  *
- *   · **`FEATURES`** — the twenty-three shapes of work Hax can switch on. A feature
+ *   · **`FEATURES`** — the twenty-seven shapes of work Hax can switch on. A feature
  *     is not a screen: it is a fact about the trade ("this shop weighs what it
  *     sells", "this shop holds a customer's phone for a week"). The till, the
  *     stock sheet and the settings list all need to name it the same way, so the
@@ -19,7 +19,7 @@
  * feature is never recommended by any trade (which would mean it ships dead).
  *
  * This sits beside `lib/categories/modules.ts`, not on top of it: the nine
- * modules are what the current screens already render, and these twenty-three are the
+ * modules are what the current screens already render, and these twenty-seven are the
  * wider catalogue the settings and onboarding surfaces will be built from. Where
  * the two overlap — expiry, batches, units, service tickets, float shifts,
  * grading, credit, waste — they describe the same behaviour under the name the
@@ -28,7 +28,7 @@
 
 /* ------------------------------------------------------------------ types */
 
-/** The twenty-three features. Every switch in the product is one of these. */
+/** The twenty-seven features. Every switch in the product is one of these. */
 export type FeatureKey =
   | "barcode_scanning"
   | "multi_pack_units"
@@ -52,7 +52,11 @@ export type FeatureKey =
   | "warranty_records"
   | "trade_ins"
   | "core_exchange_ledger"
-  | "metered_services";
+  | "metered_services"
+  | "order_slips"
+  | "recipe_bom"
+  | "service_bays"
+  | "pump_meters";
 
 /**
  * Where a feature belongs when the product asks "what else can this shop do".
@@ -243,6 +247,34 @@ export const FEATURES: Record<FeatureKey, FeatureDefinition> = {
       "Price a print job by page with quantity breaks, paper and colour, deduct the paper it eats, and run timed sessions at PCs and consoles.",
     group: "pos",
   },
+  order_slips: {
+    key: "order_slips",
+    label: "Kitchen & bar order slips",
+    description:
+      "Fire a table's new items to the kitchen, grill or bar without re-sending what is already cooking, and run the pass from a live screen.",
+    group: "operations",
+  },
+  recipe_bom: {
+    key: "recipe_bom",
+    label: "Recipe ingredient deduction",
+    description:
+      "Write a dish as raw materials, deduct them as plates sell, track the live cost of each plate and run a batch prep that fills the shelf.",
+    group: "inventory",
+  },
+  service_bays: {
+    key: "service_bays",
+    label: "Service bays & vehicle sizes",
+    description:
+      "A live board of wash and workshop bays with per-vehicle pricing, a bay fee and the staff commission split that must add to 100%.",
+    group: "operations",
+  },
+  pump_meters: {
+    key: "pump_meters",
+    label: "Pump litres & tank dipstick",
+    description:
+      "Sign off each attendant's meter reading, reconcile the litres sold against the cash handed in, and compare the tank with the dipstick.",
+    group: "operations",
+  },
   warranty_records: {
     key: "warranty_records",
     label: "Warranty registration",
@@ -351,7 +383,14 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
     id: "food_beverage",
     name: "Food & beverage",
     recommendedFeatures: ["prep_waste_logs", "expiry_tracking"],
-    optionalFeatures: ["table_tabs", "weight_selling", "crate_deposits", "multi_pack_units"],
+    optionalFeatures: [
+      "table_tabs",
+      "weight_selling",
+      "crate_deposits",
+      "multi_pack_units",
+      "order_slips",
+      "recipe_bom",
+    ],
   },
   {
     id: "salon",
@@ -404,6 +443,10 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
       "trade_ins",
       "core_exchange_ledger",
       "metered_services",
+      "order_slips",
+      "recipe_bom",
+      "service_bays",
+      "pump_meters",
     ],
   },
 
@@ -413,9 +456,8 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
    * lists are the answer to "what does this till need on by default?", taken
    * from what the trade actually does at the counter — not from what would be
    * nice to have. A capability named in the trade's description that the
-   * registry has no feature for yet (kitchen slips, recipe deduction, service
-   * bays, pump litres) is deliberately absent here rather than faked as a
-   * switch.
+   * registry has no feature for yet is deliberately absent here rather than
+   * faked as a switch.
    */
   {
     // Scanning is the whole point of a till that never stops; fast cashier
@@ -440,7 +482,13 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
     // sharing one phone between them.
     id: "restaurant",
     name: "Restaurant / café & bar",
-    recommendedFeatures: ["table_tabs", "prep_waste_logs", "fast_pin_switch"],
+    recommendedFeatures: [
+      "table_tabs",
+      "prep_waste_logs",
+      "fast_pin_switch",
+      "order_slips",
+      "recipe_bom",
+    ],
     optionalFeatures: [
       "serving_price_tiers",
       "customer_credit_tabs",
@@ -455,7 +503,12 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
     id: "butchery_bakery",
     name: "Butchery / bakery & fresh produce",
     recommendedFeatures: ["weight_selling", "multi_pack_units", "expiry_tracking", "prep_waste_logs"],
-    optionalFeatures: ["barcode_scanning", "customer_credit_tabs", "fast_pin_switch"],
+    optionalFeatures: [
+      "barcode_scanning",
+      "customer_credit_tabs",
+      "fast_pin_switch",
+      "recipe_bom",
+    ],
   },
   {
     // Every box has a serial and a warranty date; returns are checked against
@@ -532,8 +585,19 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
     // identified by its plate.
     id: "carwash_garage",
     name: "Car wash / garage & fuel / lubricants",
-    recommendedFeatures: ["service_tickets", "vehicle_compatibility", "commission_tracking"],
-    optionalFeatures: ["weight_selling", "customer_credit_tabs", "fast_pin_switch", "core_exchange_ledger"],
+    recommendedFeatures: [
+      "service_tickets",
+      "vehicle_compatibility",
+      "commission_tracking",
+      "service_bays",
+    ],
+    optionalFeatures: [
+      "weight_selling",
+      "customer_credit_tabs",
+      "fast_pin_switch",
+      "core_exchange_ledger",
+      "pump_meters",
+    ],
   },
 ];
 

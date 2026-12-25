@@ -56,7 +56,7 @@ const ok = (label: string, cond: boolean, detail = "") => {
 const section = (name: string) => console.log(`\n── ${name} ${"─".repeat(Math.max(0, 56 - name.length))}`);
 
 section("The counts");
-ok("exactly 23 features", FEATURE_KEYS.length === 23, `${FEATURE_KEYS.length} features`);
+ok("exactly 27 features", FEATURE_KEYS.length === 27, `${FEATURE_KEYS.length} features`);
 ok("exactly 21 categories", CATEGORY_PRESETS.length === 21, `${CATEGORY_PRESETS.length} categories`);
 ok("the 11 existing trades are still here", [
   "retail",
@@ -165,8 +165,28 @@ const unknown = CATEGORY_PRESETS.flatMap((preset) =>
 ok("no preset references a feature that does not exist", unknown.length === 0, unknown.join(", "));
 
 const recommendedEverywhere = new Set(CATEGORY_PRESETS.flatMap((preset) => preset.recommendedFeatures));
-const unusedDefaults = FEATURE_KEYS.filter((key) => !recommendedEverywhere.has(key));
-ok("every feature is recommended by at least one trade", unusedDefaults.length === 0, unusedDefaults.join(", "));
+/**
+ * The add-on-only features, named once.
+ *
+ * Pump meters are the one switch no trade is created with: a garage may have a
+ * pit and no pumps, so recommending the tank to every car wash would hand most of
+ * them a screen they cannot fill in. It is offered (car wash, custom) and the gate
+ * below still proves somebody can turn it on.
+ */
+const OPTIONAL_ONLY: FeatureKey[] = ["pump_meters"];
+const unusedDefaults = FEATURE_KEYS.filter(
+  (key) => !recommendedEverywhere.has(key) && !OPTIONAL_ONLY.includes(key),
+);
+ok(
+  "every feature is recommended by at least one trade, or named as a deliberate add-on",
+  unusedDefaults.length === 0,
+  unusedDefaults.join(", "),
+);
+ok(
+  "an add-on-only feature is still offered by somebody",
+  OPTIONAL_ONLY.every((key) => CATEGORY_PRESETS.some((preset) => presetFeatures(preset).includes(key))),
+  OPTIONAL_ONLY.filter((key) => !CATEGORY_PRESETS.some((preset) => presetFeatures(preset).includes(key))).join(", "),
+);
 
 const hybrid = presetOf("hybrid");
 const hybridOffered = new Set(presetFeatures(hybrid));
@@ -875,14 +895,14 @@ section("A warranty follows the IMEI, and a trade-in is stock at its own price")
       /alter table sale_items/.test(sql),
   );
   {
-    // The "what these presets do not pretend to have" sentence is the list of
-    // absent capabilities; the modules table above it may (and should) name the
-    // features that now exist.
+    // With feature 7 the "what these presets do not pretend to have" sentence
+    // named the four engines still missing. They exist now, so the sentence is
+    // gone: a trade description may not claim a capability the registry lacks,
+    // and no paragraph may name one as absent.
     const docs = read("docs/CATEGORIES.md");
-    const absent = /no feature in the registry yet[^.]*\./.exec(docs)?.[0] ?? "";
     ok(
       "the docs no longer list warranty registration or trade-in values as absent",
-      absent.length > 0 && !/warranty registration/i.test(absent) && !/trade-in values/i.test(absent),
+      !/no feature in the registry yet/i.test(docs) && /### Core exchange/.test(docs),
     );
   }
 }
@@ -978,15 +998,220 @@ section("A core deposit has a clock, a rail back, and a PIN");
       /add column if not exists core_total/.test(sql),
   );
   {
-    const absent = /no feature in the registry yet[^.]*\./.exec(docs)?.[0] ?? "";
     ok(
       "the docs describe the core ledger as a feature and no longer as absent",
-      /### Core exchange/.test(docs) &&
-        absent.length > 0 &&
-        !/core exchange/i.test(absent) &&
-        !/return exchange ledger/i.test(absent),
+      /### Core exchange/.test(docs) && !/no feature in the registry yet/i.test(docs),
     );
   }
+}
+
+section("The pass, the recipe book, the bays and the pumps are engines");
+{
+  const domain = read("types/domain.ts");
+  const schema = code("lib/db/schema.ts");
+  const index = code("lib/db/index.ts");
+  const pass = code("lib/orders/pass.ts");
+  const passDb = code("lib/db/order-slips.ts");
+  const tabs = code("features/orders/tabs-panel.tsx");
+  const board = code("features/orders/pass-board.tsx");
+  const cost = code("lib/recipes/cost.ts");
+  const recipeDb = code("lib/db/recipes.ts");
+  const pos = code("lib/db/pos.ts");
+  const recipeCard = code("features/inventory/recipe-card.tsx");
+  const prepPanel = code("features/inventory/prep-panel.tsx");
+  const bays = code("lib/bays/pricing.ts");
+  const bayDb = code("lib/db/bays.ts");
+  const bayBoard = code("features/bays/bay-board.tsx");
+  const meter = code("lib/pumps/meter.ts");
+  const pumpDb = code("lib/db/pumps.ts");
+  const pumpScreen = code("features/pumps/pump-board.tsx");
+  const ops = code("features/operations/operations-screen.tsx");
+  const sheet = code("features/inventory/product-sheet.tsx");
+  const sql23 = read("supabase/migrations/0023_order_slips_recipes.sql");
+  const sql24 = read("supabase/migrations/0024_service_bays_pumps.sql");
+
+  ok(
+    "the fourteen stores exist offline",
+    [
+      "order_stations",
+      "table_tabs",
+      "table_tab_lines",
+      "order_slips",
+      "order_slip_items",
+      "recipes",
+      "recipe_ingredients",
+      "service_bays",
+      "bay_tariffs",
+      "bay_jobs",
+      "fuel_tanks",
+      "pump_nozzles",
+      "pump_shift_readings",
+      "staff_commissions",
+    ].every(
+      (store) =>
+        new RegExp(`\\n  ${store}:`).test(schema) && new RegExp(`${store}!: Table`).test(index),
+    ),
+  );
+  ok(
+    "the schema is at v20 and the upgrade names it",
+    /SCHEMA_VERSION = 20/.test(schema) && /this\.version\(20\)\.stores\(STORES_V20\)/.test(index),
+  );
+  ok(
+    "they all sync",
+    [
+      "order_slips",
+      "table_tab_lines",
+      "recipe_ingredients",
+      "bay_jobs",
+      "staff_commissions",
+      "pump_shift_readings",
+    ].every((store) => new RegExp(`"${store}"`).test(schema.split("SYNCABLE_TABLES")[1] ?? "")),
+  );
+
+  // The pass --------------------------------------------------------------
+  ok(
+    "the delta is qty minus voided minus fired, and can never go negative",
+    /qty - voided - sent/.test(pass) && /Math\.max\(0, qty - voided - sent\)/.test(pass),
+  );
+  ok(
+    "a fire plans inside the transaction and writes sent_qty in the same act",
+    /sendPlan\(sendLines, fallback\)/.test(passDb) && /sent_qty: nextQty/.test(passDb),
+  );
+  ok(
+    "the station is routed from the shop's own history, not asked for",
+    /export async function routeProduct/.test(passDb) && /remembered\.station_id/.test(passDb),
+  );
+  ok(
+    "a fired item cannot be deleted, only voided with a reason and a PIN",
+    /voidProblem/.test(pass) &&
+      /approval/.test(passDb) &&
+      /status: "VOIDED"/.test(passDb) &&
+      /void it with a reason/.test(passDb),
+  );
+  ok(
+    "the kitchen screen colours by minutes: 15 warm, 25 late",
+    /warmAfterMinutes: 15/.test(pass) &&
+      /lateAfterMinutes: 25/.test(pass) &&
+      /waitBand/.test(board) &&
+      /nextSlipStatus/.test(board),
+  );
+  ok(
+    "the slip prints on a thermal roll",
+    /receipt-print/.test(board) && /size: 80mm auto/.test(board),
+  );
+  ok(
+    "the pass is mounted behind its switch",
+    /TabsPanel/.test(ops) &&
+      /PassBoard/.test(ops) &&
+      /useFeature\("order_slips"\)/.test(ops) &&
+      /fireTab/.test(tabs),
+  );
+
+  // The recipes -----------------------------------------------------------
+  ok(
+    "the sale takes (qty x (1 + waste) / yield) x sold",
+    /withWaste/.test(cost) &&
+      /perUnitBaseQty/.test(cost) &&
+      /\(1 \+ safe \/ 100\)/.test(cost) &&
+      /saleTakes/.test(cost),
+  );
+  ok(
+    "the deduction runs inside the sale's transaction and never blocks it",
+    /deductRecipesForSale/.test(pos) &&
+      /db\.recipes, db\.recipe_ingredients/.test(pos) &&
+      /pantry/.test(recipeDb) &&
+      !/only \$\{.*\} left/.test(recipeDb),
+  );
+  ok(
+    "a plate's cost and margin come from the same function the till uses",
+    /plateCost/.test(recipeCard) && /marginPct/.test(recipeCard) && /plateCost/.test(prepPanel),
+  );
+  ok(
+    "a batch prep takes raws out and puts finished units on the shelf",
+    /batch_prep_raw/.test(recipeDb) &&
+      /batch_prep_output/.test(recipeDb) &&
+      /batchTakes/.test(recipeDb),
+  );
+  ok(
+    "the real form carries a Recipe / Ingredients panel",
+    /RecipeCard/.test(sheet) &&
+      /useFeature\("recipe_bom"\)/.test(recipeCard) &&
+      /PrepPanel/.test(ops),
+  );
+
+  // The bays --------------------------------------------------------------
+  ok(
+    "a vehicle's price is resolved by its size, with a fallback",
+    /export function priceFor/.test(bays) && /tariff\.prices\?\.\[vehicle\]/.test(bays),
+  );
+  ok(
+    "the split must total exactly 100 and pays to the shilling",
+    /total !== 100/.test(bays) &&
+      /commissionProblem/.test(bays) &&
+      /payouts\(job\.commission_split, total\)/.test(bayDb),
+  );
+  ok(
+    "closing writes commission rows and the board turns green when paid",
+    /staff_commissions\.bulkPut/.test(bayDb) &&
+      /status: "READY_TO_PAY"/.test(bayDb) &&
+      /status: "FREE"/.test(bayDb),
+  );
+  ok(
+    "the bay board draws green, amber and red from the job",
+    /bayColour/.test(bayBoard) &&
+      /baySeconds/.test(bayBoard) &&
+      /useFeature\("service_bays"\)/.test(ops),
+  );
+
+  // The pumps -------------------------------------------------------------
+  ok(
+    "litres = closing - opening - returned, cash = litres x price",
+    /closing - opening - returned/.test(meter) &&
+      /Math\.max\(0, litres\) \* Math\.max\(0, Number\(unitPriceUgx\)/.test(meter),
+  );
+  ok(
+    "the opening meter is the last closing, and typing one needs a manager",
+    /last_closing_meter/.test(pumpDb) &&
+      /meterProblem/.test(pumpDb) &&
+      /approval/.test(pumpDb) &&
+      /only a manager can type a different opening meter/i.test(meter),
+  );
+  ok(
+    "closing a shift takes the litres off the tank and compares the dipstick",
+    /current_litres: Math\.max\(0, tankAfter\)/.test(pumpDb) &&
+      /dipstickVariance/.test(pumpDb) &&
+      /variance_litres/.test(pumpDb),
+  );
+  ok(
+    "the pump screen has a keypad and variance badges",
+    /Keypad/.test(pumpScreen) && /cashBand/.test(pumpScreen) && /pump_meters/.test(ops),
+  );
+
+  // Postgres --------------------------------------------------------------
+  ok(
+    "Postgres mirrors the pass and the recipe book",
+    /create table if not exists order_slips/.test(sql23) &&
+      /create table if not exists table_tab_lines/.test(sql23) &&
+      /create table if not exists recipe_ingredients/.test(sql23) &&
+      /create type order_slip_status/.test(sql23) &&
+      /table_tabs_one_open_per_code/.test(sql23),
+  );
+  ok(
+    "Postgres mirrors the bays, the commissions and the pumps",
+    /create table if not exists bay_jobs/.test(sql24) &&
+      /create table if not exists staff_commissions/.test(sql24) &&
+      /create table if not exists pump_shift_readings/.test(sql24) &&
+      /pump_shift_readings_one_per_shift/.test(sql24) &&
+      /create type vehicle_type/.test(sql24),
+  );
+  ok(
+    "the domain carries every record the engines write",
+    /export type OrderSlip =/.test(domain) &&
+      /export type RecipeIngredient =/.test(domain) &&
+      /export type StaffCommission =/.test(domain) &&
+      /export type PumpShiftReading =/.test(domain) &&
+      /export type FuelTank =/.test(domain),
+  );
 }
 
 section("A page and a minute are priced by a list, and the clock is derived");
@@ -1107,7 +1332,8 @@ section("A page and a minute are priced by a list, and the clock is derived");
       /timed_sessions:/.test(schema) &&
       /metered_services!: Table/.test(index) &&
       /timed_sessions!: Table/.test(index) &&
-      /export const STORES_V19 = \{ \.\.\.STORES \}/.test(schema) &&
+      /export const STORES_V19: Record<string, string \| null> = Object\.fromEntries\(/.test(schema) &&
+      /export const STORES_V20 = \{ \.\.\.STORES \} as Record<string, string \| null>/.test(schema) &&
       /store !== "metered_services"/.test(schema),
   );
   ok(
@@ -1120,12 +1346,9 @@ section("A page and a minute are priced by a list, and the clock is derived");
       /enable row level security/.test(sql),
   );
   {
-    const absent = /no feature in the registry yet[^.]*\./.exec(docs)?.[0] ?? "";
     ok(
       "the docs describe metered services as a feature and no longer as absent",
-      /### Metered services/.test(docs) &&
-        absent.length > 0 &&
-        !/per-page|per-minute|page pricing/i.test(absent),
+      /### Metered services/.test(docs) && !/no feature in the registry yet/i.test(docs),
     );
   }
 }

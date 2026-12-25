@@ -1458,6 +1458,347 @@ export type TimedSession = SyncColumns & {
 };
 
 /* -------------------------------------------------------------------------- */
+/* Order slips — the pass, the printer, the kitchen screen                      */
+/* -------------------------------------------------------------------------- */
+
+/** A table is open from the first order to the bill that settles it. */
+export const TABLE_TAB_STATUSES = ["OPEN", "CLOSED"] as const;
+export type TableTabStatus = (typeof TABLE_TAB_STATUSES)[number];
+
+/**
+ * A seated table's running order.
+ *
+ * The tab is the parent of every line and every slip: the kitchen is told about
+ * a table, not about a cart, and the bill at the end is the tab's lines. It is
+ * closed by the sale that paid for it, never deleted — a busy Saturday is a
+ * record, not a draft.
+ */
+export type TableTab = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  /** "Table 4", "Bar 2", "Takeaway 17" — the words the floor shouts. */
+  code: string;
+  seats: number;
+  status: TableTabStatus;
+  opened_by: string;
+  opened_by_name: string;
+  opened_at: string;
+  closed_at: string | null;
+  /** The bill that settled it, once the customer has paid. */
+  sale_id: string | null;
+  note: string | null;
+};
+
+/** How a line is cooked: first, main, or poured at the bar. */
+export const ORDER_COURSES = ["STARTER", "MAIN", "DRINK"] as const;
+export type OrderCourse = (typeof ORDER_COURSES)[number];
+
+/** One thing a table ordered, and how much of it has gone to a station. */
+export type TableTabLine = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  tab_id: string;
+  product_id: string;
+  product_name: string;
+  /** Frozen at the moment it was rung up, so a price change cannot rewrite a tab. */
+  unit_price: number;
+  qty: number;
+  /** "no onions", "well done" — the kitchen reads these. */
+  modifiers: string[];
+  course: OrderCourse;
+  /** Which station cooks it. Null = the shop runs one pass and it is routed later. */
+  station_id: string | null;
+  /** How many have already been fired — the whole point of delta sending. */
+  sent_qty: number;
+  /** How many were voided after being fired. */
+  void_qty: number;
+  note: string | null;
+};
+
+/** A station on the pass: Kitchen, Grill, Bar, Coffee. */
+export type OrderStation = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  name: string;
+  /**
+   * Where the slip goes when the shop has a printer: a network queue name, an
+   * IP, or "front desk" for a runner. Null = screen only.
+   */
+  printer_target: string | null;
+  sort_order: number;
+  is_active: boolean;
+};
+
+export const ORDER_SLIP_STATUSES = ["PENDING", "PREPARING", "READY", "SERVED", "VOIDED"] as const;
+export type OrderSlipStatus = (typeof ORDER_SLIP_STATUSES)[number];
+
+/**
+ * One fire: the things sent to one station at one moment.
+ *
+ * Slips are append-only. A slip advances PENDING → PREPARING → READY → SERVED;
+ * a mistake after firing is a **separate** VOIDED slip with its reason, so the
+ * kitchen screen never rewrites what it was already told.
+ */
+export type OrderSlip = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  tab_id: string;
+  /** "0007" — the number the runner calls out. Sequential per branch. */
+  order_number: string;
+  station_id: string;
+  /** Frozen: a station renamed tomorrow must not relabel today's slip. */
+  station_name: string;
+  status: OrderSlipStatus;
+  sent_by: string;
+  sent_by_name: string;
+  sent_at: string;
+  ready_at: string | null;
+  served_at: string | null;
+  /** The table this belongs to, for the screen and the printed header. */
+  tab_code: string;
+  notes: string | null;
+};
+
+/** One line of a fired slip. */
+export type OrderSlipItem = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  slip_id: string;
+  /** The tab line it came from, so a void can point back at the order. */
+  tab_line_id: string;
+  product_id: string;
+  product_name: string;
+  qty: number;
+  modifiers: string[];
+  course: OrderCourse;
+  void_reason: string | null;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Recipes — the bill of materials behind a plate                               */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A dish's recipe: what one *batch* of `yield_qty` costs and eats.
+ *
+ * The recipe is per output unit of production, not per sale: a pot of sauce
+ * yields 20 portions, and a sale of one portion takes a twentieth of the pot.
+ * Raw quantities live in their own unit (0.250 kg, 150 ml, 2 pcs) with the
+ * multiplier to the raw product's base unit frozen alongside.
+ */
+export type Recipe = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  /** The menu item this recipe produces. */
+  output_product_id: string;
+  output_name: string;
+  /** How many sellable units one run of the recipe makes. */
+  yield_qty: number;
+  /** The unit the yield is counted in ("plate", "cup", "loaf"). */
+  yield_unit: string;
+  /**
+   * What one run cost when the recipe was written — the baseline the live plate
+   * cost is compared against, so a supplier price rise shows up as a warning.
+   */
+  prep_cost_estimate_ugx: number;
+  is_active: boolean;
+  note: string | null;
+};
+
+/** One raw material in a recipe, with its waste allowance. */
+export type RecipeIngredient = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  recipe_id: string;
+  raw_product_id: string;
+  raw_product_name: string;
+  /** In `unit` — decimals are the point: 0.25 kg of beef, 0.15 of a litre. */
+  qty_required: number;
+  /** The unit the cook writes in ("kg", "ml", "pcs"). */
+  unit: string;
+  /** Base units of the raw product in one `unit` (1 kg = 1 000 g). */
+  unit_multiplier: number;
+  /** Trimming, spillage, evaporation — a percentage added on top. */
+  waste_factor_pct: number;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Service bays — the wash, the pit, the bay fee                               */
+/* -------------------------------------------------------------------------- */
+
+export const BAY_TYPES = ["WASH", "OIL_CHANGE", "MECHANIC"] as const;
+export type BayType = (typeof BAY_TYPES)[number];
+
+export const BAY_STATUSES = ["FREE", "OCCUPIED", "CLEANING"] as const;
+export type BayStatus = (typeof BAY_STATUSES)[number];
+
+export const VEHICLE_TYPES = ["BODA", "SEDAN", "SUV", "TRUCK"] as const;
+export type VehicleType = (typeof VEHICLE_TYPES)[number];
+
+/** One bay on the forecourt. A place, not a job. */
+export type ServiceBay = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  name: string;
+  bay_type: BayType;
+  status: BayStatus;
+  /** The ticket the bay is working on, when the shop runs tickets too. */
+  active_ticket_id: string | null;
+  /** The workers standing in it right now. */
+  assigned_staff_ids: string[];
+  sort_order: number;
+  is_active: boolean;
+};
+
+/**
+ * What one product costs for each vehicle size. A wash is not one price: a boda
+ * is a bucket and ten minutes, a truck is two workers and forty.
+ */
+export type BayTariff = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  product_id: string;
+  product_name: string;
+  prices: Record<VehicleType, number>;
+  is_active: boolean;
+};
+
+export const BAY_JOB_STATUSES = ["OPEN", "READY_TO_PAY", "PAID"] as const;
+export type BayJobStatus = (typeof BAY_JOB_STATUSES)[number];
+
+/** One vehicle in one bay, from arrival to the till. */
+export type BayJob = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  bay_id: string;
+  bay_name: string;
+  vehicle_plate: string;
+  vehicle_type: VehicleType;
+  /** Priced at the moment the vehicle was booked in, by its size. */
+  services: { product_id: string; product_name: string; price_ugx: number }[];
+  started_at: string;
+  completed_at: string | null;
+  bay_fee_ugx: number;
+  /** Who shares the labour, in whole percent. Must total exactly 100. */
+  commission_split: { staff_id: string; staff_name: string; pct: number }[];
+  status: BayJobStatus;
+  sale_id: string | null;
+  customer_name: string | null;
+  note: string | null;
+};
+
+/** What a person is owed for work that is not paid hourly: a bay job, a ticket. */
+export const STAFF_COMMISSION_STATUSES = ["pending", "paid"] as const;
+export type StaffCommissionStatus = (typeof STAFF_COMMISSION_STATUSES)[number];
+
+/**
+ * One person's share of one job, written the moment the job closes.
+ *
+ * Amounts are stored, not percentages: a job closed at 40% of 25 000 earns a
+ * 10 000 row for ever, even if the split rules change next month. A row is
+ * `pending` until the owner marks it paid, and paying it is an audited act.
+ */
+export type StaffCommission = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  staff_id: string;
+  staff_name: string;
+  /** Which engine paid it — a bay job, a service ticket, a sale. */
+  source: "bay_job" | "service_ticket" | "sale";
+  source_id: string;
+  job_label: string;
+  /** The job's value the share was taken from, and the share itself. */
+  base_ugx: number;
+  pct: number;
+  amount_ugx: number;
+  status: StaffCommissionStatus;
+  paid_at: string | null;
+  paid_by: string | null;
+  paid_by_name: string | null;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Fuel — the tank, the nozzle, the shift's meter                              */
+/* -------------------------------------------------------------------------- */
+
+/** A tank in the ground, measured by a dipstick as well as by the meter. */
+export type FuelTank = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  name: string;
+  product_id: string;
+  product_name: string;
+  capacity_litres: number;
+  /** What the meters say is in the tank. Moves with every closed shift. */
+  current_litres: number;
+  /** What the dipstick said, and when. The physical truth, not the meter's. */
+  dipstick_last_reading: number | null;
+  dipstick_at: string | null;
+  low_level_alert_litres: number;
+  is_active: boolean;
+};
+
+/** A hose on a pump. The meter is the shop's cash register. */
+export type PumpNozzle = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  tank_id: string;
+  /** "N1", "Diesel 2" — what the attendant writes on the sheet. */
+  nozzle_code: string;
+  /** Two decimals: 12 345.75 litres is a normal reading. */
+  last_closing_meter: number;
+  is_active: boolean;
+};
+
+/**
+ * One attendant's shift on one nozzle.
+ *
+ * `litres_sold = closing − opening − testLitresReturned`, and the cash the shop
+ * expects is that figure × the litre price. The tank's meter-level and the
+ * dipstick are the two independent accounts of the same fuel; the difference
+ * between them is the only honest measure of leakage or pilferage.
+ */
+export type PumpShiftReading = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  nozzle_id: string;
+  nozzle_code: string;
+  /** The grouping a shift is signed off under (a float shift, or the date). */
+  shift_id: string;
+  attendant_id: string;
+  attendant_name: string;
+  opening_meter: number;
+  closing_meter: number;
+  /** Litres pumped into a can and returned to the tank while testing. */
+  test_litres_returned: number;
+  litres_sold: number;
+  unit_price_ugx: number;
+  expected_cash_ugx: number;
+  actual_cash_ugx: number;
+  variance_ugx: number;
+  /** The dipstick's disagreement with the tank's own arithmetic, in litres. */
+  variance_litres: number;
+  solved_by: string | null;
+  solved_by_name: string | null;
+  solved_at: string | null;
+  note: string | null;
+};
+
+/* -------------------------------------------------------------------------- */
 /* Selling units (multi-tier pricing)                                          */
 /* -------------------------------------------------------------------------- */
 
