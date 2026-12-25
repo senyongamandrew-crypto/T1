@@ -1,0 +1,427 @@
+/**
+ * The feature registry, and the business categories built out of it.
+ *
+ * Two layers, one file, one source of truth:
+ *
+ *   · **`FEATURES`** — the fifteen shapes of work Hax can switch on. A feature
+ *     is not a screen: it is a fact about the trade ("this shop weighs what it
+ *     sells", "this shop holds a customer's phone for a week"). The till, the
+ *     stock sheet and the settings list all need to name it the same way, so the
+ *     definition lives here and nowhere else.
+ *   · **`CATEGORY_PRESETS`** — for each trade Hax is sold into, the features that
+ *     trade *needs* (`recommendedFeatures`, on when the shop is created) and the
+ *     ones it may *want* (`optionalFeatures`, offered and left off). A preset is
+ *     a starting point, never a cage — an owner can always switch more on.
+ *
+ * The counts are part of the contract: exactly 15 features and exactly 21
+ * categories. `scripts/check-features.ts` fails if either drifts, if a feature
+ * appears in both lists of one preset, if a preset repeats a key, or if a
+ * feature is never recommended by any trade (which would mean it ships dead).
+ *
+ * This sits beside `lib/categories/modules.ts`, not on top of it: the nine
+ * modules are what the current screens already render, and these fifteen are the
+ * wider catalogue the settings and onboarding surfaces will be built from. Where
+ * the two overlap — expiry, batches, units, service tickets, float shifts,
+ * grading, credit, waste — they describe the same behaviour under the name the
+ * trade uses for it.
+ */
+
+/* ------------------------------------------------------------------ types */
+
+/** The fifteen features. Every switch in the product is one of these. */
+export type FeatureKey =
+  | "barcode_scanning"
+  | "multi_pack_units"
+  | "expiry_tracking"
+  | "weight_selling"
+  | "imei_serial_tracking"
+  | "service_tickets"
+  | "table_tabs"
+  | "crate_deposits"
+  | "float_shift_tracking"
+  | "lot_grading_cogs"
+  | "customer_credit_tabs"
+  | "prep_waste_logs"
+  | "vehicle_compatibility"
+  | "commission_tracking"
+  | "fast_pin_switch";
+
+/**
+ * Where a feature belongs when the product asks "what else can this shop do".
+ * Five groups, because a settings list of fifteen flat rows is a wall.
+ */
+export type FeatureGroup = "pos" | "inventory" | "payments" | "operations" | "tracking";
+
+/** One feature: what it is called, what it does, where it is filed. */
+export type FeatureDefinition = {
+  key: FeatureKey;
+  label: string;
+  description: string;
+  group: FeatureGroup;
+};
+
+/**
+ * One trade's starting configuration.
+ *
+ * `recommendedFeatures` is what the shop is created with; `optionalFeatures` is
+ * what the owner is offered. The two lists are disjoint by construction and the
+ * checker enforces it — a feature that is both on and offered is a switch that
+ * cannot be read.
+ */
+export type CategoryPreset = {
+  id: string;
+  name: string;
+  recommendedFeatures: FeatureKey[];
+  optionalFeatures: FeatureKey[];
+};
+
+/* --------------------------------------------------------------- features */
+
+/**
+ * Insertion order is display order, grouped by `FeatureGroup`, so a future
+ * picker can render `FEATURE_LIST` straight down the page without sorting.
+ *
+ * `Record<FeatureKey, FeatureDefinition>` is the guard: a key missing from this
+ * table, or a key in this table that is not in the union, is a compile error.
+ */
+export const FEATURES: Record<FeatureKey, FeatureDefinition> = {
+  /* pos — what the person at the counter does */
+  barcode_scanning: {
+    key: "barcode_scanning",
+    label: "Barcode scanning",
+    description: "Scan a barcode at the till or on a stock count instead of typing the item's name.",
+    group: "pos",
+  },
+  weight_selling: {
+    key: "weight_selling",
+    label: "Weigh to sell",
+    description: "Sell by the kilo, litre or metre, with the price worked out from the scale reading.",
+    group: "pos",
+  },
+  table_tabs: {
+    key: "table_tabs",
+    label: "Table tabs",
+    description: "Open a tab per table or room and keep adding to it until the party asks for the bill.",
+    group: "pos",
+  },
+
+  /* inventory — what the shop keeps on the shelf */
+  multi_pack_units: {
+    key: "multi_pack_units",
+    label: "Packs & units",
+    description: "Sell in packs, boxes or crates while stock is still counted in single units.",
+    group: "inventory",
+  },
+  lot_grading_cogs: {
+    key: "lot_grading_cogs",
+    label: "Lot grading",
+    description: "Cost a bale or lot grade by grade, so each grade carries its own true cost price.",
+    group: "inventory",
+  },
+  vehicle_compatibility: {
+    key: "vehicle_compatibility",
+    label: "Vehicle compatibility",
+    description: "Match a part to the make, model and year it fits before it leaves the shelf.",
+    group: "inventory",
+  },
+
+  /* payments — money moving, including the money owed */
+  crate_deposits: {
+    key: "crate_deposits",
+    label: "Crate & bottle deposits",
+    description: "Charge a refundable deposit on crates, bottles and cylinders, and refund it on return.",
+    group: "payments",
+  },
+  float_shift_tracking: {
+    key: "float_shift_tracking",
+    label: "Float & shift cash-up",
+    description: "Track the float a till starts with, hands over, and the cash it is counted out at.",
+    group: "payments",
+  },
+  customer_credit_tabs: {
+    key: "customer_credit_tabs",
+    label: "Customer credit tabs",
+    description: "Keep a running tab for known customers and suppliers, with repayments posted against it.",
+    group: "payments",
+  },
+  commission_tracking: {
+    key: "commission_tracking",
+    label: "Commission tracking",
+    description: "Work out what each staff member or agent earns on the sales and float they handled.",
+    group: "payments",
+  },
+
+  /* operations — the work around the sale */
+  service_tickets: {
+    key: "service_tickets",
+    label: "Service tickets",
+    description: "Hold a repair or job as a ticket with stages, parts used and the customer's contact.",
+    group: "operations",
+  },
+  prep_waste_logs: {
+    key: "prep_waste_logs",
+    label: "Prep & waste logs",
+    description: "Log what was prepared, what spoiled and what staff ate, so kitchen loss is visible.",
+    group: "operations",
+  },
+  fast_pin_switch: {
+    key: "fast_pin_switch",
+    label: "Fast PIN switch",
+    description: "Hand the till to the next person with a four-digit PIN instead of a full sign-out.",
+    group: "operations",
+  },
+
+  /* tracking — the detail that must follow the item */
+  expiry_tracking: {
+    key: "expiry_tracking",
+    label: "Expiry tracking",
+    description: "Record batch dates so stock near its date is flagged before it is sold or thrown away.",
+    group: "tracking",
+  },
+  imei_serial_tracking: {
+    key: "imei_serial_tracking",
+    label: "IMEI & serial tracking",
+    description: "Keep one record per handset or device, from the IMEI taken at intake to the buyer.",
+    group: "tracking",
+  },
+};
+
+/** Every key in registry order. Derived, so it cannot drift from `FEATURES`. */
+export const FEATURE_KEYS: readonly FeatureKey[] = Object.keys(FEATURES) as FeatureKey[];
+
+/** The definitions in registry order — what a picker iterates. */
+export const FEATURE_LIST: readonly FeatureDefinition[] = FEATURE_KEYS.map((key) => FEATURES[key]);
+
+/** Group order and the heading each group carries. */
+export const FEATURE_GROUPS: readonly FeatureGroup[] = ["pos", "inventory", "payments", "operations", "tracking"];
+
+export const FEATURE_GROUP_LABELS: Record<FeatureGroup, string> = {
+  pos: "Till & selling",
+  inventory: "Stock & catalogue",
+  payments: "Money & credit",
+  operations: "Work & staff",
+  tracking: "Traceability",
+};
+
+/** The features filed under one group, in registry order. */
+export function featuresInGroup(group: FeatureGroup): FeatureDefinition[] {
+  return FEATURE_LIST.filter((feature) => feature.group === group);
+}
+
+/**
+ * Is this string a feature this build knows?
+ *
+ * Used on the way in — a settings blob from an older build, a hand-edited
+ * backup, a sync payload from a newer one — so an unknown key can never reach a
+ * screen that would have to guess what it means.
+ */
+export function isFeatureKey(value: unknown): value is FeatureKey {
+  return typeof value === "string" && (FEATURE_KEYS as readonly string[]).includes(value);
+}
+
+/** Keep only the known keys, in registry order, without duplicates. */
+export function sanitiseFeatures(value: unknown): FeatureKey[] {
+  if (!Array.isArray(value)) return [];
+  const wanted = new Set(value.filter(isFeatureKey));
+  return FEATURE_KEYS.filter((key) => wanted.has(key));
+}
+
+/* ------------------------------------------------------ category presets */
+
+/**
+ * The 21 trades, in the order the category picker shows them: the eleven that
+ * exist today first, then the ten this registry adds.
+ *
+ * Reading a preset: a supermarket is created with a barcode gun, pack/unit
+ * selling and expiry tracking on, and is *offered* weighing, crate deposits,
+ * credit tabs and a fast PIN switch. A cosmetics counter is the reverse on
+ * expiry — it lives on dates — and is offered weighing because perfume is
+ * decanted by the millilitre.
+ *
+ * Every list is written out in full. Nothing is inherited, merged or defaulted
+ * from another preset: an entry you can read top to bottom is an entry that
+ * cannot surprise the wizard.
+ */
+export const CATEGORY_PRESETS: CategoryPreset[] = [
+  /* ---------------------------------------------------------- existing 11 */
+  {
+    id: "retail",
+    name: "Retail / general merchandise",
+    recommendedFeatures: ["barcode_scanning", "multi_pack_units"],
+    optionalFeatures: ["expiry_tracking", "crate_deposits", "customer_credit_tabs", "fast_pin_switch"],
+  },
+  {
+    id: "pharmacy",
+    name: "Pharmacy / health",
+    recommendedFeatures: ["barcode_scanning", "expiry_tracking", "multi_pack_units"],
+    optionalFeatures: ["customer_credit_tabs", "service_tickets", "fast_pin_switch"],
+  },
+  {
+    id: "hardware",
+    name: "Hardware",
+    recommendedFeatures: ["weight_selling", "multi_pack_units", "customer_credit_tabs"],
+    optionalFeatures: ["barcode_scanning", "expiry_tracking", "fast_pin_switch"],
+  },
+  {
+    id: "boutique",
+    name: "Boutique & apparel",
+    recommendedFeatures: ["barcode_scanning", "multi_pack_units", "lot_grading_cogs"],
+    optionalFeatures: ["customer_credit_tabs", "commission_tracking", "fast_pin_switch"],
+  },
+  {
+    id: "wholesale",
+    name: "Wholesale",
+    recommendedFeatures: ["multi_pack_units", "customer_credit_tabs", "crate_deposits"],
+    optionalFeatures: ["barcode_scanning", "expiry_tracking", "lot_grading_cogs", "fast_pin_switch"],
+  },
+  {
+    id: "agro_inputs",
+    name: "Agro-inputs",
+    recommendedFeatures: ["weight_selling", "expiry_tracking", "multi_pack_units"],
+    optionalFeatures: ["barcode_scanning", "customer_credit_tabs", "lot_grading_cogs", "fast_pin_switch"],
+  },
+  {
+    id: "food_beverage",
+    name: "Food & beverage",
+    recommendedFeatures: ["prep_waste_logs", "expiry_tracking"],
+    optionalFeatures: ["table_tabs", "weight_selling", "crate_deposits", "multi_pack_units"],
+  },
+  {
+    id: "salon",
+    name: "Salon & barbershop",
+    recommendedFeatures: ["service_tickets", "commission_tracking", "fast_pin_switch"],
+    optionalFeatures: ["expiry_tracking", "multi_pack_units", "customer_credit_tabs"],
+  },
+  {
+    id: "workshop",
+    name: "Repair & technical workshop",
+    recommendedFeatures: ["service_tickets", "imei_serial_tracking"],
+    optionalFeatures: ["barcode_scanning", "customer_credit_tabs", "multi_pack_units", "fast_pin_switch"],
+  },
+  {
+    id: "momo_agent",
+    name: "Mobile money & utility agent",
+    recommendedFeatures: ["float_shift_tracking", "commission_tracking", "fast_pin_switch"],
+    optionalFeatures: ["barcode_scanning", "customer_credit_tabs", "multi_pack_units"],
+  },
+  {
+    id: "hybrid",
+    name: "Custom / hybrid shop",
+    recommendedFeatures: ["barcode_scanning", "fast_pin_switch"],
+    optionalFeatures: [
+      "multi_pack_units",
+      "expiry_tracking",
+      "weight_selling",
+      "imei_serial_tracking",
+      "service_tickets",
+      "table_tabs",
+      "crate_deposits",
+      "float_shift_tracking",
+      "lot_grading_cogs",
+      "customer_credit_tabs",
+      "prep_waste_logs",
+      "vehicle_compatibility",
+      "commission_tracking",
+    ],
+  },
+
+  /* -------------------------------------------------------------- new 10 */
+  {
+    id: "supermarket",
+    name: "Supermarket / minimart",
+    recommendedFeatures: ["barcode_scanning", "multi_pack_units", "expiry_tracking"],
+    optionalFeatures: ["weight_selling", "crate_deposits", "customer_credit_tabs", "fast_pin_switch"],
+  },
+  {
+    id: "restaurant",
+    name: "Restaurant / café & bar",
+    recommendedFeatures: ["table_tabs", "prep_waste_logs"],
+    optionalFeatures: ["weight_selling", "crate_deposits", "customer_credit_tabs", "commission_tracking"],
+  },
+  {
+    id: "butchery_bakery",
+    name: "Butchery / bakery & fresh produce",
+    recommendedFeatures: ["weight_selling", "expiry_tracking", "prep_waste_logs"],
+    optionalFeatures: ["barcode_scanning", "multi_pack_units", "customer_credit_tabs", "fast_pin_switch"],
+  },
+  {
+    id: "electronics",
+    name: "Electronics / phones & accessories",
+    recommendedFeatures: ["imei_serial_tracking", "barcode_scanning"],
+    optionalFeatures: ["multi_pack_units", "service_tickets", "customer_credit_tabs", "fast_pin_switch"],
+  },
+  {
+    id: "auto_parts",
+    name: "Auto parts / spare parts & tyres",
+    recommendedFeatures: ["vehicle_compatibility", "barcode_scanning"],
+    optionalFeatures: ["multi_pack_units", "service_tickets", "customer_credit_tabs", "fast_pin_switch"],
+  },
+  {
+    id: "stationery_printing",
+    name: "Stationery / bookshop & printing / cyber café",
+    recommendedFeatures: ["barcode_scanning", "service_tickets", "multi_pack_units"],
+    optionalFeatures: ["expiry_tracking", "customer_credit_tabs", "fast_pin_switch"],
+  },
+  {
+    id: "cosmetics",
+    name: "Cosmetics / beauty supply & perfumery",
+    recommendedFeatures: ["expiry_tracking", "barcode_scanning"],
+    optionalFeatures: ["weight_selling", "multi_pack_units", "commission_tracking", "customer_credit_tabs", "fast_pin_switch"],
+  },
+  {
+    id: "liquor",
+    name: "Liquor store / depot & wines & spirits",
+    recommendedFeatures: ["crate_deposits", "barcode_scanning"],
+    optionalFeatures: ["expiry_tracking", "multi_pack_units", "customer_credit_tabs", "fast_pin_switch"],
+  },
+  {
+    id: "laundry_tailoring",
+    name: "Laundry / dry cleaning & tailoring",
+    recommendedFeatures: ["service_tickets", "imei_serial_tracking"],
+    optionalFeatures: ["barcode_scanning", "customer_credit_tabs", "commission_tracking", "fast_pin_switch"],
+  },
+  {
+    id: "carwash_garage",
+    name: "Car wash / garage & fuel / lubricants",
+    recommendedFeatures: ["service_tickets", "vehicle_compatibility"],
+    optionalFeatures: ["weight_selling", "customer_credit_tabs", "commission_tracking", "fast_pin_switch"],
+  },
+];
+
+/** The preset ids, in display order. */
+export const CATEGORY_IDS: readonly string[] = CATEGORY_PRESETS.map((preset) => preset.id);
+
+const PRESET_BY_ID: ReadonlyMap<string, CategoryPreset> = new Map(
+  CATEGORY_PRESETS.map((preset) => [preset.id, preset]),
+);
+
+/** The preset for a category id, or `undefined` when the id is not one of ours. */
+export function findPreset(id: string | null | undefined): CategoryPreset | undefined {
+  return id ? PRESET_BY_ID.get(id) : undefined;
+}
+
+/**
+ * The preset for a category id, falling back to the custom shop.
+ *
+ * Same rule as `profileOf()` in `lib/categories/registry.ts`: a category that
+ * only exists in an old backup, or does not exist at all, must still land the
+ * owner in a working shop rather than in an empty picker.
+ */
+export function presetOf(id: string | null | undefined): CategoryPreset {
+  const found = findPreset(id);
+  if (found) return found;
+
+  const fallback = PRESET_BY_ID.get("hybrid");
+  if (!fallback) throw new Error("feature registry: the hybrid preset is missing");
+  return fallback;
+}
+
+/** Everything a preset turns on: recommended first, then the optional add-ons. */
+export function presetFeatures(preset: CategoryPreset): FeatureKey[] {
+  return [...preset.recommendedFeatures, ...preset.optionalFeatures];
+}
+
+/** True when the preset recommends this feature (as opposed to merely offering it). */
+export function recommends(preset: CategoryPreset, key: FeatureKey): boolean {
+  return preset.recommendedFeatures.includes(key);
+}

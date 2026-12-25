@@ -1,0 +1,184 @@
+/**
+ * The feature registry, pinned.
+ *
+ * `lib/features/registry.ts` is a table with a contract around it: fifteen
+ * features, twenty-one trades, and every trade saying plainly which features it
+ * needs and which it merely offers. TypeScript already refuses an unknown key or
+ * a missing `Record` entry. This script covers the things a type cannot see:
+ *
+ *   1. **The counts** — 15 features, 21 categories, no duplicate ids.
+ *   2. **The presets are readable** — recommended and optional never overlap,
+ *      neither list repeats a key, no preset is empty, and the custom/hybrid
+ *      shop offers every feature it does not recommend (that is what "custom"
+ *      means: the whole catalogue, your choice).
+ *   3. **Nothing ships dead** — every feature is recommended by at least one
+ *      trade, and every group holds at least one feature.
+ *   4. **The copy is real** — a label and a one-line description, no placeholder
+ *      text, no doubled spaces.
+ *   5. **Lookup is total** — an unknown or missing id falls back to the custom
+ *      shop instead of returning nothing.
+ *
+ *   npx tsx scripts/check-features.ts
+ */
+import {
+  CATEGORY_IDS,
+  CATEGORY_PRESETS,
+  FEATURES,
+  FEATURE_GROUPS,
+  FEATURE_GROUP_LABELS,
+  FEATURE_KEYS,
+  FEATURE_LIST,
+  featuresInGroup,
+  findPreset,
+  isFeatureKey,
+  presetFeatures,
+  presetOf,
+  recommends,
+  sanitiseFeatures,
+} from "../lib/features/registry";
+
+let failures = 0;
+const ok = (label: string, cond: boolean, detail = "") => {
+  console.log(`${cond ? "✅" : "❌"} ${label}${detail ? ` — ${detail}` : ""}`);
+  if (!cond) failures += 1;
+};
+const section = (name: string) => console.log(`\n── ${name} ${"─".repeat(Math.max(0, 56 - name.length))}`);
+
+section("The counts");
+ok("exactly 15 features", FEATURE_KEYS.length === 15, `${FEATURE_KEYS.length} features`);
+ok("exactly 21 categories", CATEGORY_PRESETS.length === 21, `${CATEGORY_PRESETS.length} categories`);
+ok("the 11 existing trades are still here", [
+  "retail",
+  "pharmacy",
+  "hardware",
+  "boutique",
+  "wholesale",
+  "agro_inputs",
+  "food_beverage",
+  "salon",
+  "workshop",
+  "momo_agent",
+  "hybrid",
+].every((id) => Boolean(findPreset(id))));
+ok("the 10 new trades are registered", [
+  "supermarket",
+  "restaurant",
+  "butchery_bakery",
+  "electronics",
+  "auto_parts",
+  "stationery_printing",
+  "cosmetics",
+  "liquor",
+  "laundry_tailoring",
+  "carwash_garage",
+].every((id) => Boolean(findPreset(id))));
+ok("no category id is used twice", new Set(CATEGORY_IDS).size === CATEGORY_PRESETS.length);
+ok("every category has a name", CATEGORY_PRESETS.every((preset) => preset.name.trim().length > 3));
+ok("category names are distinct", new Set(CATEGORY_PRESETS.map((preset) => preset.name)).size === CATEGORY_PRESETS.length);
+ok(
+  "the feature table and the key list agree",
+  FEATURE_LIST.length === FEATURE_KEYS.length &&
+    FEATURE_KEYS.every((key) => FEATURES[key]?.key === key),
+);
+
+section("Every feature is usable");
+ok("all 15 keys are real feature keys", FEATURE_KEYS.every((key) => isFeatureKey(key)));
+ok(
+  "each definition carries its own key",
+  FEATURE_LIST.every((feature) => feature.key === FEATURES[feature.key].key),
+);
+ok(
+  "every group is declared and labelled",
+  FEATURE_GROUPS.every((group) => Boolean(FEATURE_GROUP_LABELS[group]?.trim())),
+);
+ok(
+  "every group holds at least one feature",
+  FEATURE_GROUPS.every((group) => featuresInGroup(group).length > 0),
+  FEATURE_GROUPS.map((group) => `${group}: ${featuresInGroup(group).length}`).join(", "),
+);
+ok(
+  "every feature belongs to exactly one declared group",
+  FEATURE_LIST.every((feature) => FEATURE_GROUPS.includes(feature.group)) &&
+    FEATURE_GROUPS.reduce((total, group) => total + featuresInGroup(group).length, 0) === FEATURE_LIST.length,
+);
+ok(
+  "every feature has a label and a one-line description",
+  FEATURE_LIST.every(
+    (feature) =>
+      feature.label.trim().length > 2 &&
+      feature.description.trim().length > 20 &&
+      !feature.description.startsWith("//"),
+  ),
+);
+ok(
+  "descriptions are one sentence, not a paragraph",
+  FEATURE_LIST.every((feature) => feature.description.split(/[.!?]\s/).length === 1 && feature.description.length <= 140),
+);
+ok(
+  "no placeholder or TODO text anywhere",
+  FEATURE_LIST.every(
+    (feature) =>
+      !/\b(TODO|TBD|lorem|placeholder|add more|coming soon)\b/i.test(`${feature.label} ${feature.description}`),
+  ) && CATEGORY_PRESETS.every((preset) => !/\b(TODO|TBD|lorem|placeholder|add more|coming soon)\b/i.test(preset.name)),
+);
+ok(
+  "no doubled spaces or trailing whitespace in the copy",
+  FEATURE_LIST.every((feature) => !/\s{2,}/.test(`${feature.label} ${feature.description}`)) &&
+    CATEGORY_PRESETS.every((preset) => !/\s{2,}/.test(preset.name)),
+);
+
+section("Every preset is complete and readable");
+const emptyLists = CATEGORY_PRESETS.filter(
+  (preset) => preset.recommendedFeatures.length === 0 || preset.optionalFeatures.length === 0,
+).map((preset) => preset.id);
+ok("no preset leaves a list empty", emptyLists.length === 0, emptyLists.join(", "));
+
+const overlaps = CATEGORY_PRESETS.flatMap((preset) =>
+  preset.recommendedFeatures
+    .filter((key) => preset.optionalFeatures.includes(key))
+    .map((key) => `${preset.id}:${key}`),
+);
+ok("recommended and optional never overlap", overlaps.length === 0, overlaps.join(", "));
+
+const repeats = CATEGORY_PRESETS.flatMap((preset) => {
+  const all = presetFeatures(preset);
+  return new Set(all).size === all.length ? [] : [preset.id];
+});
+ok("no preset repeats a key", repeats.length === 0, repeats.join(", "));
+
+const unknown = CATEGORY_PRESETS.flatMap((preset) =>
+  presetFeatures(preset)
+    .filter((key) => !isFeatureKey(key))
+    .map((key) => `${preset.id}:${String(key)}`),
+);
+ok("no preset references a feature that does not exist", unknown.length === 0, unknown.join(", "));
+
+const recommendedEverywhere = new Set(CATEGORY_PRESETS.flatMap((preset) => preset.recommendedFeatures));
+const unusedDefaults = FEATURE_KEYS.filter((key) => !recommendedEverywhere.has(key));
+ok("every feature is recommended by at least one trade", unusedDefaults.length === 0, unusedDefaults.join(", "));
+
+const hybrid = presetOf("hybrid");
+const hybridOffered = new Set(presetFeatures(hybrid));
+ok(
+  "the custom shop offers the whole catalogue",
+  hybridOffered.size === FEATURE_KEYS.length && FEATURE_KEYS.every((key) => hybridOffered.has(key)),
+);
+ok(
+  "the custom shop recommends what every counter needs",
+  recommends(hybrid, "barcode_scanning") && recommends(hybrid, "fast_pin_switch"),
+);
+
+section("Lookup is total");
+ok("a known id finds its preset", findPreset("pharmacy")?.id === "pharmacy");
+ok("an unknown id falls back to the custom shop", presetOf("astrology").id === "hybrid" && presetOf(null).id === "hybrid");
+ok("a missing id does not throw", findPreset(undefined) === undefined && presetOf("").id === "hybrid");
+
+section("Stored settings cannot smuggle in a stranger");
+ok("unknown keys are dropped, known ones kept in registry order", (() => {
+  const cleaned = sanitiseFeatures(["fast_pin_switch", "astrology", "barcode_scanning", "fast_pin_switch"]);
+  return cleaned.length === 2 && cleaned[0] === "barcode_scanning" && cleaned[1] === "fast_pin_switch";
+})());
+ok("a non-array sanitises to nothing", sanitiseFeatures("barcode_scanning").length === 0 && sanitiseFeatures(null).length === 0);
+
+console.log(failures === 0 ? "\n✅ feature registry: all checks passed" : `\n❌ feature registry: ${failures} failure(s)`);
+process.exit(failures === 0 ? 0 : 1);
