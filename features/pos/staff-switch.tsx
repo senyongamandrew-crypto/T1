@@ -18,6 +18,7 @@ import { LogOut, ShieldCheck, Users } from "lucide-react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useI18n } from "@/lib/i18n/provider";
 import { useSession } from "@/components/providers/session-provider";
+import { useFeature } from "@/lib/hooks/use-features";
 import { getDb } from "@/lib/db";
 import { cn, initialsOf } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -53,6 +54,9 @@ export function StaffSwitchBar({ compact = false }: { compact?: boolean }) {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
+  // Fast PIN switching is a shared-phone feature. Without it the bar still
+  // says who is signed in; it just does not offer to swap them mid-queue.
+  const switchOn = useFeature("fast_pin_switch");
   const active = activeSession?.staff_id === staff?.id ? activeSession : null;
 
   async function submit(pin: string) {
@@ -85,10 +89,12 @@ export function StaffSwitchBar({ compact = false }: { compact?: boolean }) {
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {pinLocked && <Badge variant="brand" size="sm">{t("staffSwitch.pinOn")}</Badge>}
-          <Button variant="outline" size="sm" className="h-8 gap-1 px-2" onClick={() => setTarget(team[0] ?? null)}>
-            <Users className="size-3.5" />
-            {t("staffSwitch.switch")}
-          </Button>
+          {switchOn ? (
+            <Button variant="outline" size="sm" className="h-8 gap-1 px-2" onClick={() => setTarget(team[0] ?? null)}>
+              <Users className="size-3.5" />
+              {t("staffSwitch.switch")}
+            </Button>
+          ) : null}
           {active && (
             <Button
               variant="ghost"

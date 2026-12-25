@@ -5,8 +5,8 @@ This folder IS the app. There is no server code: everything runs in the
 browser and the shop's data is stored on the phone (IndexedDB), so it keeps
 working with no network once it has been opened once.
 
-Built from branch arena/5bc9883d-t1, with the new hax pos mark: the blue tile
-with the white wordmark and the yellow smile.
+This build carries the hax pos identity: the blue tile with the white wordmark
+and the yellow smile. Source: github.com/senyongamandrew-crypto/T1
 
 Try it on this computer
 -----------------------
@@ -37,7 +37,7 @@ top, or ⋮ → Install app / Add to Home screen.
 iPhone (Safari only): open the URL in Safari → Share → Add to Home Screen.
 The app then opens full screen, offline, with its own icon.
 
-What is in this build (branch arena/5bc9883d-t1)
+What is in this build
 ------------------------------------------------
 · Till, stock, ledgers, growth, tax reports, operations, team, audit trail
 · Five roles (owner, manager, cashier, stock clerk, auditor) with per-person

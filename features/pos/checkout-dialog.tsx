@@ -4,6 +4,7 @@ import * as React from "react";
 import { Banknote, Building2, HandCoins, Loader2, Lock, Smartphone, Ticket } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
+import { useFeature } from "@/lib/hooks/use-features";
 import { useI18n } from "@/lib/i18n/provider";
 import { completeSale, isValidUgandanPhone, PosError, type CompletedSale, type TenderInput } from "@/lib/db/pos";
 import { generateOrderRef, generatePin } from "@/lib/pos/pin";
@@ -32,7 +33,7 @@ import { allocateDiscount } from "@/lib/pos/cart";
  * them: the note in hand, the two wallets, the bank slip a contractor brings,
  * and the tab an old customer runs.
  */
-const TENDERS: { method: PaymentMethod; icon: React.ElementType }[] = [
+const ALL_TENDERS: { method: PaymentMethod; icon: React.ElementType }[] = [
   { method: "cash", icon: Banknote },
   { method: "mtn_momo", icon: Smartphone },
   { method: "airtel_money", icon: Smartphone },
@@ -89,6 +90,13 @@ export function CheckoutDialog({
   const [rider, setRider] = React.useState("");
   const [note, setNote] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  // Pay Later is a feature, not a fact of the till. When the shop does not sell
+  // on book, the credit tender is not offered at all — no greyed row to explain.
+  const creditOn = useFeature("customer_credit_tabs");
+  const visibleTenders = React.useMemo(
+    () => (creditOn ? ALL_TENDERS : ALL_TENDERS.filter((tender) => tender.method !== "credit")),
+    [creditOn],
+  );
 
   // Start from "all cash" — the single most common sale in a Kikuubo shop.
   React.useEffect(() => {
@@ -111,7 +119,7 @@ export function CheckoutDialog({
   const mtnV = amountOf("mtn_momo");
   const airtelV = amountOf("airtel_money");
   const bankV = amountOf("bank_transfer");
-  const creditV = amountOf("credit");
+  const creditV = creditOn ? amountOf("credit") : 0;
   const paid = cashV + mtnV + airtelV + bankV + creditV;
   const remaining = totals.total - paid;
   const change = Math.max(0, cashV + mtnV + airtelV + bankV - (totals.total - creditV));
@@ -139,7 +147,7 @@ export function CheckoutDialog({
     try {
       const tenders: TenderInput[] = escrowMode
         ? [{ method: "escrow", amount: totals.total }]
-        : TENDERS.map(({ method }) => ({
+        : visibleTenders.map(({ method }) => ({
             method,
             amount: amountOf(method),
             reference: refs[method] ?? null,
@@ -245,7 +253,7 @@ export function CheckoutDialog({
           {!escrowMode ? (
             <>
               <div className="space-y-1.5">
-                {TENDERS.map(({ method, icon: Icon }) => {
+                {visibleTenders.map(({ method, icon: Icon }) => {
                   // Bank transfers still clear without the platform (the slip is
                   // in the customer's hand), so only the two wallets pause.
                   const railsPaused =
@@ -370,7 +378,7 @@ export function CheckoutDialog({
                 />
               )}
 
-              {creditV > 0 && (
+              {creditOn && creditV > 0 && (
                 <div className="space-y-2 rounded-lg border border-warning/30 bg-warning/[0.06] p-2.5">
                   <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-warning">
                     <HandCoins className="size-3.5" />

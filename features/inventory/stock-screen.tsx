@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
+import { useFeature } from "@/lib/hooks/use-features";
 import { useI18n } from "@/lib/i18n/provider";
 import { useFormat } from "@/lib/i18n/format";
 import type { TranslationKey } from "@/lib/i18n";
@@ -123,6 +124,12 @@ export function StockScreen() {
     setIntakeOpen(true);
   };
 
+  // Expiry alerts and the prep/spoilage log are features. Loss write-off
+  // itself is core stock control and stays reachable from the row menu.
+  const expiryOn = useFeature("expiry_tracking");
+  const wasteOn = useFeature("prep_waste_logs");
+  const filters = React.useMemo(() => (expiryOn ? FILTERS : FILTERS.filter((f) => f.key !== "expiring")), [expiryOn]);
+
   const openWastage = (row: InventoryRow | null = null) => {
     if (!requirePermission("stock.adjust")) return;
     setTarget(row);
@@ -168,10 +175,12 @@ export function StockScreen() {
           </p>
         </div>
         <div className="flex items-center gap-1.5">
-          <Button size="sm" variant="outline" onClick={() => openWastage()} className="gap-1.5">
-            <Skull className="size-3.5" />
-            <span className="hidden sm:inline">{t("inv.wastage")}</span>
-          </Button>
+          {wasteOn ? (
+            <Button size="sm" variant="outline" onClick={() => openWastage()} className="gap-1.5">
+              <Skull className="size-3.5" />
+              <span className="hidden sm:inline">{t("inv.wastage")}</span>
+            </Button>
+          ) : null}
           <Button size="sm" variant="outline" onClick={() => openProduct(null)} className="gap-1.5">
             <PencilLine className="size-3.5" />
             <span className="hidden sm:inline">{t("prod.new")}</span>
@@ -213,6 +222,7 @@ export function StockScreen() {
           icon={TriangleAlert}
           tone={kpi.lowCount > 0 ? "warning" : "success"}
         />
+        {expiryOn ? (
         <StatCard
           label={t("inv.expiringSoon")}
           value={String(kpi.expiringCount)}
@@ -220,6 +230,7 @@ export function StockScreen() {
           icon={CalendarClock}
           tone={kpi.expiringCount > 0 ? "warning" : "default"}
         />
+        ) : null}
         <StatCard
           label={t("inv.lost30")}
           value={costVisible ? ugxCompact(kpi.wastageValue30) : "•••"}
@@ -245,7 +256,7 @@ export function StockScreen() {
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
-            {FILTERS.map(({ key, icon: Icon }) => {
+            {filters.map(({ key, icon: Icon }) => {
               const label =
                 key === "all"
                   ? t("inv.all")
@@ -339,7 +350,9 @@ export function StockScreen() {
       </div>
 
       {/* expiry & batch health --------------------------------------------- */}
-      <BatchHealth data={data} costVisible={costVisible} onEditProduct={(id) => openProduct(id)} />
+      {expiryOn ? (
+        <BatchHealth data={data} costVisible={costVisible} onEditProduct={(id) => openProduct(id)} />
+      ) : null}
 
       {/* purchase-order book ---------------------------------------------- */}
       <Section

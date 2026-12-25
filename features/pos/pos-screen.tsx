@@ -5,6 +5,7 @@ import { ScanLine, ShoppingBag, ShoppingCart, Ticket, WifiOff } from "lucide-rea
 import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { usePlatform } from "@/components/providers/platform-provider";
+import { useFeature } from "@/lib/hooks/use-features";
 import { useI18n } from "@/lib/i18n/provider";
 import { ugx } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -46,6 +47,10 @@ export function PosScreen() {
    */
   // Maintenance pauses the money rails, never the till.
   const moneyRailsBlocked = access.state === "maintenance";
+  // Feature gates. A scanner that the shop never bought and a float the shop
+  // never counts are clutter, and clutter at a busy till costs taps.
+  const scanOn = useFeature("barcode_scanning");
+  const floatOn = useFeature("float_shift_tracking");
   const data = usePosData(business?.id, branch?.id);
 
   const [lines, setLines] = React.useState<CartLine<PosProduct>[]>([]);
@@ -247,7 +252,7 @@ export function PosScreen() {
       <StaffSwitchBar compact />
 
       {/* A cashier has no dashboard, so the drawer lives on the till. */}
-      {!can("report.view") ? <ShiftPanel compact /> : null}
+      {!can("report.view") && floatOn ? <ShiftPanel compact /> : null}
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0">
@@ -364,6 +369,7 @@ export function PosScreen() {
       </Dialog>
 
       {/* scan dialog -------------------------------------------------------- */}
+      {scanOn ? (
       <Dialog open={scanOpen} onOpenChange={setScanOpen}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
@@ -397,6 +403,7 @@ export function PosScreen() {
           </div>
         </DialogContent>
       </Dialog>
+      ) : null}
 
       {/* dialogs ------------------------------------------------------------ */}
       <VoiceEntryDialog

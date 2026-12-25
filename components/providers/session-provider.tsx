@@ -23,6 +23,7 @@ import type { Approval } from "@/lib/db/staff";
 import type { StaffSession } from "@/types/domain";
 import type { Branch, Business, UserRoleRecord } from "@/types/domain";
 import { getDb, getMeta, setMeta } from "@/lib/db";
+import { ensureFeatureConfig } from "@/lib/db/features";
 import { SESSION_META_KEY, defaultSession, seedIfNeeded, type DemoSession } from "@/lib/db/seed";
 
 type SessionContextValue = {
@@ -103,7 +104,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       .filter((b) => !b.deleted_at && myBusinessIds.has(b.id))
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
 
-    const active = mine.find((b) => b.id === stored?.business_id) ?? mine[0] ?? null;
+    const selected = mine.find((b) => b.id === stored?.business_id) ?? mine[0] ?? null;
+
+    /**
+     * A shop that predates the feature registry has a category and no switchboard.
+     * Seed it from that category's recommendations once, here, before anything
+     * else reads a feature — so the first screen already knows what it may show.
+     * A shop that already has a config comes back untouched.
+     */
+    const active = selected ? await ensureFeatureConfig(selected) : null;
 
     if (!active) {
       setBusinesses([]);
@@ -156,7 +165,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       view_as_role: me?.role ?? stored?.role ?? "owner",
     };
 
-    setBusinesses(mine);
+    setBusinesses(mine.map((b) => (b.id === active.id ? active : b)));
     setBusiness(active);
     setBranches(brs);
     setStaffList(team);

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Mic, Search, ScanLine, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n/provider";
+import { useFeature } from "@/lib/hooks/use-features";
 import { ugxPlain } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Category, ProductSellingUnit } from "@/types/domain";
@@ -32,6 +33,10 @@ export function ProductBrowser({
   onScan: () => void;
 }) {
   const { t } = useI18n();
+  // A shop without a scanner is not shown a scanner, and a shop that sells one
+  // size at a time gets a plain card instead of a row of pack chips.
+  const scanOn = useFeature("barcode_scanning");
+  const packOn = useFeature("multi_pack_units");
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -79,6 +84,7 @@ export function ProductBrowser({
           <Mic className="size-4" />
           <span className="hidden sm:inline">{t("pos.voice")}</span>
         </button>
+        {scanOn ? (
         <button
           type="button"
           onClick={onScan}
@@ -87,6 +93,7 @@ export function ProductBrowser({
         >
           <ScanLine className="size-4" />
         </button>
+        ) : null}
       </div>
 
       {/* categories ------------------------------------------------------- */}
@@ -109,7 +116,7 @@ export function ProductBrowser({
           const low = p.track_stock && p.stock > 0 && p.stock <= p.reorder;
           // One tap sells the till's default pack; the chips below sell any other
           // size without opening a dialog — a sack and a half-kilo are two taps.
-          const packs = p.units.length > 1 ? p.units : [];
+          const packs = packOn && p.units.length > 1 ? p.units : [];
           return (
             <div
               key={p.id}
