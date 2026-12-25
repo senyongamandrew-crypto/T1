@@ -9,7 +9,8 @@
  *
  *   1. **the legacy module shape** (`Business.category`, 11 values) so the
  *      existing counters, benches and reports keep their panels — the ten trades
- *      the module system predates borrow the nearest shape they behave like;
+ *      the module system predates borrow the nearest shape they behave like,
+ *      through the one table in `lib/categories/trades.ts`;
  *   2. **the feature switchboard** (21 trades, 15 features), which is what every
  *      `useFeature()` in the app reads.
  *
@@ -28,44 +29,11 @@ import { useFeatureConfig } from "@/lib/hooks/use-features";
 import { saveFeatureSelection } from "@/lib/db/features";
 import { setBusinessShape } from "@/lib/db/settings";
 import { profileOf } from "@/lib/categories/registry";
+import { shapeBehind } from "@/lib/categories/trades";
 import { PlatformLockedError } from "@/lib/platform/state";
 import { activeCount, categoryName, isLocked } from "@/lib/features/selection";
 import type { BusinessCategory, UserRoleRecord } from "@/types/domain";
 import type { TranslationKey } from "@/lib/i18n";
-
-/**
- * The module shape behind each of the twenty-one trades — the coarse answer the
- * rest of the app still asks for.
- *
- * The eleven original trades are their own shape. The ten new ones pick the
- * closest counter that already exists: a supermarket trades like general retail,
- * a restaurant like food & beverage, a laundry like a workshop (goods held for a
- * customer), and so on. The precise trade is kept in the feature config, so the
- * fine detail is never lost to this table.
- */
-const SHAPE_BEHIND: Record<string, BusinessCategory> = {
-  retail: "retail",
-  pharmacy: "pharmacy",
-  hardware: "hardware",
-  boutique: "boutique",
-  wholesale: "wholesale",
-  agro_inputs: "agro_inputs",
-  food_beverage: "food_beverage",
-  salon: "salon",
-  workshop: "workshop",
-  momo_agent: "momo_agent",
-  hybrid: "hybrid",
-  supermarket: "retail",
-  restaurant: "food_beverage",
-  butchery_bakery: "food_beverage",
-  electronics: "retail",
-  auto_parts: "hardware",
-  stationery_printing: "workshop",
-  cosmetics: "retail",
-  liquor: "retail",
-  laundry_tailoring: "workshop",
-  carwash_garage: "workshop",
-};
 
 export function CategoryFeaturesCard() {
   const { t } = useI18n();
@@ -85,7 +53,7 @@ export function CategoryFeaturesCard() {
     setSaving(true);
     try {
       let shaped = business;
-      const legacy = SHAPE_BEHIND[result.categoryId];
+      const legacy = shapeBehind(result.categoryId);
       if (legacy && legacy !== business.category) {
         // Carry only the add-ons the new shape understands, exactly as the
         // module card does; essentials are re-derived inside setBusinessShape.

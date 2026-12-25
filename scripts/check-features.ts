@@ -336,13 +336,17 @@ ok(
 
 section("The picker is wired into both homes");
 const picker = code("components/features/category-feature-setup.tsx");
+const tradePicker = code("components/features/trade-picker.tsx");
+const trades = code("lib/categories/trades.ts");
 const selection = code("lib/features/selection.ts");
 const settingsCard = code("features/settings/category-features.tsx");
 const settingsScreen = code("features/settings/settings-screen.tsx");
+const settingsForms = code("features/settings/settings-forms.tsx");
+const shapeCard = code("features/settings/business-shape.tsx");
 const wizard = code("features/onboarding/onboarding-wizard.tsx");
 
 ok("the picker exists", picker.length > 0);
-ok("its step 1 is a search over the registry", /filterCategories\(/.test(picker));
+ok("its step 1 renders the shared trade picker", /<TradePicker\b/.test(picker) && picker.includes("./trade-picker"));
 ok("its step 2 builds both sections from the preset", /sectionFor\(/.test(picker));
 ok("a locked feature is disabled, not hidden", /disabled=\{locked \|\| disabled\}/.test(picker) && /isLocked\(/.test(picker));
 ok("the bar counts what the app will actually show", /activeCount\(/.test(picker));
@@ -352,13 +356,53 @@ ok("the picker writes no storage of its own", !/getDb\(|saveFeatureSelection|set
 ok("selection logic is testable without a browser", /export function sectionFor/.test(selection) && !/react/i.test(selection));
 ok("Settings renders the card", /CategoryFeaturesCard/.test(settingsScreen) && /CategoryFeatureSetup/.test(settingsCard));
 ok("Onboarding renders the picker", /CategoryFeatureSetup/.test(wizard));
-ok("Onboarding stores the answer with the shop", /features: \{ categoryId: draft\.category/.test(wizard));
-ok(
-  "the ten new trades borrow a module shape the app knows",
-  /supermarket: "retail"/.test(settingsCard) &&
-    /laundry_tailoring: "workshop"/.test(settingsCard) &&
-    /auto_parts: "hardware"/.test(settingsCard),
-);
+ok("Onboarding stores the answer with the shop", /features: \{ categoryId: draft\.tradeId/.test(wizard));
+
+section("One category list: the twenty-one trades, read live from the registry");
+{
+  // The bug this section exists for: three surfaces still offered the eleven
+  // legacy module shapes as a picker, while the registry knew twenty-one trades.
+  ok("the shared picker exists", tradePicker.length > 0);
+  ok("it searches the registry", /filterCategories\(/.test(tradePicker));
+  ok("it holds no list of its own", !/BUSINESS_CATEGORIES|CATEGORY_PRESETS\s*=|\[\s*\{\s*id:/.test(tradePicker));
+  ok(
+    "the trade list *is* the registry",
+    /export const TRADE_LIST: readonly CategoryPreset\[\] = CATEGORY_PRESETS/.test(trades),
+  );
+  ok(
+    "the ten new trades borrow a module shape the app knows",
+    /supermarket: "retail"/.test(trades) &&
+      /laundry_tailoring: "workshop"/.test(trades) &&
+      /auto_parts: "hardware"/.test(trades),
+  );
+  ok(
+    "and the mapping lives in exactly one file",
+    !/SHAPE_BEHIND/.test(settingsCard) && /export const SHAPE_BEHIND/.test(trades),
+  );
+  ok("onboarding's step 1 is the shared picker", /<TradePicker\b/.test(wizard));
+  ok(
+    "onboarding stores the shape as well as the trade",
+    /category: shapeBehind\(draft\.tradeId\)/.test(wizard),
+  );
+  const legacyPickers = [
+    ["the profile form", settingsForms],
+    ["the module card", shapeCard],
+    ["onboarding", wizard],
+  ].filter(([, src]) => /BUSINESS_CATEGORIES\.map\(|CATEGORY_LIST\.map\(/.test(src));
+  ok(
+    "no screen offers the eleven legacy shapes",
+    legacyPickers.length === 0,
+    legacyPickers.map(([name]) => name).join(", "),
+  );
+  ok(
+    "the settings summary reads the trade back, not the shape",
+    /categoryName\(readFeatureConfig\(business\)\.categoryId\)/.test(settingsScreen),
+  );
+  ok(
+    "the module card names the trade it is shaped by",
+    /tradeName\(tradeId\)/.test(shapeCard),
+  );
+}
 
 section("Cold & bar pricing is a price list, not a switch");
 {

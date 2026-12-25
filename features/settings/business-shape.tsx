@@ -1,16 +1,17 @@
 "use client";
 
 /**
- * "What kind of shop is this?" — the one screen that changes the whole app.
+ * The module switches — what this shop's panels are built from.
  *
- * A category is not a label: it decides which modules the counter shows, which
- * fields the product form asks for, and whether there is a bench at all. So this
- * card does the two things a shopkeeper needs and nothing else:
+ * This card used to *also* offer the business category, as a grid of the eleven
+ * module shapes. That was a second, older list of "what kind of shop are you?"
+ * next to the twenty-one-trade picker, and the two disagreed. The trade now has
+ * exactly one owner ("Business category & features", above); this card reads the
+ * shape that trade runs on and does the one job left to it:
  *
- *   1. pick the shape (eleven now, not seven);
- *   2. switch modules on or off — except the ones the shape cannot live without,
- *      which are shown locked rather than hidden, so the list still explains
- *      itself.
+ *   · switch modules on or off — except the ones the shape cannot live without,
+ *     which are shown locked rather than hidden, so the list still explains
+ *     itself.
  *
  * The write goes through `setBusinessShape`, which re-derives the presets and
  * audits the change offline. Nothing here talks to the network.
@@ -23,12 +24,13 @@ import { useI18n } from "@/lib/i18n/provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { cn } from "@/lib/utils";
-import { CATEGORY_LIST, moduleChoices, profileOf, resolveModules } from "@/lib/categories/registry";
+import { moduleChoices, profileOf, resolveModules } from "@/lib/categories/registry";
 import { MODULES } from "@/lib/categories/modules";
-import { BUSINESS_CATEGORIES, type BusinessCategory, type UserRoleRecord } from "@/types/domain";
+import type { UserRoleRecord } from "@/types/domain";
 import { PlatformLockedError } from "@/lib/platform/state";
 import { setBusinessShape } from "@/lib/db/settings";
+import { readFeatureConfig } from "@/lib/db/features";
+import { tradeName } from "@/lib/categories/trades";
 import type { TranslationKey } from "@/lib/i18n";
 
 export function BusinessShapeCard() {
@@ -36,34 +38,24 @@ export function BusinessShapeCard() {
   const { business, staff, can, refresh } = useSession();
   const canManage = can("settings.manage");
 
-  const [category, setCategory] = React.useState<BusinessCategory>(business?.category ?? "retail");
   const [addons, setAddons] = React.useState<string[]>((business?.settings.addons as string[]) ?? []);
   const [saving, setSaving] = React.useState(false);
 
-  // The session can land after first paint (and the category can change
-  // elsewhere — another phone, a restore), so keep the form in step with it.
+  // The session can land after first paint (and the trade can change elsewhere —
+  // another phone, a restore), so keep the form in step with it.
   React.useEffect(() => {
     if (!business) return;
-    setCategory(business.category);
     setAddons((business.settings.addons as string[]) ?? []);
   }, [business?.id, business?.category, business?.settings.addons]);
 
-  const profile = profileOf(category);
-  const choices = moduleChoices(category, { addons });
-  const activeModules = resolveModules(category, { addons });
+  /** The trade the owner picked, and the shape its panels run on. */
+  const tradeId = readFeatureConfig(business).categoryId;
+  const shape = business?.category ?? "retail";
+  const profile = profileOf(shape);
+  const choices = moduleChoices(shape, { addons });
+  const activeModules = resolveModules(shape, { addons });
   const dirty =
-    category !== (business?.category ?? "retail") ||
     [...addons].sort().join(",") !== [...((business?.settings.addons as string[]) ?? [])].sort().join(",");
-
-  function pick(next: BusinessCategory) {
-    setCategory(next);
-    // Carry across only the add-ons the new shape understands; the rest would be
-    // silently dropped anyway, and leaving them ticked would lie about the shop.
-    setAddons((current) => {
-      const allowed = new Set([...profileOf(next).addons]);
-      return current.filter((id) => allowed.has(id as never));
-    });
-  }
 
   function toggle(id: string, on: boolean) {
     setAddons((current) => (on ? [...new Set([...current, id])] : current.filter((x) => x !== id)));
@@ -76,12 +68,11 @@ export function BusinessShapeCard() {
       await setBusinessShape({
         business,
         actor: staff as UserRoleRecord,
-        category,
         addons,
       });
       await refresh();
       toast.success(t("settings.shapeSaved"), {
-        description: `${t(profile.labelKey)} · ${activeModules.length + (activeModules.length === 1 ? " " + t("settings.moduleOne") : " " + t("settings.moduleMany"))}`,
+        description: `${tradeName(tradeId)} · ${activeModules.length + (activeModules.length === 1 ? " " + t("settings.moduleOne") : " " + t("settings.moduleMany"))}`,
       });
     } catch (err) {
       const key =
@@ -115,32 +106,16 @@ export function BusinessShapeCard() {
       <div className="space-y-3 p-3.5">
         <p className="text-[11.5px] leading-snug text-muted-foreground">{t("settings.shapeHint")}</p>
 
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-          {CATEGORY_LIST.map((c) => {
-            const active = c.code === category;
-            return (
-              <button
-                key={c.code}
-                type="button"
-                disabled={!canManage}
-                onClick={() => pick(c.code)}
-                aria-pressed={active}
-                className={cn(
-                  "flex min-h-[58px] flex-col items-start gap-0.5 rounded-lg border-2 p-2 text-left transition-colors",
-                  active ? "border-foreground bg-muted/60" : "border-input bg-card hover:border-foreground/25",
-                  !canManage && "opacity-70",
-                )}
-              >
-                <span className="text-[15px] leading-none">{c.emoji}</span>
-                <span className="text-[10.5px] font-bold leading-tight">{t(c.labelKey)}</span>
-              </button>
-            );
-          })}
+        {/* The trade is chosen above; this card only shows the shape it runs on. */}
+        <div className="flex items-center gap-2.5 rounded-lg border bg-muted/40 p-2.5">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-lg">
+            {profile.emoji}
+          </span>
+          <div className="min-w-0">
+            <div className="truncate text-[12.5px] font-bold">{tradeName(tradeId)}</div>
+            <div className="text-[10.5px] leading-snug text-muted-foreground">{t(profile.blurbKey)}</div>
+          </div>
         </div>
-
-        <p className="rounded-md bg-muted/50 px-2.5 py-1.5 text-[11px] leading-snug text-muted-foreground">
-          {t(profile.blurbKey)}
-        </p>
 
         <div>
           <div className="hax-eyebrow mb-1.5">{t("settings.modules")}</div>
@@ -170,7 +145,6 @@ export function BusinessShapeCard() {
           <p className="mt-1.5 text-[10.5px] leading-snug text-muted-foreground">{t("settings.modulesHint")}</p>
         </div>
 
-        {BUSINESS_CATEGORIES.includes(category) ? null : <p>{t("settings.shapeError")}</p>}
       </div>
     </section>
   );

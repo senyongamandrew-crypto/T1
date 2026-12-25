@@ -31,8 +31,9 @@ import { RenewalPanel } from "@/components/platform/subscription-lock";
 import { paymentHistory } from "@/lib/db/platform";
 import { platformErrorText } from "@/lib/platform/messages";
 import { ugx } from "@/lib/format";
-import { BUSINESS_CATEGORIES, PLAN_META, type UserRole } from "@/lib/domain";
-import { categoryLabelKey } from "@/lib/onboarding/categories";
+import { PLAN_META, type UserRole } from "@/lib/domain";
+import { readFeatureConfig } from "@/lib/db/features";
+import { categoryName } from "@/lib/features/selection";
 import {
   SettingsError, addBranch, addStaff, setReceiptFooter, updateBusiness,
 } from "@/lib/db/settings";
@@ -73,7 +74,6 @@ export function BusinessEditor({
     address: business.address ?? "",
     logo_emoji: business.logo_emoji ?? "",
     logo_url: business.logo_url,
-    category: business.category,
     footer: business.settings.receipt_footer ?? "",
   });
 
@@ -101,7 +101,6 @@ export function BusinessEditor({
           logo_emoji: form.logo_emoji.trim() || business.logo_emoji,
           // An upload is stored as a data URL; null means "show the symbol".
           logo_url: form.logo_url,
-          category: form.category as Business["category"],
         },
       });
       if ((business.settings.receipt_footer ?? "") !== form.footer) {
@@ -136,20 +135,19 @@ export function BusinessEditor({
           <Label htmlFor="biz-tin">{t("settings.tin")}</Label>
           <Input id="biz-tin" value={form.tin} onChange={set("tin")} className="mt-1 uppercase" />
         </div>
-        <div>
-          <Label htmlFor="biz-cat">{t("settings.category")}</Label>
-          <select
-            id="biz-cat"
-            value={form.category}
-            onChange={set("category")}
-            className="mt-1 h-10 w-full rounded-lg border bg-background px-2.5 text-sm"
-          >
-            {BUSINESS_CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {t(categoryLabelKey(c))}
-              </option>
-            ))}
-          </select>
+        <div className="sm:col-span-2">
+          <Label>{t("settings.category")}</Label>
+          {/* Read-only on purpose: the twenty-one-trade picker above owns this.
+              An eleven-value <select> here was a second, older answer to the
+              same question, and it was the one shopkeepers kept meeting. */}
+          <div className="mt-1 flex items-center gap-2 rounded-lg border bg-muted/40 px-2.5 py-2">
+            <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+              {categoryName(readFeatureConfig(business).categoryId)}
+            </span>
+            <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              {t("settings.categoryHint")}
+            </span>
+          </div>
         </div>
         <div>
           <Label htmlFor="biz-legal">{t("settings.legalName")}</Label>

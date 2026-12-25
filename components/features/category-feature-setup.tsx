@@ -22,23 +22,21 @@
  * Touch first: 48px inputs, 56px rows, a bar that stays under the thumb.
  */
 import * as React from "react";
-import { ArrowLeft, ArrowRight, Check, Loader2, Lock, Search, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Loader2, Lock, Sparkles } from "lucide-react";
 import { useI18n } from "@/lib/i18n/provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { TradePicker } from "./trade-picker";
 import { cn } from "@/lib/utils";
 import {
   CATEGORY_PRESETS,
-  type CategoryPreset,
   type FeatureDefinition,
   type FeatureKey,
 } from "@/lib/features/registry";
 import {
   activeCount,
   categoryName,
-  filterCategories,
   isLocked,
   sectionFor,
   startingSelection,
@@ -92,10 +90,8 @@ export function CategoryFeatureSetup({
   const [seededFor, setSeededFor] = React.useState(
     initialEnabledFeatures ? initialCategoryId : "",
   );
-  const [query, setQuery] = React.useState("");
   const [busy, setBusy] = React.useState(false);
 
-  const matches = React.useMemo(() => filterCategories(query), [query]);
   const sections = React.useMemo(() => sectionFor(categoryId, enabled), [categoryId, enabled]);
   const active = activeCount(enabled, entitledFeatures);
   const lockedCount = enabled.filter((key) => isLocked(key, entitledFeatures)).length;
@@ -103,8 +99,8 @@ export function CategoryFeatureSetup({
     sections.recommended.some((feature) => isLocked(feature.key, entitledFeatures)) ||
     sections.optional.some((feature) => isLocked(feature.key, entitledFeatures));
 
-  function choosePreset(preset: CategoryPreset) {
-    setCategoryId(preset.id);
+  function choosePreset(tradeId: string) {
+    setCategoryId(tradeId);
   }
 
   function next() {
@@ -166,64 +162,9 @@ export function CategoryFeatureSetup({
               </p>
             </div>
 
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder={t("feat.searchPlaceholder")}
-                aria-label={t("feat.searchPlaceholder")}
-                inputMode="search"
-                autoComplete="off"
-                className="pl-9"
-              />
-            </div>
-
-            <div role="radiogroup" aria-label={t("feat.stepOneTitle")} className="space-y-1.5">
-              {matches.map((preset) => {
-                const selected = preset.id === categoryId;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => choosePreset(preset)}
-                    className={cn(
-                      "flex min-h-[56px] w-full items-center gap-3 rounded-lg border-2 px-3 py-2 text-left transition-colors",
-                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
-                      selected
-                        ? "border-success/70 bg-success/10"
-                        : "border-input bg-card hover:border-foreground/25",
-                    )}
-                  >
-                    <span
-                      aria-hidden
-                      className={cn(
-                        "flex size-5 shrink-0 items-center justify-center rounded-full border-2",
-                        selected ? "border-success bg-success text-success-foreground" : "border-muted-foreground/40",
-                      )}
-                    >
-                      {selected ? <Check className="size-3" strokeWidth={3} /> : null}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[12.5px] font-bold leading-tight">
-                        {preset.name}
-                      </span>
-                      <span className="mt-0.5 block text-[10.5px] leading-tight text-muted-foreground">
-                        {t("feat.countSummary", { recommended: preset.recommendedFeatures.length })}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {matches.length === 0 ? (
-              <p className="rounded-md bg-muted/50 px-2.5 py-2 text-[11.5px] text-muted-foreground">
-                {t("common.noResults")}
-              </p>
-            ) : null}
+            {/* One picker for the whole product: the twenty-one trades, read
+                from the registry by `TradePicker`. */}
+            <TradePicker value={categoryId} onChange={choosePreset} disabled={busy} />
           </section>
         ) : (
           <section className="space-y-4">
