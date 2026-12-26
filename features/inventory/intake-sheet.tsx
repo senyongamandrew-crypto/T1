@@ -40,6 +40,7 @@ import type { Product, ProductSellingUnit } from "@/types/domain";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
@@ -581,14 +582,11 @@ export function IntakeSheet({
                         <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
                           {t("inv.quantity")}
                         </span>
-                        <Input
-                          type="number"
-                          inputMode="numeric"
-                          min={1}
+                        <NumericInput
                           value={line.quantity}
-                          onChange={(e) =>
-                            patch(line.key, { quantity: Math.max(1, Math.round(Number(e.target.value) || 1)) })
-                          }
+                          min={1}
+                          emptyFallback={1}
+                          onValueChange={(next) => patch(line.key, { quantity: next ?? 0 })}
                           className="h-10 tabular"
                         />
                       </label>
@@ -596,15 +594,12 @@ export function IntakeSheet({
                         <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
                           {t("inv.lineCost")}
                         </span>
-                        <Input
-                          type="number"
-                          inputMode="numeric"
+                        <NumericInput
+                          value={line.lineCost || null}
                           min={0}
-                          step={100}
-                          value={line.lineCost || ""}
-                          onChange={(e) =>
-                            patch(line.key, { lineCost: Math.max(0, Math.round(Number(e.target.value) || 0)) })
-                          }
+                          emptyFallback={0}
+                          onValueChange={(next) => patch(line.key, { lineCost: next ?? 0 })}
+                          placeholder="0"
                           className="h-10 tabular"
                         />
                       </label>
@@ -691,13 +686,10 @@ export function IntakeSheet({
                 </span>
                 <div className="flex items-center gap-1.5">
                   <span className="text-[11px] font-semibold text-muted-foreground">UGX</span>
-                  <Input
-                    type="number"
-                    inputMode="numeric"
+                  <NumericInput
+                    value={invoiceTotal === "" ? null : Number(invoiceTotal)}
                     min={0}
-                    step={100}
-                    value={invoiceTotal}
-                    onChange={(e) => setInvoiceTotal(e.target.value)}
+                    onValueChange={(next) => setInvoiceTotal(next == null ? "" : String(next))}
                     placeholder={String(lineSum)}
                     className="tabular"
                   />

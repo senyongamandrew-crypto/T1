@@ -17,6 +17,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  addJobToCart,
   addToCart,
   cartBaseQty,
   cartTotals,
@@ -24,6 +25,7 @@ import {
   lineBaseQty,
   packsAvailable,
   shortUnitLabel,
+  setLineQuantity,
   stepLine,
   type CartLine,
   type SellableProduct,
@@ -172,6 +174,34 @@ test("packages available accounts for what is already in the cart", () => {
   const cart = addToCart({ lines: [], product: product(), unit: sack, quantity: 1 }).lines;
   assert.equal(packsAvailable(product(), half, cart), 4); // 2 000 g left
   assert.equal(packsAvailable(product(), quarter, cart), 8);
+});
+
+test("typing a quantity straight into the cart obeys the shelf", () => {
+  let cart = addToCart({ lines: [], product: product({ base_stock: 5_000 }), unit: kilo, quantity: 1 }).lines;
+  const key = cart[0].key;
+
+  // The bug this replaced: "1" could not be deleted, so 4 became 14.
+  cart = setLineQuantity(cart, key, 4);
+  assert.equal(cart[0].quantity, 4, "typing 4 sells 4, not 14");
+
+  // The box may be emptied while the cashier types; the settled number wins.
+  cart = setLineQuantity(cart, key, 24);
+  assert.equal(cart[0].quantity, 5, "five kilos is all the shelf holds");
+
+  cart = setLineQuantity(cart, key, 0);
+  assert.equal(cart.length, 0, "typing zero drops the line");
+});
+
+test("typing a quantity cannot clone a metered job", () => {
+  const cart = addJobToCart({
+    lines: [],
+    product: product(),
+    unitPrice: 500,
+    unit: null,
+    note: "20 pages",
+  });
+  const key = cart[0].key;
+  assert.equal(setLineQuantity(cart, key, 3)[0].quantity, 1);
 });
 
 test("stepping up respects the shelf; stepping down never goes below zero", () => {

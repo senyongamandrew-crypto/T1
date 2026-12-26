@@ -6,6 +6,7 @@ import { useI18n } from "@/lib/i18n/provider";
 import { ugx, ugxPlain } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { NumericInput } from "@/components/ui/numeric-input";
 import {
   cartTotals,
   lineBaseQty,
@@ -29,6 +30,7 @@ export function CartPanel({
   lines,
   onInc,
   onDec,
+  onQuantity,
   onRemove,
   onCharge,
   onClear,
@@ -41,6 +43,8 @@ export function CartPanel({
   lines: CartLine<PosProduct>[];
   onInc: (key: string) => void;
   onDec: (key: string) => void;
+  /** Type a count instead of tapping −/+; the till clamps it to the shelf. */
+  onQuantity: (key: string, quantity: number) => void;
   onRemove: (key: string) => void;
   onCharge: () => void;
   onClear: () => void;
@@ -137,7 +141,15 @@ export function CartPanel({
                   >
                     <Minus className="size-3" />
                   </button>
-                  <span className="w-6 text-center text-[12px] font-bold tabular">{line.quantity}</span>
+                  <NumericInput
+                    value={line.quantity}
+                    min={1}
+                    emptyFallback={1}
+                    onValueChange={(next) => onQuantity(line.key, next ?? 1)}
+                    align="center"
+                    aria-label={t("pos.quantity")}
+                    className="h-11 w-11 border-0 bg-transparent px-0.5 text-[12px] font-bold shadow-none"
+                  />
                   <button
                     type="button"
                     onClick={() => onInc(line.key)}

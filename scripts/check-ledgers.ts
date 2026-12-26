@@ -181,8 +181,16 @@ async function main() {
     ctx, message: saved, match: { kind: "kukopa", id: nakato.customer.id },
   });
   ok("repayment returns the remaining balance", applied.remaining === balanceBefore - nakato.balance, `${balanceBefore} → ${applied.remaining}`);
+  /*
+   * Read the row this repayment just wrote, by its payment id — not "the last
+   * entry by timestamp". The seeded demo day runs to fixed clock times, so early
+   * in the morning some seeded rows are stamped after the row written now, and
+   * "the last one" is somebody else's entry.
+   */
   const afterEntries = await db.customers_credit_ledger.where("customer_id").equals(nakato.customer.id).toArray();
-  const newBalance = afterEntries.sort((a, b) => a.occurred_at.localeCompare(b.occurred_at)).at(-1)!.balance_after;
+  const newBalance =
+    afterEntries.find((row) => row.payment_id === applied.payment?.id)?.balance_after ??
+    afterEntries.sort((a, b) => a.occurred_at.localeCompare(b.occurred_at)).at(-1)!.balance_after;
   ok("customer balance drops on the ledger", newBalance === balanceBefore - nakato.balance, String(newBalance));
   ok("a payment row carries the provider transaction id", applied.payment?.provider_tx_id === ebanjaMsg.transaction_id, String(applied.payment?.provider_tx_id));
   ok("the payment is reconciled on arrival", applied.payment?.reconciled === true);

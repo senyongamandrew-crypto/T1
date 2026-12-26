@@ -69,6 +69,7 @@ import type {
 } from "@/types/domain";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import {
   Dialog,
   DialogContent,
@@ -875,15 +876,13 @@ export function ProductSheet({
                 </span>
                 <div className="flex h-11 items-center gap-1 rounded-lg border border-input bg-field px-2 focus-within:border-brand">
                   <span className="text-[10px] font-semibold text-muted-foreground">UGX</span>
-                  <input
+                  <NumericInput
                     id="bulk-cost"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    value={bulkCost}
-                    onChange={(e) => setBulkCost(e.target.value.replace(/[^\d]/g, "").slice(0, 9))}
+                    value={bulkCost === "" ? null : Number(bulkCost)}
+                    min={0}
+                    onValueChange={(next) => setBulkCost(next == null ? "" : String(next))}
                     placeholder="150000"
-                    className="min-w-0 flex-1 bg-transparent text-[15px] font-bold tabular text-foreground outline-none placeholder:text-muted-foreground/60"
+                    className="h-9 min-w-0 flex-1 border-0 bg-transparent px-0 text-[15px] font-bold focus-visible:ring-0"
                   />
                 </div>
               </label>
@@ -937,14 +936,13 @@ export function ProductSheet({
                 <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
                   {t("prod.targetMargin")}
                 </span>
-                <Input
+                <NumericInput
                   id="bulk-margin"
-                  type="number"
-                  inputMode="numeric"
+                  value={marginTarget}
                   min={0}
                   max={90}
-                  value={marginTarget}
-                  onChange={(e) => setMarginTarget(Number(e.target.value) || 0)}
+                  emptyFallback={0}
+                  onValueChange={(next) => setMarginTarget(next ?? 0)}
                   className="h-11 tabular"
                 />
               </label>
@@ -997,14 +995,15 @@ export function ProductSheet({
                         <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
                           {t("prod.size", { unit: baseUnit })}
                         </span>
-                        <Input
-                          type="number"
-                          inputMode="numeric"
-                          min={1}
+                        <NumericInput
                           value={rung.base_unit_multiplier}
-                          onChange={(e) =>
+                          min={1}
+                          emptyFallback={1}
+                          // Mid-typing the ladder keeps a 1 so nothing divides by
+                          // zero; what the owner sees stays exactly what they typed.
+                          onValueChange={(next) =>
                             patchRung(rung.key, {
-                              base_unit_multiplier: Math.max(1, Math.round(Number(e.target.value) || 1)),
+                              base_unit_multiplier: Math.max(1, Math.round(next ?? 1)),
                             })
                           }
                           className="h-10 tabular"
@@ -1014,18 +1013,16 @@ export function ProductSheet({
                         <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
                           {t("prod.price")}
                         </span>
-                        <Input
-                          type="number"
-                          inputMode="numeric"
+                        <NumericInput
+                          value={rung.retail_price || null}
                           min={0}
-                          step={50}
-                          value={rung.retail_price || ""}
-                          onChange={(e) =>
+                          onValueChange={(next) =>
                             patchRung(rung.key, {
-                              retail_price: Math.round(Number(e.target.value) || 0),
+                              retail_price: Math.round(next ?? 0),
                               touched: true,
                             })
                           }
+                          placeholder="0"
                           className="h-10 tabular"
                         />
                       </label>
@@ -1088,15 +1085,12 @@ export function ProductSheet({
                       <span className="text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
                         {t("prod.wholesale")}
                       </span>
-                      <Input
-                        type="number"
-                        inputMode="numeric"
+                      <NumericInput
+                        value={rung.wholesale_price}
                         min={0}
-                        step={50}
-                        value={rung.wholesale_price ?? ""}
-                        onChange={(e) =>
+                        onValueChange={(next) =>
                           patchRung(rung.key, {
-                            wholesale_price: e.target.value === "" ? null : Math.round(Number(e.target.value) || 0),
+                            wholesale_price: next == null ? null : Math.round(next),
                             touched: true,
                           })
                         }
@@ -1104,14 +1098,12 @@ export function ProductSheet({
                         className="h-8 w-24 tabular"
                       />
                       <span className="text-[10px] text-muted-foreground">{t("prod.minQty")}</span>
-                      <Input
-                        type="number"
-                        inputMode="numeric"
+                      <NumericInput
+                        value={rung.wholesale_min_qty}
                         min={1}
-                        value={rung.wholesale_min_qty ?? ""}
-                        onChange={(e) =>
+                        onValueChange={(next) =>
                           patchRung(rung.key, {
-                            wholesale_min_qty: e.target.value === "" ? null : Math.max(1, Math.round(Number(e.target.value) || 1)),
+                            wholesale_min_qty: next == null ? null : Math.max(1, Math.round(next)),
                           })
                         }
                         placeholder="5"
@@ -1179,14 +1171,13 @@ export function ProductSheet({
                         </button>
                         <div className="ml-auto flex items-center gap-1.5">
                           <span className="text-[10px] font-semibold text-muted-foreground">UGX</span>
-                          <Input
-                            type="number"
-                            inputMode="numeric"
+                          <NumericInput
+                            value={row.price === "" ? null : Number(row.price)}
                             min={0}
-                            step={100}
-                            value={row.price}
                             disabled={!row.active}
-                            onChange={(e) => patchServing(row.condition, { price: e.target.value })}
+                            onValueChange={(next) =>
+                              patchServing(row.condition, { price: next == null ? "" : String(next) })
+                            }
                             placeholder="0"
                             className="h-9 w-24 tabular"
                             aria-label={t(SERVING_LABEL[row.condition])}
@@ -1225,13 +1216,10 @@ export function ProductSheet({
               </p>
               <div className="mt-2 flex items-center gap-2">
                 <span className="text-[10px] font-semibold text-muted-foreground">UGX</span>
-                <Input
-                  type="number"
-                  inputMode="numeric"
+                <NumericInput
+                  value={depositUgx === "" ? null : Number(depositUgx)}
                   min={0}
-                  step={100}
-                  value={depositUgx}
-                  onChange={(e) => setDepositUgx(e.target.value)}
+                  onValueChange={(next) => setDepositUgx(next == null ? "" : String(next))}
                   placeholder="0"
                   className="h-9 w-28 tabular"
                   aria-label={t("deposit.title")}
@@ -1259,12 +1247,10 @@ export function ProductSheet({
                   <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
                     {t("inv.quantity")}
                   </span>
-                  <Input
-                    type="number"
-                    inputMode="numeric"
+                  <NumericInput
+                    value={openingQty === "" ? null : Number(openingQty)}
                     min={0}
-                    value={openingQty}
-                    onChange={(e) => setOpeningQty(e.target.value)}
+                    onValueChange={(next) => setOpeningQty(next == null ? "" : String(next))}
                     placeholder="0"
                     className="tabular"
                   />
@@ -1289,13 +1275,10 @@ export function ProductSheet({
                   <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
                     {t("prod.openingCost")}
                   </span>
-                  <Input
-                    type="number"
-                    inputMode="numeric"
+                  <NumericInput
+                    value={openingCost === "" ? null : Number(openingCost)}
                     min={0}
-                    step={100}
-                    value={openingCost}
-                    onChange={(e) => setOpeningCost(e.target.value)}
+                    onValueChange={(next) => setOpeningCost(next == null ? "" : String(next))}
                     className="tabular"
                   />
                 </label>
@@ -1419,13 +1402,10 @@ export function ProductSheet({
                           <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
                             {t("core.valueLabel")}
                           </span>
-                          <Input
-                            type="number"
-                            inputMode="numeric"
+                          <NumericInput
+                            value={coreValue === "" ? null : Number(coreValue)}
                             min={0}
-                            step={1000}
-                            value={coreValue}
-                            onChange={(e) => setCoreValue(e.target.value)}
+                            onValueChange={(next) => setCoreValue(next == null ? "" : String(next))}
                             placeholder="0"
                             className="h-9 tabular"
                           />
@@ -1434,13 +1414,12 @@ export function ProductSheet({
                           <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
                             {t("core.windowLabel")}
                           </span>
-                          <Input
-                            type="number"
-                            inputMode="numeric"
+                          <NumericInput
+                            value={coreWindow === "" ? null : Number(coreWindow)}
                             min={1}
                             max={365}
-                            value={coreWindow}
-                            onChange={(e) => setCoreWindow(e.target.value)}
+                            emptyFallback={1}
+                            onValueChange={(next) => setCoreWindow(next == null ? "" : String(next))}
                             className="h-9 tabular"
                           />
                         </label>
@@ -1464,12 +1443,11 @@ export function ProductSheet({
               {!isService && (
                 <label className="mt-1 flex items-center justify-between gap-3">
                   <span className="text-[12px] font-medium">{t("prod.reorderLevel")}</span>
-                  <Input
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
+                  <NumericInput
                     value={reorder}
-                    onChange={(e) => setReorder(Number(e.target.value) || 0)}
+                    min={0}
+                    emptyFallback={0}
+                    onValueChange={(next) => setReorder(next ?? 0)}
                     className="h-9 w-24 tabular"
                   />
                 </label>

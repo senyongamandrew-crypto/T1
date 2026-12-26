@@ -21,6 +21,7 @@ import { useI18n } from "@/lib/i18n/provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { EmptyState } from "@/components/shared/bits";
 import {
   Dialog,
@@ -376,7 +377,13 @@ function BookDialog({
             )}
           </div>
           <Label htmlFor="bay-fee">Bay fee (pit, lift, water)</Label>
-          <Input id="bay-fee" type="number" min={0} value={fee} onChange={(event) => setFee(event.target.value)} />
+          <NumericInput
+            id="bay-fee"
+            value={fee === "" ? null : Number(fee)}
+            min={0}
+            emptyFallback={0}
+            onValueChange={(next) => setFee(next == null ? "" : String(next))}
+          />
         </div>
         <DialogFooter>
           <div className="mr-auto text-[12.5px] font-semibold">Total {ugx(total)}</div>
@@ -464,17 +471,17 @@ function SplitDialog({ job, onClose, ctx }: { job: BayJob | null; onClose: () =>
                   </option>
                 ))}
               </select>
-              <Input
-                type="number"
+              <NumericInput
+                value={row.pct === "" ? null : Number(row.pct)}
                 min={1}
                 max={100}
-                value={row.pct}
-                onChange={(event) =>
+                emptyFallback={1}
+                onValueChange={(next) =>
                   setRows((current) =>
-                    current.map((item, i) => (i === index ? { ...item, pct: event.target.value } : item)),
+                    current.map((item, i) => (i === index ? { ...item, pct: next == null ? "" : String(next) } : item)),
                   )
                 }
-                className="h-9 w-[76px]"
+                className="h-9 w-[76px] px-1.5 text-[12px]"
                 aria-label="Percent"
               />
             </div>

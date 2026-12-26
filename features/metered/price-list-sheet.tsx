@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog,
@@ -348,24 +349,22 @@ export function MeteredPriceListCard() {
               <div className="grid gap-2 sm:grid-cols-3">
                 <div className="space-y-1">
                   <Label htmlFor="metered-rate">{t("metered.ratePerMinute")}</Label>
-                  <Input
+                  <NumericInput
                     id="metered-rate"
-                    type="number"
-                    inputMode="numeric"
                     value={draft.rate_per_minute_ugx}
-                    onChange={(event) =>
-                      patch({ rate_per_minute_ugx: Number(event.target.value) || 0 })
-                    }
+                    min={0}
+                    emptyFallback={0}
+                    onValueChange={(next) => patch({ rate_per_minute_ugx: next ?? 0 })}
                   />
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="metered-min">{t("metered.minCharge")}</Label>
-                  <Input
+                  <NumericInput
                     id="metered-min"
-                    type="number"
-                    inputMode="numeric"
                     value={draft.min_charge_ugx}
-                    onChange={(event) => patch({ min_charge_ugx: Number(event.target.value) || 0 })}
+                    min={0}
+                    emptyFallback={0}
+                    onValueChange={(next) => patch({ min_charge_ugx: next ?? 0 })}
                   />
                 </div>
                 <div className="space-y-1">
@@ -389,22 +388,22 @@ export function MeteredPriceListCard() {
                 <div className="grid gap-2 sm:grid-cols-3">
                   <div className="space-y-1">
                     <Label htmlFor="metered-base">{t("metered.baseRate")}</Label>
-                    <Input
+                    <NumericInput
                       id="metered-base"
-                      type="number"
-                      inputMode="numeric"
                       value={draft.base_rate_ugx}
-                      onChange={(event) => patch({ base_rate_ugx: Number(event.target.value) || 0 })}
+                      min={0}
+                      emptyFallback={0}
+                      onValueChange={(next) => patch({ base_rate_ugx: next ?? 0 })}
                     />
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor="metered-min">{t("metered.minCharge")}</Label>
-                    <Input
+                    <NumericInput
                       id="metered-min"
-                      type="number"
-                      inputMode="numeric"
                       value={draft.min_charge_ugx}
-                      onChange={(event) => patch({ min_charge_ugx: Number(event.target.value) || 0 })}
+                      min={0}
+                      emptyFallback={0}
+                      onValueChange={(next) => patch({ min_charge_ugx: next ?? 0 })}
                     />
                   </div>
                   <div className="space-y-1">
@@ -427,24 +426,22 @@ export function MeteredPriceListCard() {
                 <div className="grid gap-2 sm:grid-cols-2">
                   <div className="space-y-1">
                     <Label htmlFor="metered-colour">{t("metered.colourUplift")}</Label>
-                    <Input
+                    <NumericInput
                       id="metered-colour"
-                      type="number"
-                      inputMode="numeric"
                       value={draft.colour_uplift_pct}
-                      onChange={(event) =>
-                        patch({ colour_uplift_pct: Number(event.target.value) || 0 })
-                      }
+                      min={0}
+                      emptyFallback={0}
+                      onValueChange={(next) => patch({ colour_uplift_pct: next ?? 0 })}
                     />
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor="metered-a3">{t("metered.a3Uplift")}</Label>
-                    <Input
+                    <NumericInput
                       id="metered-a3"
-                      type="number"
-                      inputMode="numeric"
                       value={draft.a3_uplift_pct}
-                      onChange={(event) => patch({ a3_uplift_pct: Number(event.target.value) || 0 })}
+                      min={0}
+                      emptyFallback={0}
+                      onValueChange={(next) => patch({ a3_uplift_pct: next ?? 0 })}
                     />
                   </div>
                 </div>
@@ -460,38 +457,36 @@ export function MeteredPriceListCard() {
                       <span className="w-14 shrink-0 text-[10.5px] text-muted-foreground">
                         {t("metered.tierFrom")}
                       </span>
-                      <Input
-                        type="number"
-                        inputMode="numeric"
+                      <NumericInput
                         aria-label={t("metered.tierMin")}
                         value={tier.min_qty}
-                        onChange={(event) =>
+                        min={0}
+                        emptyFallback={0}
+                        onValueChange={(next) =>
                           patch({
                             tiers: draft.tiers.map((row, i) =>
-                              i === index ? { ...row, min_qty: Number(event.target.value) || 0 } : row,
+                              i === index ? { ...row, min_qty: next ?? 0 } : row,
                             ),
                           })
                         }
-                        className="h-8 w-20 text-[12px]"
+                        className="h-8 w-20 px-1.5 text-[12px]"
                       />
                       <span className="text-[10.5px] text-muted-foreground">
                         {t("metered.tierRate")}
                       </span>
-                      <Input
-                        type="number"
-                        inputMode="numeric"
+                      <NumericInput
                         aria-label={t("metered.tierRate")}
                         value={tier.unit_rate_ugx}
-                        onChange={(event) =>
+                        min={0}
+                        emptyFallback={0}
+                        onValueChange={(next) =>
                           patch({
                             tiers: draft.tiers.map((row, i) =>
-                              i === index
-                                ? { ...row, unit_rate_ugx: Number(event.target.value) || 0 }
-                                : row,
+                              i === index ? { ...row, unit_rate_ugx: next ?? 0 } : row,
                             ),
                           })
                         }
-                        className="h-8 w-24 text-[12px]"
+                        className="h-8 w-24 px-1.5 text-[12px]"
                       />
                       <Button
                         size="sm"
@@ -557,22 +552,20 @@ export function MeteredPriceListCard() {
                           </option>
                         ))}
                       </select>
-                      <Input
-                        type="number"
-                        inputMode="decimal"
-                        step="0.01"
+                      <NumericInput
+                        decimals={2}
                         aria-label={t("metered.consumableQty")}
                         value={link.qty_per_unit}
-                        onChange={(event) =>
+                        min={0}
+                        emptyFallback={0}
+                        onValueChange={(next) =>
                           patch({
                             consumable_links: draft.consumable_links.map((row, i) =>
-                              i === index
-                                ? { ...row, qty_per_unit: Number(event.target.value) || 0 }
-                                : row,
+                              i === index ? { ...row, qty_per_unit: next ?? 0 } : row,
                             ),
                           })
                         }
-                        className="h-8 w-20 text-[12px]"
+                        className="h-8 w-20 px-1.5 text-[12px]"
                       />
                       <span className="text-[10px] text-muted-foreground">
                         {t("metered.perSheet")}

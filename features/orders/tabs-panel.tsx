@@ -21,6 +21,7 @@ import { useSession } from "@/components/providers/session-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { EmptyState } from "@/components/shared/bits";
 import {
   Dialog,
@@ -228,13 +229,13 @@ export function TabsPanel() {
             <Label htmlFor="tab-code">Table</Label>
             <Input id="tab-code" value={code} onChange={(event) => setCode(event.target.value)} placeholder="Table 4" />
             <Label htmlFor="tab-seats">Seats</Label>
-            <Input
+            <NumericInput
               id="tab-seats"
-              type="number"
+              value={seats === "" ? null : Number(seats)}
               min={1}
               max={40}
-              value={seats}
-              onChange={(event) => setSeats(event.target.value)}
+              emptyFallback={1}
+              onValueChange={(next) => setSeats(next == null ? "" : String(next))}
             />
           </div>
           <DialogFooter>
@@ -317,12 +318,12 @@ function AddLine({
           </option>
         ))}
       </select>
-      <Input
-        type="number"
+      <NumericInput
+        value={qty === "" ? null : Number(qty)}
         min={1}
         max={99}
-        value={qty}
-        onChange={(event) => setQty(event.target.value)}
+        emptyFallback={1}
+        onValueChange={(next) => setQty(next == null ? "" : String(next))}
         aria-label="Quantity"
         className="h-9"
       />

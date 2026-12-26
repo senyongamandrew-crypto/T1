@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { EmptyState } from "@/components/shared/bits";
 import {
   Dialog,
@@ -189,18 +190,16 @@ export function PrintCalculatorDialog({
             <div className="space-y-1.5">
               <Label htmlFor="metered-pages">{t("metered.pages")}</Label>
               <div className="flex items-center gap-2">
-                <Input
+                {/* Empty the box, type 40: the old handler made that "140". */}
+                <NumericInput
                   id="metered-pages"
-                  type="number"
-                  inputMode="numeric"
+                  value={pages}
                   min={1}
                   max={METERED_LIMITS.maxPages}
-                  value={pages}
-                  onChange={(event) => {
-                    const next = Math.round(Number(event.target.value) || 1);
-                    setPages(Math.max(1, Math.min(METERED_LIMITS.maxPages, next)));
-                  }}
-                  className="w-24 text-center text-[15px] font-bold tabular"
+                  emptyFallback={1}
+                  onValueChange={(next) => setPages(Math.max(1, Math.round(next ?? 1)))}
+                  align="center"
+                  className="w-24 text-[15px] font-bold"
                 />
                 <div className="flex flex-wrap gap-1">
                   {[1, 5, 10, 50, 100].map((quick) => (

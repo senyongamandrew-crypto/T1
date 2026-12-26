@@ -24,6 +24,7 @@ import type { LedgersData } from "./use-ledgers-data";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { StatCard } from "@/components/shared/stat-card";
 import {
   Dialog,
@@ -354,14 +355,14 @@ function ExpenseDialog({
         </div>
 
         <div className="space-y-2">
-          <Input
-            type="number"
-            inputMode="numeric"
+          <NumericInput
+            value={amount === "" ? null : Number(amount)}
             min={1}
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            emptyFallback={1}
+            onValueChange={(next) => setAmount(next == null ? "" : String(next))}
             placeholder={t("led.expAmount")}
-            className="h-12 text-center font-display text-[19px] font-bold tabular"
+            align="center"
+            className="h-12 font-display text-[19px] font-bold"
           />
           <Input
             value={description}

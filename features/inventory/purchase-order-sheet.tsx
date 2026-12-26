@@ -34,6 +34,7 @@ import type { InventoryData, InventoryRow } from "./use-inventory-data";
 import type { ProductSellingUnit, PurchaseOrderChannel, PurchaseOrderItem } from "@/types/domain";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
@@ -428,22 +429,21 @@ export function PurchaseOrderSheet({
 
                       {on && (
                         <div className="mt-1.5 flex items-center gap-1.5 pl-[52px]">
-                          <Input
-                            type="number"
-                            inputMode="numeric"
+                          <NumericInput
+                            value={pick?.qty ?? null}
                             min={0}
-                            value={pick?.qty ?? ""}
+                            emptyFallback={0}
                             aria-label={`${t("inv.quantity")} — ${row.product.name}`}
-                            onChange={(e) =>
+                            onValueChange={(next) =>
                               setPicked((prev) => ({
                                 ...prev,
                                 [row.product.id]: {
                                   unit_id: prev[row.product.id]?.unit_id ?? "",
-                                  qty: Number(e.target.value),
+                                  qty: next ?? 0,
                                 },
                               }))
                             }
-                            className="h-9 w-16 shrink-0 text-center text-[12px] tabular"
+                            className="h-9 w-16 shrink-0 px-1 text-center text-[12px]"
                           />
                           {rungs.length > 1 ? (
                             <select
