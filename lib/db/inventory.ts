@@ -242,14 +242,23 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
   /** Pack price changes that ride with this delivery. */
   const pricedUnits: ProductSellingUnit[] = [];
   const pricedProducts: Product[] = [];
+  /**
+   * Levels written by *earlier lines of this same delivery*. Two lines of one
+   * product (a crate of bottles and a loose dozen, say) must add up; reading the
+   * shelf again for the second line would start from the pre-delivery count and
+   * silently swallow the first.
+   */
+  const pendingLevels = new Map<string, StockLevel>();
   let totalCost = 0;
   let itemsReceived = 0;
 
   for (const line of lines) {
-    const level = await db.stock_levels
-      .where("[branch_id+product_id]")
-      .equals([ctx.branch_id, line.product.id])
-      .first();
+    const level =
+      pendingLevels.get(line.product.id) ??
+      (await db.stock_levels
+        .where("[branch_id+product_id]")
+        .equals([ctx.branch_id, line.product.id])
+        .first());
     const current = level?.quantity ?? 0;
     const currentCostMicros =
       level?.avg_cost_per_base_unit != null
@@ -309,7 +318,7 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
       }),
     );
 
-    levels.push({
+    const nextLevel: StockLevel = {
       id: level?.id ?? `sl_${ctx.branch_id}_${line.product.id}`,
       business_id: ctx.business_id,
       branch_id: ctx.branch_id,
@@ -320,7 +329,9 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
       avg_cost_per_base_unit: round4(weighted.avgCostMicros / COST_SCALE),
       updated_at: at,
       sync_status: "pending",
-    });
+    };
+    levels.push(nextLevel);
+    pendingLevels.set(line.product.id, nextLevel);
 
     // A delivery is its own batch: its own cost, its own expiry date. This is
     // what lets the shop write off the oldest milk without touching the crate

@@ -21,6 +21,23 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { indexedDB, IDBKeyRange } from "fake-indexeddb";
 
+import type { Product, ProductSellingUnit } from "../types/domain";
+
+/** A product as the stock screen holds it: the row plus its live packs. */
+type Shelf = Product & {
+  units: ProductSellingUnit[];
+  sell_unit: ProductSellingUnit | null;
+  /** What the till treats as the shelf count (the stock level). */
+  base_stock: number;
+};
+
+/** `findSaleMatch` over a shelf row, with the pack type spelled out. */
+async function match(barcode: string, productId: string) {
+  const { findSaleMatch } = await import("../lib/inventory/barcode.ts");
+  const shelf = await scannable(productId);
+  return findSaleMatch<Shelf, ProductSellingUnit>([shelf], barcode);
+}
+
 (globalThis as unknown as { indexedDB: unknown }).indexedDB = indexedDB;
 (globalThis as unknown as { IDBKeyRange: unknown }).IDBKeyRange = IDBKeyRange;
 (globalThis as unknown as { window: unknown }).window = globalThis;
@@ -109,12 +126,18 @@ async function shop() {
 }
 
 /** What the stock screen holds: the product plus its live packs. */
-async function scannable(productId: string) {
+async function scannable(productId: string): Promise<Shelf> {
   const { getDb } = await import("../lib/db/index.ts");
   const db = getDb();
   const product = await db.products.get(productId);
   const units = await db.product_units.where("product_id").equals(productId).toArray();
-  return { ...product!, units, sell_unit: units.find((u) => u.is_default_sale_unit) ?? null };
+  const level = await db.stock_levels.where("product_id").equals(productId).first();
+  return {
+    ...product!,
+    units,
+    sell_unit: units.find((u) => u.is_default_sale_unit) ?? null,
+    base_stock: level?.quantity ?? 0,
+  };
 }
 
 test("the carton sticker opens the carton, the bottle sticker the bottle", async () => {
@@ -122,15 +145,19 @@ test("the carton sticker opens the carton, the bottle sticker the bottle", async
   const { oner } = await shop();
   const product = await scannable(oner.productId);
 
-  const carton = findSaleMatch([product], ` ${CARTON} `);
+  const carton = findSaleMatch<Shelf, ProductSellingUnit>([product], ` ${CARTON} `);
   assert.equal(carton?.product.id, oner.productId);
   assert.equal(carton?.unit?.base_unit_multiplier, 24);
 
-  const bottle = findSaleMatch([product], BOTTLE);
+  const bottle = findSaleMatch<Shelf, ProductSellingUnit>([product], BOTTLE);
   assert.equal(bottle?.unit?.base_unit_multiplier, 1);
   assert.equal(bottle?.unit?.barcode, BOTTLE, "the leading zero survived the database");
 
-  assert.equal(findSaleMatch([product], "12345678905"), null, "a dropped zero is a different label");
+  assert.equal(
+    findSaleMatch<Shelf, ProductSellingUnit>([product], "12345678905"),
+    null,
+    "a dropped zero is a different label",
+  );
 });
 
 test("Quick Restock: 24 bottles in, weighted cost blended, price raised atomically", async () => {
@@ -141,7 +168,7 @@ test("Quick Restock: 24 bottles in, weighted cost blended, price raised atomical
   const db = getDb();
 
   const product = await scannable(oner.productId);
-  const hit = findSaleMatch([product], CARTON);
+  const hit = findSaleMatch<Shelf, ProductSellingUnit>([product], CARTON);
   assert.ok(hit?.unit);
 
   const receipt = await receiveStock({
@@ -212,7 +239,7 @@ test("a delivery on the default pack moves the price the till opens on", async (
   const db = getDb();
 
   const product = await scannable(oner.productId);
-  const hit = findSaleMatch([product], BOTTLE);
+  const hit = findSaleMatch<Shelf, ProductSellingUnit>([product], BOTTLE);
   await receiveStock({
     ctx,
     supplierId: null,
@@ -240,7 +267,11 @@ test("the till prices from the fresh shelf: bottle 1 600, carton 36 000", async 
   const { addToCart } = await import("../lib/pos/cart.ts");
   const { oner, ctx } = await shop();
 
+  // One delivery, two lines of the same product: a carton and a loose bottle.
+  // They must add up (6 + 24 + 1), not overwrite each other.
   const before = await scannable(oner.productId);
+  const cartonBefore = await match(CARTON, oner.productId);
+  const bottleBefore = await match(BOTTLE, oner.productId);
   await receiveStock({
     ctx,
     supplierId: null,
@@ -248,7 +279,7 @@ test("the till prices from the fresh shelf: bottle 1 600, carton 36 000", async 
       {
         product: before,
         quantity: 1,
-        unit: findSaleMatch([before], CARTON)!.unit,
+        unit: cartonBefore!.unit,
         unitCost: 30_000,
         lineTotal: 30_000,
         retailPrice: 36_000,
@@ -256,7 +287,7 @@ test("the till prices from the fresh shelf: bottle 1 600, carton 36 000", async 
       {
         product: before,
         quantity: 1,
-        unit: findSaleMatch([before], BOTTLE)!.unit,
+        unit: bottleBefore!.unit,
         unitCost: 1_100,
         lineTotal: 1_100,
         retailPrice: 1_600,
@@ -265,8 +296,9 @@ test("the till prices from the fresh shelf: bottle 1 600, carton 36 000", async 
   });
 
   const after = await scannable(oner.productId);
-  const bottleHit = findSaleMatch([after], BOTTLE)!;
-  const cartonHit = findSaleMatch([after], CARTON)!;
+  assert.equal(after.base_stock, 6 + 24 + 1, "both lines of one delivery reached the shelf");
+  const bottleHit = (await match(BOTTLE, oner.productId))!;
+  const cartonHit = (await match(CARTON, oner.productId))!;
 
   const one = addToCart({ lines: [], product: after, unit: bottleHit.unit });
   assert.equal(one.lines[0].unitPrice, 1_600);
