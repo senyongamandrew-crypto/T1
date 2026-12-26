@@ -41,6 +41,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { NumericInput } from "@/components/ui/numeric-input";
+import { BarcodeScanButton } from "@/components/shared/barcode-scanner";
+import { findSaleMatch } from "@/lib/inventory/barcode";
 import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
@@ -87,11 +89,18 @@ export function IntakeSheet({
   onOpenChange,
   data,
   initialProduct = null,
+  onAddToCatalogue,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   data: InventoryData;
   initialProduct?: InventoryRow | null;
+  /**
+   * A barcode on the lorry that the catalogue does not have yet. The parent opens
+   * Add Product **over** this sheet, so the invoice being typed is not thrown
+   * away by a stray bottle of a new brand.
+   */
+  onAddToCatalogue?: (barcode: string) => void;
 }) {
   const { t } = useI18n();
   const { staff, role, business, branch, requirePermission } = useSession();
@@ -233,6 +242,53 @@ export function IntakeSheet({
     setLines((prev) => [...prev, lineFor(row.product, 1)]);
     if (!supplierId && row.product.supplier_id) setSupplierId(row.product.supplier_id);
     setQuery("");
+  };
+
+  /**
+   * One beep, one line. A delivery is a row of items on a shelf, not one product:
+   * scanning the same carton twice bumps the count instead of adding a second
+   * line, and scanning something new adds it — the invoice total re-prices itself
+   * from the ladder as it goes.
+   */
+  const scanIntoDelivery = (code: string) => {
+    const scannable: Array<
+      Product & { units: ProductSellingUnit[]; sell_unit: ProductSellingUnit | null }
+    > = data.rows.map((row) => {
+      const units = (data.unitsByProduct.get(row.product.id) ?? []).filter((u) => u.is_active);
+      return {
+        ...row.product,
+        units,
+        sell_unit: units.find((u) => u.is_default_sale_unit) ?? units[0] ?? null,
+      };
+    });
+    const hit = findSaleMatch<
+      Product & { units: ProductSellingUnit[]; sell_unit: ProductSellingUnit | null },
+      ProductSellingUnit
+    >(scannable, code);
+    if (!hit) {
+      toast.error(t("scan.notFound"), {
+        description: code,
+        action: onAddToCatalogue
+          ? { label: t("scan.addToStock"), onClick: () => onAddToCatalogue(code) }
+          : undefined,
+      });
+      return false;
+    }
+    setLines((prev) => {
+      const existing = prev.find((line) => line.product.id === hit.product.id);
+      if (existing) {
+        return prev.map((line) =>
+          line.key === existing.key ? { ...line, quantity: line.quantity + 1 } : line,
+        );
+      }
+      const row = data.rows.find((r) => r.product.id === hit.product.id);
+      if (!row) return prev;
+      const line = lineFor(row.product, 1);
+      return [...prev, { ...line, unit: hit.unit ?? line.unit }];
+    });
+    if (!supplierId && hit.product.supplier_id) setSupplierId(hit.product.supplier_id);
+    toast.success(`+1 · ${hit.product.name}`, { description: hit.unit?.unit_name ?? code });
+    return true;
   };
 
   const patch = (key: string, next: Partial<Line>) => {
@@ -497,14 +553,31 @@ export function IntakeSheet({
 
           {/* product picker -------------------------------------------- */}
           <div>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={t("inv.searchProducts")}
-                className="pl-9"
-                inputMode="search"
+            <div className="flex items-stretch gap-1.5">
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={t("inv.searchProducts")}
+                  className="pl-9"
+                  inputMode="search"
+                />
+              </div>
+              {/* Multi-scan: the lorry is a queue, so the camera stays open. */}
+              <BarcodeScanButton
+                variant="outline"
+                className="h-11 shrink-0 px-2.5"
+                label={t("inv.scanReceive")}
+                title={t("scan.stockTitle")}
+                hint={t("scan.stockHint")}
+                continuous
+                manualLabel={t("scan.manual")}
+                manualAddLabel={t("scan.manualAdd")}
+                manualPlaceholder={t("scan.manualPlaceholder")}
+                torchLabel={t("scan.torch")}
+                cameraDeniedLabel={t("scan.cameraDenied")}
+                onScan={scanIntoDelivery}
               />
             </div>
             <div className="mt-2 max-h-[150px] overflow-y-auto rounded-lg border">

@@ -17,7 +17,7 @@
  */
 
 import * as React from "react";
-import { Check, Package, Plus, Trash2 } from "lucide-react";
+import { Check, Package, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { platformErrorText } from "@/lib/platform/messages";
 import { useI18n } from "@/lib/i18n/provider";
@@ -68,6 +68,8 @@ import type {
   ServingPrice,
 } from "@/types/domain";
 import { Button } from "@/components/ui/button";
+import { BarcodeScanButton } from "@/components/shared/barcode-scanner";
+import { barcodeOwner, normaliseBarcode } from "@/lib/inventory/barcode";
 import { Input } from "@/components/ui/input";
 import { NumericInput } from "@/components/ui/numeric-input";
 import {
@@ -133,11 +135,28 @@ export function ProductSheet({
   onOpenChange,
   data,
   productId = null,
+  initialBarcode = null,
+  lockBarcode = false,
+  onSaved,
+  onExistingBarcode,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   data: InventoryData;
   productId?: string | null;
+  /**
+   * A barcode read by the scanner moments before this sheet opened. It is filled
+   * in and locked, because the label is on the carton in the owner's hand — the
+   * only reason to type it again is a misread, and retyping a 13-digit sticker is
+   * how a digit gets lost.
+   */
+  initialBarcode?: string | null;
+  /** Start locked (a scan); `false` for a product typed in by hand. */
+  lockBarcode?: boolean;
+  /** The product was written — the scan flow uses this to re-open the camera. */
+  onSaved?: (result: { productId: string; barcode: string | null }) => void;
+  /** The barcode typed here already belongs to another product. */
+  onExistingBarcode?: (barcode: string) => void;
 }) {
   const { t } = useI18n();
   const { staff, role, business, branch, requirePermission } = useSession();
@@ -150,6 +169,14 @@ export function ProductSheet({
 
   const [name, setName] = React.useState("");
   const [sku, setSku] = React.useState("");
+  /**
+   * The sticker on the pack the till opens on. It is stored on that rung of the
+   * ladder (`product_units.barcode`) — the same field the till searches — never
+   * on the product, so a carton and a bottle can carry their own labels.
+   */
+  const [barcode, setBarcode] = React.useState("");
+  const [barcodeLocked, setBarcodeLocked] = React.useState(lockBarcode);
+  const nameRef = React.useRef<HTMLInputElement | null>(null);
   const [categoryId, setCategoryId] = React.useState("");
   const [supplierId, setSupplierId] = React.useState("");
   const [preset, setPreset] = React.useState<UnitPresetCode>("piece_pack_carton");
@@ -309,6 +336,10 @@ export function ProductSheet({
       const rows = startRows.length > 0 ? startRows : shape.rows.slice(0, 1);
       setName("");
       setSku("");
+      // A scanned sticker arrives already filled and locked; the cursor belongs
+      // on the name, because that is the only thing the scanner cannot know.
+      setBarcode(normaliseBarcode(initialBarcode));
+      setBarcodeLocked(lockBarcode && normaliseBarcode(initialBarcode).length > 0);
       setCategoryId(firstCategoryRef.current);
       setSupplierId("");
       setPreset("piece_pack_carton");
@@ -355,6 +386,10 @@ export function ProductSheet({
       }
       setName(product.name);
       setSku(product.sku);
+      // The barcode lives on the pack the till opens on.
+      const defaultUnit = draft.units.find((u) => u.is_default_sale_unit) ?? draft.units[0];
+      setBarcode(normaliseBarcode(defaultUnit?.barcode ?? product.barcode));
+      setBarcodeLocked(lockBarcode && Boolean(defaultUnit?.barcode ?? product.barcode));
       setCategoryId(product.category_id ?? "");
       setSupplierId(product.supplier_id ?? "");
       setBaseUnit(product.base_unit);
@@ -609,7 +644,32 @@ export function ProductSheet({
       return;
     }
 
-    const units: UnitDraft[] = rungs.map((r) => ({
+    /**
+     * The sticker goes on the pack the till opens on — the default rung. It is
+     * stored on `product_units.barcode`, the one field the till searches, and it
+     * is compared as a trimmed string: a 13-digit label that starts with 0 must
+     * survive the round trip.
+     */
+    const cleanBarcode = normaliseBarcode(barcode) || null;
+    if (cleanBarcode) {
+      const taken = barcodeOwner(
+        [...data.unitsByProduct.values()].flat(),
+        cleanBarcode,
+        productId,
+      );
+      if (taken) {
+        const owner = data.rows.find((row) => row.product.id === taken.product_id);
+        toast.error(t("qr.duplicate", { name: owner?.product.name ?? "…" }), {
+          action: onExistingBarcode
+            ? { label: t("qr.openExisting"), onClick: () => onExistingBarcode(cleanBarcode) }
+            : undefined,
+        });
+        return;
+      }
+    }
+    const defaultRungIndex = Math.max(0, rungs.findIndex((r) => r.is_default_sale_unit));
+
+    const units: UnitDraft[] = rungs.map((r, index) => ({
       id: r.id,
       unit_name: r.unit_name,
       base_unit_multiplier: Math.round(r.base_unit_multiplier),
@@ -622,7 +682,10 @@ export function ProductSheet({
         r.wholesale_price != null && Number(r.wholesale_price) > 0
           ? Math.max(1, Math.round(Number(r.wholesale_min_qty) || 1))
           : null,
-      barcode: r.barcode?.trim() || null,
+      // The edited field owns the default rung's sticker; every other rung keeps
+      // whatever barcode it already had (a carton's own label).
+      barcode:
+        index === defaultRungIndex ? cleanBarcode : normaliseBarcode(r.barcode) || null,
       is_default_sale_unit: r.is_default_sale_unit,
     }));
 
@@ -721,8 +784,9 @@ export function ProductSheet({
         }
       }
       toast.success(t("prod.saved", { name: name.trim() }), {
-        description: ugxPlain(Number(openingCost) || 0),
+        description: cleanBarcode ? `${cleanBarcode} · ${ugxPlain(Number(openingCost) || 0)}` : ugxPlain(Number(openingCost) || 0),
       });
+      onSaved?.({ productId: saved.productId, barcode: cleanBarcode });
       onOpenChange(false);
     } catch (err) {
       toast.error(
@@ -735,6 +799,13 @@ export function ProductSheet({
       setBusy(false);
     }
   };
+
+  // A sheet opened from a scan puts the cursor on the name, ready to type.
+  React.useEffect(() => {
+    if (!open || !initialBarcode) return;
+    const timer = window.setTimeout(() => nameRef.current?.focus(), 120);
+    return () => window.clearTimeout(timer);
+  }, [open, initialBarcode]);
 
   const ladderValid =
     rungs.length > 0 &&
@@ -778,11 +849,74 @@ export function ProductSheet({
                 {t("prod.name")}
               </span>
               <Input
+                ref={nameRef}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={t("prod.namePlaceholder")}
               />
             </label>
+            <div className="block sm:col-span-2">
+              <label
+                htmlFor="prod-barcode"
+                className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground"
+              >
+                {t("prod.barcode")}
+              </label>
+              <div className="flex items-stretch gap-1.5">
+                <div className="relative min-w-0 flex-1">
+                  <Input
+                    id="prod-barcode"
+                    value={barcode}
+                    onChange={(event) => setBarcode(normaliseBarcode(event.target.value))}
+                    readOnly={barcodeLocked}
+                    placeholder="6001234500011"
+                    // Not `numeric`: a Code 128 shelf label may be `HAX-0001`,
+                    // and a barcode is an identifier, never a number.
+                    autoComplete="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    enterKeyHint="done"
+                    aria-describedby="prod-barcode-hint"
+                    className={cn(
+                      "h-11 font-mono text-[13px] tabular",
+                      barcodeLocked && "bg-muted pr-10",
+                    )}
+                  />
+                  {barcodeLocked ? (
+                    <button
+                      type="button"
+                      onClick={() => setBarcodeLocked(false)}
+                      title={t("prod.barcodeEdit")}
+                      aria-label={t("prod.barcodeEdit")}
+                      className="absolute right-1 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground"
+                    >
+                      <Pencil className="size-3.5" />
+                    </button>
+                  ) : null}
+                </div>
+                <BarcodeScanButton
+                  variant="outline"
+                  className="h-11 shrink-0 px-2.5"
+                  label={t("scan.title")}
+                  title={t("scan.stockTitle")}
+                  hint={t("scan.stockHint")}
+                  manualLabel={t("scan.manual")}
+                  manualAddLabel={t("scan.manualAdd")}
+                  manualPlaceholder={t("scan.manualPlaceholder")}
+                  torchLabel={t("scan.torch")}
+                  cameraDeniedLabel={t("scan.cameraDenied")}
+                  onScan={(code) => {
+                    setBarcode(normaliseBarcode(code));
+                    setBarcodeLocked(true);
+                    return true;
+                  }}
+                />
+              </div>
+              <p id="prod-barcode-hint" className="mt-1 text-[10px] leading-snug text-muted-foreground">
+                {barcodeLocked ? t("prod.barcodeLocked") : t("prod.barcodeHint")}
+                {editing && sku ? ` · SKU ${sku}` : ""}
+              </p>
+            </div>
             <label className="block">
               <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
                 {t("prod.category")}

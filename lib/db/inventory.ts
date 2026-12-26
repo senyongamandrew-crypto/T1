@@ -146,6 +146,16 @@ export type RestockLine = {
   expiryDate?: string | null;
   /** The supplier's lot number for THIS line, when it differs per product. */
   batchNumber?: string | null;
+  /**
+   * A new shelf price for the pack received, in UGX — set when the scan sheet
+   * says "the supplier raised his price, so I raised mine".
+   *
+   * It is written **inside the same transaction** as the stock movement, because
+   * a price that lands without its stock (or stock without the price the shop
+   * was shown) is a receipt the owner cannot reproduce. The product's own
+   * `sell_price` follows when this pack is the one the till opens on.
+   */
+  retailPrice?: number | null;
 };
 
 export type ReceiveStockInput = {
@@ -229,6 +239,9 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
   const movements: StockMovement[] = [];
   const levels: StockLevel[] = [];
   const batches: StockBatch[] = [];
+  /** Pack price changes that ride with this delivery. */
+  const pricedUnits: ProductSellingUnit[] = [];
+  const pricedProducts: Product[] = [];
   let totalCost = 0;
   let itemsReceived = 0;
 
@@ -338,6 +351,30 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
       deleted_at: null,
       last_device_id: null,
     });
+
+    // The price the shop typed on the scan sheet is part of the same write.
+    if (line.retailPrice != null && unit && Number.isFinite(line.retailPrice)) {
+      const retailPrice = Math.max(0, Math.round(line.retailPrice));
+      if (retailPrice !== unit.retail_price) {
+        const priced: ProductSellingUnit = {
+          ...unit,
+          retail_price: retailPrice,
+          sync_status: "pending",
+          version: (unit.version ?? 1) + 1,
+          updated_at: at,
+        };
+        pricedUnits.push(priced);
+        if (unit.is_default_sale_unit) {
+          pricedProducts.push({
+            ...line.product,
+            sell_price: retailPrice,
+            sync_status: "pending",
+            version: (line.product.version ?? 1) + 1,
+            updated_at: at,
+          });
+        }
+      }
+    }
   }
 
   const receiptNo = `GRN-${at.slice(2, 10).replace(/-/g, "")}-${String(
@@ -433,16 +470,30 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
 
   await db.transaction(
     "rw",
-    [db.stock_levels, db.stock_batches, db.stock_movements, db.audit_logs, db.outbox, db.expenses, db.payments],
+    [
+      db.stock_levels,
+      db.stock_batches,
+      db.stock_movements,
+      db.audit_logs,
+      db.outbox,
+      db.expenses,
+      db.payments,
+      db.product_units,
+      db.products,
+    ],
     async () => {
       await db.stock_levels.bulkPut(levels);
       await db.stock_batches.bulkPut(batches);
       await db.stock_movements.bulkPut(movements);
+      if (pricedUnits.length > 0) await db.product_units.bulkPut(pricedUnits);
+      if (pricedProducts.length > 0) await db.products.bulkPut(pricedProducts);
       await db.audit_logs.put(audit);
       await db.outbox.bulkAdd([
         ...movements.map((m) => outbox(ctx.business_id, "stock_movements", m.id, m)),
         ...levels.map((l) => outbox(ctx.business_id, "stock_levels", l.id, l)),
         ...batches.map((b) => outbox(ctx.business_id, "stock_batches", b.id, b)),
+        ...pricedUnits.map((u) => outbox(ctx.business_id, "product_units", u.id, u)),
+        ...pricedProducts.map((p) => outbox(ctx.business_id, "products", p.id, p)),
       ]);
       if (expense) {
         await db.expenses.put(expense);

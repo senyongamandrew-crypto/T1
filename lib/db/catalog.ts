@@ -25,6 +25,7 @@ import { newId } from "@/lib/utils";
 import { can } from "@/lib/rbac";
 import { COST_SCALE } from "@/lib/inventory/units";
 import { packLabelForSave, packName, piecesProblem, retailForPack, safePieces } from "@/lib/inventory/packs";
+import { barcodeKey } from "@/lib/inventory/barcode";
 import { normaliseServingPrices } from "@/lib/pos/serving";
 import { normaliseDepositUgx } from "@/lib/pos/deposits";
 import type {
@@ -256,9 +257,11 @@ async function assertBarcodesFree(
   units: UnitDraft[],
 ): Promise<void> {
   const db = getDb();
+  // Compared through the same normalisation the scanner uses, so " 00123 " and
+  // "00123" are one sticker — and a leading zero is never dropped by a number.
   const wanted = units
-    .map((u) => u.barcode?.trim())
-    .filter((b): b is string => !!b);
+    .map((u) => barcodeKey(u.barcode))
+    .filter((key) => key.length > 0);
   if (wanted.length === 0) return;
   if (new Set(wanted).size !== wanted.length) {
     throw new CatalogError("barcode", "Two package sizes cannot share one barcode.");
@@ -266,9 +269,18 @@ async function assertBarcodesFree(
   const clash = await db.product_units
     .where("business_id")
     .equals(businessId)
-    .filter((u) => !!u.barcode && wanted.includes(u.barcode) && u.product_id !== productId)
+    .filter((u) => u.product_id !== productId && wanted.includes(barcodeKey(u.barcode)))
     .first();
   if (clash) {
+    throw new CatalogError("barcode", `That barcode already belongs to another product.`);
+  }
+  // A product may also carry a barcode of its own (older imports put it there).
+  const productClash = await db.products
+    .where("business_id")
+    .equals(businessId)
+    .filter((p) => p.id !== productId && wanted.includes(barcodeKey(p.barcode)))
+    .first();
+  if (productClash) {
     throw new CatalogError("barcode", `That barcode already belongs to another product.`);
   }
 }
