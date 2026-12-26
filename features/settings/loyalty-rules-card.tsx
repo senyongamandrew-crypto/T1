@@ -22,7 +22,6 @@ import { getDb } from "@/lib/db";
 import { ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { platformErrorText } from "@/lib/platform/messages";
