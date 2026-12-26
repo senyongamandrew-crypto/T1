@@ -23,7 +23,7 @@ import { ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input, Label } from "@/components/ui/input";
+import { Label } from "@/components/ui/input";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { EmptyState } from "@/components/shared/bits";
 import {
