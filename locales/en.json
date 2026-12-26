@@ -1388,6 +1388,7 @@
   "pos.buyerName": "Buyer name",
   "pos.buyerPhone": "Buyer phone",
   "pos.cartLines": "{count} items",
+  "pos.quantity": "Quantity",
   "pos.change": "Change",
   "pos.charge": "Charge {amount}",
   "pos.clear": "Clear",

@@ -33,7 +33,15 @@ import {
 import type { CompletedSale } from "@/lib/db/pos";
 import type { EscrowTransaction, ProductSellingUnit, ServingCondition } from "@/types/domain";
 import { priceForCondition } from "@/lib/pos/serving";
-import { addJobToCart, addToCart, removeLine, stepLine, cartBaseQty, multiplierOf } from "@/lib/pos/cart";
+import {
+  addJobToCart,
+  addToCart,
+  cartBaseQty,
+  multiplierOf,
+  removeLine,
+  setLineQuantity,
+  stepLine,
+} from "@/lib/pos/cart";
 import { usePosData } from "./use-pos-data";
 import { ProductBrowser } from "./product-grid";
 import { CartPanel, cartTotals, type CartLine } from "./cart-panel";
@@ -220,6 +228,8 @@ export function PosScreen() {
   const inc = (key: string) =>
     setLines((prev) => stepLine(prev, key, 1));
   const dec = (key: string) => setLines((prev) => stepLine(prev, key, -1));
+  const setQuantity = (key: string, quantity: number) =>
+    setLines((prev) => setLineQuantity(prev, key, quantity));
   const remove = (key: string) => setLines((prev) => removeLine(prev, key));
 
   /**
@@ -480,6 +490,7 @@ export function PosScreen() {
               lines={lines}
               onInc={inc}
               onDec={dec}
+              onQuantity={setQuantity}
               onRemove={remove}
               onCharge={() => setCheckoutOpen(true)}
               onClear={() => {
@@ -573,6 +584,7 @@ export function PosScreen() {
             lines={lines}
             onInc={inc}
             onDec={dec}
+            onQuantity={setQuantity}
             onRemove={remove}
             onCharge={() => {
               setCartOpen(false);

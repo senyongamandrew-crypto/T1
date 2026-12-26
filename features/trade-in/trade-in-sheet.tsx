@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { EmptyState } from "@/components/shared/bits";
 import {
   Dialog,
@@ -240,12 +241,13 @@ export function TradeInSheet({
                 <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
                   {t("tradeIn.battery")}
                 </span>
-                <Input
-                  value={battery}
-                  onChange={(e) => setBattery(e.target.value)}
-                  inputMode="numeric"
+                <NumericInput
+                  value={battery === "" ? null : Number(battery)}
+                  min={0}
+                  max={100}
+                  onValueChange={(next) => setBattery(next == null ? "" : String(next))}
                   placeholder="88"
-                  className="h-10 tabular"
+                  className="h-10"
                 />
               </Label>
               <Label className="block">

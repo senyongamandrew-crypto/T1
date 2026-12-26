@@ -37,6 +37,7 @@ import {
 } from "@/lib/inventory/packs";
 import { ugxExact } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { useI18n } from "@/lib/i18n/provider";
 
 /**
@@ -280,23 +281,23 @@ export function PackEditor({
   );
 
   const piecesField = (
-    <input
+    /* One box for the pack size, shared with every other number in the app: the
+       draft stays a string so "2" -> "24" types cleanly, and the size is only
+       judged by `piecesProblem` when the owner finishes. */
+    <NumericInput
       id={`${id}-pieces`}
-      type="text"
-      inputMode="numeric"
-      pattern="[0-9]*"
-      autoComplete="off"
-      enterKeyHint="done"
       aria-label={t("pack.pieces")}
-      value={value.pieces}
-      onChange={(e) => typePieces(e.target.value)}
+      value={value.pieces === "" ? null : Number(value.pieces)}
+      onValueChange={(next) => typePieces(next == null ? "" : String(next))}
+      min={1}
+      emptyFallback={null}
       disabled={disabled}
       placeholder="24"
       aria-invalid={showError && error ? true : undefined}
+      align="center"
       className={cn(
-        "h-11 w-full rounded-lg border bg-field px-2 text-center text-[14px] font-bold tabular text-foreground",
-        "focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25",
-        showError && error ? "border-destructive" : "border-input",
+        "h-11 text-[14px] font-bold",
+        showError && error ? "!border-destructive" : "",
       )}
     />
   );

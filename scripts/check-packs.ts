@@ -128,10 +128,16 @@ ok("the pack label offers the known names as a datalist", /<datalist/.test(edito
 section("Typing the pieces");
 
 ok(
-  "the pieces box is a text field with a numeric keypad",
-  /inputMode="numeric"/.test(editor) && /type="text"/.test(editor) && !/type="number"[\s\S]{0,200}pieces/.test(editor),
+  "the pieces box is the shared numeric field, not its own <input>",
+  /import \{ NumericInput \} from "@\/components\/ui\/numeric-input"/.test(editor) &&
+    /<NumericInput[\s\S]{0,200}pieces/.test(editor) &&
+    !/type="number"[\s\S]{0,200}pieces/.test(editor),
 );
-ok("digits only are kept while typing", /replace\(\/\[\^\\d\]\/g, ""\)/.test(editor));
+ok(
+  "digits only are kept while typing",
+  /replace\(\/\[\^\\d\]\/g, ""\)/.test(editor) ||
+    /sanitizeNumeric/.test(read("components/ui/numeric-input.tsx")),
+);
 ok(
   "empty and zero are refused with a message, not a silent 1",
   /piecesProblem/.test(editor) && /packError/.test(editor) && /role="alert"/.test(editor),

@@ -24,6 +24,7 @@ import { toast } from "sonner";
 import { LogoPicker } from "@/components/shared/logo-picker";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
@@ -614,24 +615,27 @@ function StepStock({
                 <label className="sr-only" htmlFor={`qty-${index}`}>
                   {t("ob.qty")}
                 </label>
-                <input
+                <NumericInput
                   id={`qty-${index}`}
                   value={item.qty ?? 0}
-                  onChange={(e) => updateItem(index, { qty: Math.max(0, Number(e.target.value) || 0) })}
-                  inputMode="numeric"
-                  className="h-8 w-10 rounded-md border bg-background text-center text-[11px] tabular"
+                  min={0}
+                  max={9999}
+                  emptyFallback={0}
+                  onValueChange={(next) => updateItem(index, { qty: next ?? 0 })}
+                  align="center"
+                  className="h-8 w-10 px-1 text-[11px]"
                 />
                 <label className="sr-only" htmlFor={`price-${index}`}>
                   {t("ob.sellPrice")}
                 </label>
-                <input
+                <NumericInput
                   id={`price-${index}`}
                   value={item.sell}
-                  onChange={(e) =>
-                    updateItem(index, { sell: Math.max(0, Math.round(Number(e.target.value) || 0)) })
-                  }
-                  inputMode="numeric"
-                  className="h-8 w-[68px] rounded-md border bg-background px-1 text-right text-[11px] tabular"
+                  min={0}
+                  emptyFallback={0}
+                  onValueChange={(next) => updateItem(index, { sell: next ?? 0 })}
+                  align="right"
+                  className="h-8 w-[68px] px-1 text-[11px]"
                 />
                 <button
                   type="button"

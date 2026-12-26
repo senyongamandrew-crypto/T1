@@ -17,6 +17,7 @@ import { ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import {
   Dialog,
   DialogContent,
@@ -484,14 +485,17 @@ export function CheckoutDialog({
                           <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[9.5px] font-bold uppercase text-muted-foreground">
                             UGX
                           </span>
-                          <Input
-                            inputMode="numeric"
-                            value={value ? Number(parseAmount(value)).toLocaleString("en-UG") : ""}
-                            onChange={(e) => setAmount(method, e.target.value)}
+                          {/* Cash tendered is typed, not coerced: empty the box,
+                              then type what the customer handed over. */}
+                          <NumericInput
+                            value={value ? parseAmount(value) : null}
+                            min={0}
+                            emptyFallback={0}
+                            onValueChange={(next) => setAmount(method, next == null ? "" : String(next))}
                             placeholder={railsPaused ? t("pos.railsPaused") : "0"}
                             aria-label={labels.payment(method)}
                             disabled={railsPaused}
-                            className="h-11 pl-9 text-[13px] font-semibold tabular"
+                            className="h-11 pl-9 text-[13px] font-semibold"
                           />
                         </div>
                         <button

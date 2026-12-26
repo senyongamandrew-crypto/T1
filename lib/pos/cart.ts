@@ -237,6 +237,39 @@ export function addJobToCart<P extends SellableProduct>(args: {
   ];
 }
 
+/**
+ * Type a quantity straight into the cart instead of tapping −/+.
+ *
+ * The tills reported the same trap as every other number box: clamp inside the
+ * keystroke and "24" typed over "1" becomes "124". This takes the settled
+ * number, so the field itself may be empty until the cashier finishes typing.
+ * A typed count obeys the shelf exactly like a tapped one, and 0 drops the line.
+ */
+export function setLineQuantity<P extends SellableProduct>(
+  lines: CartLine<P>[],
+  key: string,
+  quantity: number,
+): CartLine<P>[] {
+  const wanted = Math.max(0, Math.round(Number.isFinite(quantity) ? quantity : 0));
+  return lines
+    .map((line) => {
+      if (line.key !== key) return line;
+      // A job is one sale of one price; typing a count cannot clone it.
+      if (line.job) return line;
+      let next = wanted;
+      if (next > 0 && line.product.track_stock) {
+        const promised = cartBaseQty(
+          lines.filter((row) => row.key !== key),
+          line.product.id,
+        );
+        const room = Math.floor((line.product.base_stock - promised) / multiplierOf(line.unit));
+        next = Math.min(next, Math.max(0, room));
+      }
+      return { ...line, quantity: next };
+    })
+    .filter((line) => line.quantity > 0);
+}
+
 export function stepLine<P extends SellableProduct>(
   lines: CartLine<P>[],
   key: string,

@@ -89,7 +89,27 @@ if (openMath) {
   console.log(`  ebanja issued   UGX ${openMath.creditIssued.toLocaleString()}`);
   console.log(`  unaccounted gap UGX ${openMath.gap.toLocaleString()}`);
   console.log(`  units sold      ${openMath.unitsSold}`);
-  ok("open shift has trading in it", openMath.salesCount > 0);
+  /*
+   * The seeded day starts at 09:00. Run this clock before then and the open
+   * shift has honestly rung up nothing yet, so "has trading in it" would fail on
+   * a perfectly good build. Assert the invariant that holds either way: with no
+   * trades the drawer must still expect exactly its float, and with trades the
+   * till must have counted them.
+   */
+  const firstPaymentToday = bundle.payments
+    .filter((row) => row.branch_id === open[0].branch_id)
+    .map((row) => new Date(row.paid_at).getTime())
+    .filter((time) => time >= new Date(open[0].opened_at).getTime() && time <= now.getTime())
+    .sort((a, b) => a - b)[0];
+  if (firstPaymentToday !== undefined) {
+    ok("open shift has trading in it", openMath.salesCount > 0);
+  } else {
+    ok(
+      "a shift opened before the day's first sale expects exactly its float",
+      openMath.expectedCash === open[0].opening_float,
+      `expected ${openMath.expectedCash} vs float ${open[0].opening_float}`,
+    );
+  }
   ok("nothing is unaccounted for today", openMath.gap === 0, `gap ${openMath.gap}`);
 }
 

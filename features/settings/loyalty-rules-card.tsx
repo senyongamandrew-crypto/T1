@@ -23,6 +23,7 @@ import { ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { platformErrorText } from "@/lib/platform/messages";
 import {
@@ -71,8 +72,9 @@ export function LoyaltyRulesCard() {
   if (!on) return null;
   if (config === undefined) return <Skeleton className="h-40 rounded-lg" />;
 
-  const setNumber = (key: keyof LoyaltyConfigDraft, value: string) =>
-    setDraft((current) => ({ ...current, [key]: Number(value.replace(/[^\d]/g, "")) || 0 }));
+  // Already a number by the time it arrives: the box settles it on blur.
+  const setNumber = (key: keyof LoyaltyConfigDraft, value: number) =>
+    setDraft((current) => ({ ...current, [key]: Math.max(0, Math.round(value)) }));
 
   const toggleCategory = (id: string) =>
     setDraft((current) => ({
@@ -129,12 +131,13 @@ export function LoyaltyRulesCard() {
             <span className="mb-1 block text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
               {t("loyalty.earnRate")}
             </span>
-            <Input
-              value={draft.earn_rate_ugx ? String(draft.earn_rate_ugx) : ""}
-              onChange={(event) => setNumber("earn_rate_ugx", event.target.value)}
-              inputMode="numeric"
+            <NumericInput
+              value={draft.earn_rate_ugx}
+              min={0}
+              emptyFallback={0}
+              onValueChange={(next) => setNumber("earn_rate_ugx", next == null ? 0 : next)}
               disabled={!canManage}
-              className="tap h-10 tabular"
+              className="tap h-10"
             />
             <span className="mt-0.5 block text-[9.5px] text-muted-foreground">{t("loyalty.earnRateHint")}</span>
           </label>
@@ -142,12 +145,13 @@ export function LoyaltyRulesCard() {
             <span className="mb-1 block text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
               {t("loyalty.redeemValue")}
             </span>
-            <Input
-              value={draft.redeem_value_ugx ? String(draft.redeem_value_ugx) : ""}
-              onChange={(event) => setNumber("redeem_value_ugx", event.target.value)}
-              inputMode="numeric"
+            <NumericInput
+              value={draft.redeem_value_ugx}
+              min={0}
+              emptyFallback={0}
+              onValueChange={(next) => setNumber("redeem_value_ugx", next == null ? 0 : next)}
               disabled={!canManage}
-              className="tap h-10 tabular"
+              className="tap h-10"
             />
             <span className="mt-0.5 block text-[9.5px] text-muted-foreground">{t("loyalty.redeemValueHint")}</span>
           </label>
@@ -155,30 +159,28 @@ export function LoyaltyRulesCard() {
             <span className="mb-1 block text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
               {t("loyalty.minPoints")}
             </span>
-            <Input
-              value={draft.min_redeem_points ? String(draft.min_redeem_points) : ""}
-              onChange={(event) => setNumber("min_redeem_points", event.target.value)}
-              inputMode="numeric"
+            <NumericInput
+              value={draft.min_redeem_points}
+              min={0}
+              emptyFallback={0}
+              onValueChange={(next) => setNumber("min_redeem_points", next == null ? 0 : next)}
               disabled={!canManage}
-              className="tap h-10 tabular"
+              className="tap h-10"
             />
           </label>
           <label>
             <span className="mb-1 block text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
               {t("loyalty.expiry")}
             </span>
-            <Input
-              value={draft.expiry_days === null ? "" : String(draft.expiry_days)}
-              onChange={(event) =>
-                setDraft((current) => ({
-                  ...current,
-                  expiry_days: event.target.value ? Number(event.target.value.replace(/[^\d]/g, "")) || null : null,
-                }))
+            <NumericInput
+              value={draft.expiry_days}
+              min={0}
+              onValueChange={(next) =>
+                setDraft((current) => ({ ...current, expiry_days: next }))
               }
-              inputMode="numeric"
               placeholder={t("loyalty.expiryNever")}
               disabled={!canManage}
-              className="tap h-10 tabular"
+              className="tap h-10"
             />
           </label>
         </div>

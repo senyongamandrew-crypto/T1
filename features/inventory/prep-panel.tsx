@@ -21,6 +21,7 @@ import { useSession } from "@/components/providers/session-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { EmptyState } from "@/components/shared/bits";
 import {
   Dialog,
@@ -237,7 +238,14 @@ function BatchPrepDialog({
         </DialogHeader>
         <div className="space-y-2">
           <Label htmlFor="runs">How many runs?</Label>
-          <Input id="runs" type="number" min={1} max={50} value={runs} onChange={(event) => setRuns(event.target.value)} />
+          <NumericInput
+            id="runs"
+            value={runs === "" ? null : Number(runs)}
+            min={1}
+            max={50}
+            emptyFallback={1}
+            onValueChange={(next) => setRuns(next == null ? "" : String(next))}
+          />
           <div className="rounded-lg border p-2.5 text-[11.5px]">
             <div className="flex items-center justify-between font-semibold">
               <span>Makes</span>

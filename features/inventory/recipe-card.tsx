@@ -22,6 +22,7 @@ import { useFeature } from "@/lib/hooks/use-features";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { getDb } from "@/lib/db";
 import { ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -209,13 +210,13 @@ export function RecipeCard({ productId }: { productId: string }) {
         <div>
           <Label className="text-[10px] uppercase">One run makes</Label>
           <div className="flex gap-1">
-            <Input
-              type="number"
+            <NumericInput
+              value={yieldQty === "" ? null : Number(yieldQty)}
               min={1}
               max={RECIPE_LIMITS.maxYieldQty}
-              value={yieldQty}
-              onChange={(event) => setYieldQty(event.target.value)}
-              className="h-8 w-[70px] tabular"
+              emptyFallback={1}
+              onValueChange={(next) => setYieldQty(next == null ? "" : String(next))}
+              className="h-8 w-[70px] px-1.5 text-[12px]"
               aria-label="Yield quantity"
             />
             <Input
@@ -254,15 +255,14 @@ export function RecipeCard({ productId }: { productId: string }) {
                   </option>
                 ))}
               </select>
-              <Input
-                type="number"
-                step="0.001"
+              <NumericInput
+                value={row.qty === "" ? null : Number(row.qty)}
+                decimals={3}
                 min={0}
-                value={row.qty}
-                onChange={(event) =>
-                  setRows((current) => current.map((item, i) => (i === index ? { ...item, qty: event.target.value } : item)))
+                onValueChange={(next) =>
+                  setRows((current) => current.map((item, i) => (i === index ? { ...item, qty: next == null ? "" : String(next) } : item)))
                 }
-                className="h-8 tabular"
+                className="h-8 px-1.5 text-[12px]"
                 aria-label="Quantity"
               />
               <select
@@ -279,15 +279,15 @@ export function RecipeCard({ productId }: { productId: string }) {
                   </option>
                 ))}
               </select>
-              <Input
-                type="number"
+              <NumericInput
+                value={row.waste === "" ? null : Number(row.waste)}
                 min={0}
                 max={RECIPE_LIMITS.maxWastePct}
-                value={row.waste}
-                onChange={(event) =>
-                  setRows((current) => current.map((item, i) => (i === index ? { ...item, waste: event.target.value } : item)))
+                emptyFallback={0}
+                onValueChange={(next) =>
+                  setRows((current) => current.map((item, i) => (i === index ? { ...item, waste: next == null ? "" : String(next) } : item)))
                 }
-                className="h-8 tabular"
+                className="h-8 px-1.5 text-[12px]"
                 aria-label="Waste percent"
                 placeholder="%"
               />

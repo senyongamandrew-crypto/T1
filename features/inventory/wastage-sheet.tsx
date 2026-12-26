@@ -22,6 +22,7 @@ import { InventoryError, recordWastage, type WastageKind } from "@/lib/db/invent
 import type { Product, ProductSellingUnit } from "@/types/domain";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import {
   Dialog,
   DialogContent,
@@ -235,20 +236,24 @@ export function WastageSheet({
                           {ugxPlain(row?.avg_cost_pack ?? 0)} {t("inv.buying").toLowerCase()}
                         </p>
                       </div>
-                      <Input
-                        type="number"
-                        inputMode="numeric"
+                      {/* Type it, or tap − / +. Emptying the box is allowed: the
+                          count is only settled to 1–{maxPacks} on blur, so "4"
+                          can be typed over "1" without becoming "14". */}
+                      <NumericInput
+                        value={line.quantity}
                         min={1}
                         max={maxPacks}
-                        value={line.quantity}
+                        emptyFallback={1}
+                        stepper
                         aria-label={`${t("inv.quantity")} — ${line.product.name}`}
-                        onChange={(e) => {
-                          const next = Math.max(1, Math.min(maxPacks, Math.round(Number(e.target.value) || 1)));
+                        onValueChange={(next) =>
                           setWaste((prev) =>
-                            prev.map((l) => (l.product.id === line.product.id ? { ...l, quantity: next } : l)),
-                          );
-                        }}
-                        className="h-10 w-16 shrink-0 text-center tabular"
+                            prev.map((l) =>
+                              l.product.id === line.product.id ? { ...l, quantity: next ?? 1 } : l,
+                            ),
+                          )
+                        }
+                        className="h-9 w-12 shrink-0 px-1 text-center text-[13px] font-bold"
                       />
                       {rungs.length > 1 ? (
                         <select

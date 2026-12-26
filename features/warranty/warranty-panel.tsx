@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { EmptyState } from "@/components/shared/bits";
 import {
   Dialog,
@@ -263,13 +264,12 @@ export function WarrantyPanel() {
               <span className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
                 {t("warranty.durationDays")}
               </span>
-              <Input
-                type="number"
-                inputMode="numeric"
+              <NumericInput
+                value={policy.days === "" ? null : Number(policy.days)}
                 min={1}
-                value={policy.days}
-                onChange={(e) => setPolicy((p) => ({ ...p, days: e.target.value }))}
-                className="h-9 tabular"
+                emptyFallback={1}
+                onValueChange={(next) => setPolicy((p) => ({ ...p, days: next == null ? "" : String(next) }))}
+                className="h-9"
               />
             </Label>
             <Label className="block sm:col-span-2">

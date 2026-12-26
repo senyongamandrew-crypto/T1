@@ -1388,6 +1388,7 @@
   "pos.buyerName": "Erinnya ly'omuguzi",
   "pos.buyerPhone": "Essimu y'omuguzi",
   "pos.cartLines": "Ebintu {count}",
+  "pos.quantity": "Omuwendo",
   "pos.change": "Enkyukakyuka",
   "pos.charge": "Sasula {amount}",
   "pos.clear": "Jjako byonna",

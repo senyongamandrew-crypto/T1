@@ -22,6 +22,7 @@ import type { PaymentMethod } from "@/lib/domain";
 import { useLabels } from "@/lib/i18n/labels";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import {
   Dialog,
   DialogContent,
@@ -122,14 +123,14 @@ export function RepaymentDialog({
 
             <div className="space-y-2">
               <Label htmlFor="repay-amount">{t("led.amount")}</Label>
-              <Input
+              <NumericInput
                 id="repay-amount"
-                type="number"
-                inputMode="numeric"
+                value={amount === "" ? null : Number(amount)}
                 min={1}
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                className="h-12 text-center font-display text-[19px] font-bold tabular"
+                emptyFallback={1}
+                onValueChange={(next) => setAmount(next == null ? "" : String(next))}
+                align="center"
+                className="h-12 font-display text-[19px] font-bold"
               />
               <div className="flex gap-1.5">
                 <button

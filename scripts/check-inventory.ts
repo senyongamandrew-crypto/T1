@@ -95,8 +95,16 @@ async function main() {
   ok("delivery total matches the invoice maths", delivery.totalCost === 40 * (cementBefore.avg_cost + 2_000), String(delivery.totalCost));
   ok("GRN number is printed on the delivery", /^GRN-\d{6}-\d{3}$/.test(delivery.receiptNo), delivery.receiptNo);
 
+  /*
+   * Select the delivery by its own GRN, not by "newest row". The seeded demo day
+   * is written at fixed clock times, so before roughly midday its sale movements
+   * carry timestamps later than the delivery this check has just written — the
+   * newest row is then a sale, and the assertions below read the wrong record.
+   */
   const inMovements = await db.stock_movements.where("product_id").equals(cement.id).toArray();
-  const lastIn = inMovements.sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))[0];
+  const lastIn =
+    inMovements.find((row) => row.reference_id === "GRN-2041") ??
+    inMovements.sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))[0];
   ok("movement records the quantity after", lastIn.quantity_after === cementAfter.quantity, String(lastIn.quantity_after));
   ok("movement type is purchase_in", lastIn.movement_type === "purchase_in");
   ok("invoice number travels with the movement", lastIn.reference_id === "GRN-2041", String(lastIn.reference_id));
