@@ -29,17 +29,23 @@ import {
   sanitiseOverrides,
   type PermissionOverrides,
 } from "@/lib/rbac";
+import { PIN_ITERATIONS, hashPin, isWellFormedPin, saltFor, verifyPin } from "@/lib/auth/pin";
 import {
-  PIN_ITERATIONS,
+  LEGACY_ALGO,
+  PASSWORD_ALGO,
   afterFailedAttempt,
   attemptsLeft,
-  hashPin,
+  hashPassword,
   isLocked,
-  isWellFormedPin,
-  saltFor,
-  verifyPin,
+  lockedForSeconds,
   NO_LOCK,
-} from "@/lib/auth/pin";
+  passwordHint,
+  passwordProblem,
+  verifyPassword,
+  type PasswordProblem,
+  type StoredSecret,
+} from "@/lib/auth/password";
+import { cleanOperatorLabel } from "@/lib/staff/titles";
 import type { Permission, UserRole } from "@/lib/domain";
 import { PERMISSIONS, USER_ROLES } from "@/lib/domain";
 import type { AuditLog, StaffSession, UserRoleRecord } from "@/types/domain";
@@ -60,6 +66,7 @@ export class StaffError extends Error {
       | "permission"
       | "not_found"
       | "wrong_pin"
+      | "weak_password"
       | "locked"
       | "inactive"
       | "no_pin"
@@ -137,10 +144,32 @@ export async function listStaff(businessId: string): Promise<UserRoleRecord[]> {
     .sort((a, b) => a.full_name.localeCompare(b.full_name));
 }
 
-/** The PIN-bearing fields, or nothing, from a staff row. */
-export function pinOf(row: UserRoleRecord) {
+/**
+ * The stored secret, or nothing.
+ *
+ * The columns are still called `pin_*` because renaming them would touch every
+ * row, every sync payload and every audit export for no gain to the shop. What
+ * is inside them changed: `pin_algo` says whether this is the modern PBKDF2
+ * passkey or a legacy four-digit PIN hash from before the upgrade.
+ */
+export function secretOf(row: UserRoleRecord): StoredSecret | null {
   if (!row.pin_hash || !row.pin_salt) return null;
-  return { hash: row.pin_hash, salt: row.pin_salt, iterations: row.pin_iterations ?? PIN_ITERATIONS };
+  return {
+    hash: row.pin_hash,
+    salt: row.pin_salt,
+    iterations: row.pin_iterations ?? PIN_ITERATIONS,
+    algo: row.pin_algo ?? LEGACY_ALGO,
+  };
+}
+
+/** @deprecated Use `secretOf`. Kept for callers that predate passkeys. */
+export function pinOf(row: UserRoleRecord) {
+  return secretOf(row);
+}
+
+/** Has this person set a passkey yet (as opposed to a legacy PIN)? */
+export function hasPasskey(row: UserRoleRecord): boolean {
+  return Boolean(row.pin_hash) && (row.pin_algo ?? LEGACY_ALGO) === PASSWORD_ALGO;
 }
 
 export function overridesOf(row: UserRoleRecord): PermissionOverrides | null {
@@ -211,26 +240,36 @@ export async function setStaffPin(args: {
 }
 
 export type PinCheck =
-  | { ok: true; staff: UserRoleRecord }
-  | { ok: false; reason: "wrong" | "locked" | "inactive" | "no_pin"; attemptsLeft: number; lockedUntil: string | null };
+  | { ok: true; staff: UserRoleRecord; needsUpgrade: boolean }
+  | {
+      ok: false;
+      reason: "wrong" | "locked" | "inactive" | "no_pin";
+      attemptsLeft: number;
+      lockedUntil: string | null;
+      /** Seconds still to wait, for a countdown on the sign-in screen. */
+      secondsLeft: number;
+    };
 
 /**
- * Check one person's PIN, with lockout.
+ * Check one person's secret — passkey or legacy PIN — with lockout.
  *
- * A wrong attempt is persisted (the counter is per person, not per device), and
- * a failure writes an audit row: five of those in a row on a quiet afternoon is
- * the signal that someone is guessing.
+ * A wrong attempt is persisted against the *person*, not the device, and writes
+ * an audit row: five of those inside a queue is the signal that somebody is
+ * guessing. A passkey that verifies but was stored by the old PIN hasher comes
+ * back `ok` with `needsUpgrade`, so the caller can insist on a new six-character
+ * secret before the session continues.
  */
 export async function verifyStaffPin(args: {
   businessId: string;
   staffId: string;
+  /** A passkey (six or more characters) or a legacy four-digit PIN. */
   pin: string;
   now?: Date;
   /**
-   * Whether a wrong PIN counts against this person. False when the caller is
-   * trying a PIN against *several* people at once (an override, where the phone
-   * is handed to "whoever is senior"): a typo must not put five colleagues on a
-   * lockout, so that flow records the attempt without charging it to anyone.
+   * Whether a wrong secret counts against this person. False when the caller is
+   * trying one value against *several* people at once (an override, where the
+   * phone is handed to "whoever is senior"): a typo must not put five colleagues
+   * on a lockout, so that flow records the attempt without charging it.
    */
   countFailure?: boolean;
 }): Promise<PinCheck> {
@@ -239,21 +278,32 @@ export async function verifyStaffPin(args: {
   const now = args.now ?? new Date();
   const row = await db.users_roles.get(args.staffId);
   if (!row || row.deleted_at !== null || row.business_id !== args.businessId) {
-    return { ok: false, reason: "no_pin", attemptsLeft: 0, lockedUntil: null };
+    return { ok: false, reason: "no_pin", attemptsLeft: 0, lockedUntil: null, secondsLeft: 0 };
   }
-  if (!row.is_active) return { ok: false, reason: "inactive", attemptsLeft: 0, lockedUntil: null };
+  if (!row.is_active) {
+    return { ok: false, reason: "inactive", attemptsLeft: 0, lockedUntil: null, secondsLeft: 0 };
+  }
 
   const state = {
     attempts: row.failed_pin_attempts ?? 0,
     lockedUntil: row.pin_locked_until ?? null,
   };
   if (isLocked(state, now)) {
-    return { ok: false, reason: "locked", attemptsLeft: 0, lockedUntil: state.lockedUntil };
+    return {
+      ok: false,
+      reason: "locked",
+      attemptsLeft: 0,
+      lockedUntil: state.lockedUntil,
+      secondsLeft: lockedForSeconds(state, now),
+    };
   }
-  const stored = pinOf(row);
-  if (!stored) return { ok: false, reason: "no_pin", attemptsLeft: attemptsLeft(state, now), lockedUntil: null };
+  const stored = secretOf(row);
+  if (!stored) {
+    return { ok: false, reason: "no_pin", attemptsLeft: attemptsLeft(state, now), lockedUntil: null, secondsLeft: 0 };
+  }
 
-  if (verifyPin(args.pin, stored)) {
+  const checked = await verifyPassword(args.pin, stored);
+  if (checked.ok) {
     if (state.attempts !== 0 || state.lockedUntil) {
       await db.users_roles.update(row.id, {
         failed_pin_attempts: 0,
@@ -261,11 +311,21 @@ export async function verifyStaffPin(args: {
         updated_at: nowIso(),
       });
     }
-    return { ok: true, staff: { ...row, failed_pin_attempts: 0, pin_locked_until: null } };
+    return {
+      ok: true,
+      staff: { ...row, failed_pin_attempts: 0, pin_locked_until: null },
+      needsUpgrade: checked.needsUpgrade,
+    };
   }
 
   if (!countFailure) {
-    return { ok: false, reason: "wrong", attemptsLeft: attemptsLeft(state, now), lockedUntil: state.lockedUntil };
+    return {
+      ok: false,
+      reason: "wrong",
+      attemptsLeft: attemptsLeft(state, now),
+      lockedUntil: state.lockedUntil,
+      secondsLeft: lockedFrom(state, now),
+    };
   }
 
   const next = afterFailedAttempt(state, now);
@@ -275,6 +335,7 @@ export async function verifyStaffPin(args: {
     updated_at: nowIso(),
   });
 
+  const passkey = (stored.algo ?? LEGACY_ALGO) === PASSWORD_ALGO;
   await db.audit_logs.put(
     audit({
       ctx: {
@@ -283,12 +344,16 @@ export async function verifyStaffPin(args: {
         staff: { id: row.id, full_name: row.full_name },
         role: row.role,
       },
-      action: "pin_failed",
+      action: passkey ? "password_failed" : "pin_failed",
       table_name: "users_roles",
       record_id: row.id,
-      entity_label: `Wrong PIN · ${row.full_name}${next.justLocked ? " · locked" : ""}`,
-      after: { attempts: next.attempts, locked_until: next.lockedUntil },
-      reason: next.justLocked ? "Too many attempts — PIN locked" : null,
+      entity_label: `Wrong ${passkey ? "passkey" : "PIN"} · ${row.full_name}${next.justLocked ? " · locked" : ""}`,
+      after: {
+        attempts: next.attempts,
+        locked_until: next.lockedUntil,
+        lock_seconds: next.justLocked ? 60 : null,
+      },
+      reason: next.justLocked ? "Too many attempts — sign-in locked for 60 seconds" : null,
     }),
   );
 
@@ -297,7 +362,166 @@ export async function verifyStaffPin(args: {
     reason: next.justLocked ? "locked" : "wrong",
     attemptsLeft: attemptsLeft(next, now),
     lockedUntil: next.lockedUntil,
+    secondsLeft: next.justLocked ? 60 : 0,
   };
+}
+
+/** Seconds left on a lock, without repeating the arithmetic at every call site. */
+function lockedFrom(state: { attempts: number; lockedUntil: string | null }, now: Date): number {
+  return lockedForSeconds(state, now);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Passkeys                                                                    */
+/* -------------------------------------------------------------------------- */
+
+const PASSWORD_MESSAGE: Record<Exclude<PasswordProblem, null>, string> = {
+  empty: "Type a passkey.",
+  short: "A passkey is at least 6 characters.",
+  long: "That passkey is too long (64 characters maximum).",
+  spaces: "A passkey cannot begin or end with a space.",
+  weak: "That passkey is too easy to guess — mix letters, numbers or symbols.",
+  unsupported: "This browser cannot hash passkeys.",
+};
+
+/**
+ * Set a passkey for somebody.
+ *
+ * Owner or manager, and it never asks for the old secret: a forgotten passkey is
+ * exactly the situation this exists for. The audit row records *that* it
+ * changed and the two-character hint, never the key.
+ */
+export async function setStaffPassword(args: {
+  ctx: StaffCtx;
+  staffId: string;
+  password: string;
+}): Promise<void> {
+  if (!can(args.ctx.role, "staff.manage")) {
+    throw new StaffError("permission", "Only the owner can set or reset a staff passkey.");
+  }
+  const problem = passwordProblem(args.password);
+  if (problem) throw new StaffError("weak_password", PASSWORD_MESSAGE[problem]);
+
+  const db = getDb();
+  const row = await db.users_roles.get(args.staffId);
+  if (!row || row.deleted_at !== null) throw new StaffError("not_found", "That person is no longer on the team.");
+  if (row.business_id !== args.ctx.business_id) {
+    throw new StaffError("permission", "That person belongs to another business.");
+  }
+
+  let hashed;
+  try {
+    hashed = await hashPassword(args.password);
+  } catch {
+    throw new StaffError("weak_password", PASSWORD_MESSAGE.unsupported);
+  }
+
+  const at = nowIso();
+  const updated: UserRoleRecord = {
+    ...row,
+    pin_hash: hashed.hash,
+    pin_salt: hashed.salt,
+    pin_iterations: hashed.iterations,
+    pin_algo: hashed.algo,
+    pin_hint: passwordHint(args.password),
+    pin_updated_at: at,
+    failed_pin_attempts: 0,
+    pin_locked_until: null,
+    updated_at: at,
+    version: row.version + 1,
+    sync_status: "pending",
+  };
+
+  await db.transaction("rw", db.users_roles, db.audit_logs, db.outbox, async () => {
+    await db.users_roles.put(updated);
+    await db.audit_logs.put(
+      audit({
+        ctx: args.ctx,
+        action: "password_change",
+        table_name: "users_roles",
+        record_id: row.id,
+        entity_label: `Passkey ${hasPasskey(row) ? "reset" : "set"} · ${row.full_name}`,
+        before: { had_secret: Boolean(row.pin_hash), algo: row.pin_algo ?? LEGACY_ALGO },
+        after: { had_secret: true, algo: hashed.algo, hint: updated.pin_hint },
+      }),
+    );
+    await db.outbox.add(outbox(args.ctx.business_id, "users_roles", updated.id, updated));
+  });
+}
+
+/**
+ * Reset a forgotten passkey, with the actor proving they are who they say.
+ *
+ * The extra step is the whole point: a phone left on the counter must not be
+ * enough to hand yourself somebody else's account. The actor's own secret is
+ * checked without charging a failure to them (a mistyped confirmation should not
+ * lock the person doing the favour).
+ */
+export async function resetStaffPassword(args: {
+  ctx: StaffCtx;
+  staffId: string;
+  password: string;
+  /** The owner's or manager's own passkey, typed to authorise the reset. */
+  actorPassword: string;
+}): Promise<void> {
+  if (args.ctx.role !== "owner" && args.ctx.role !== "manager") {
+    throw new StaffError("permission", "Only an owner or manager can reset a passkey.");
+  }
+  const check = await verifyStaffPin({
+    businessId: args.ctx.business_id,
+    staffId: args.ctx.staff.id,
+    pin: args.actorPassword,
+    countFailure: false,
+  });
+  if (!check.ok) {
+    throw new StaffError("wrong_pin", "That is not your passkey.");
+  }
+  await setStaffPassword({ ctx: args.ctx, staffId: args.staffId, password: args.password });
+}
+
+/** Give one person their own job title ("Head Bartender", "Pharmacist"). */
+export async function setStaffJobTitle(args: {
+  ctx: StaffCtx;
+  staffId: string;
+  /** Empty string clears it, so the shop's operator label applies again. */
+  title: string;
+}): Promise<void> {
+  if (!can(args.ctx.role, "staff.manage")) {
+    throw new StaffError("permission", "Only the owner can change a staff title.");
+  }
+  const clean = args.title.trim() === "" ? null : cleanOperatorLabel(args.title);
+  if (args.title.trim() !== "" && !clean) {
+    throw new StaffError("invalid", "A job title is 2 to 24 characters.");
+  }
+  const db = getDb();
+  const row = await db.users_roles.get(args.staffId);
+  if (!row || row.deleted_at !== null) throw new StaffError("not_found", "That person is no longer on the team.");
+  if (row.business_id !== args.ctx.business_id) {
+    throw new StaffError("permission", "That person belongs to another business.");
+  }
+  const at = nowIso();
+  const updated: UserRoleRecord = {
+    ...row,
+    job_title: clean,
+    updated_at: at,
+    version: row.version + 1,
+    sync_status: "pending",
+  };
+  await db.transaction("rw", db.users_roles, db.audit_logs, db.outbox, async () => {
+    await db.users_roles.put(updated);
+    await db.audit_logs.put(
+      audit({
+        ctx: args.ctx,
+        action: "staff_change",
+        table_name: "users_roles",
+        record_id: row.id,
+        entity_label: `Job title · ${row.full_name} · ${clean ?? "shop default"}`,
+        before: { job_title: row.job_title ?? null },
+        after: { job_title: clean },
+      }),
+    );
+    await db.outbox.add(outbox(args.ctx.business_id, "users_roles", updated.id, updated));
+  });
 }
 
 /* -------------------------------------------------------------------------- */
@@ -444,31 +668,45 @@ export async function startStaffSession(args: {
   return session;
 }
 
-/** Sign in with a PIN: verify, then open the session in one step. */
-export async function signInWithPin(args: {
+export type SignInOutcome =
+  | { ok: true; session: StaffSession; needsUpgrade: boolean }
+  | {
+      ok: false;
+      reason: "wrong" | "locked" | "inactive" | "no_pin";
+      attemptsLeft: number;
+      secondsLeft: number;
+      lockedUntil: string | null;
+    };
+
+/**
+ * Verify a passkey and open the session, in one step.
+ *
+ * `needsUpgrade` means the value was a legacy four-digit PIN: correct, but it
+ * must be replaced before this build will let the person keep using it as their
+ * only secret. The caller decides how to insist — the shift gate does it before
+ * it opens the drawer.
+ */
+export async function signInWithSecret(args: {
   businessId: string;
   branchId: string;
   staffId: string;
-  pin: string;
+  /** A passkey, or a legacy PIN on a shop that has not upgraded yet. */
+  secret: string;
   deviceId: string | null;
-}): Promise<StaffSession> {
+}): Promise<SignInOutcome> {
   const check = await verifyStaffPin({
     businessId: args.businessId,
     staffId: args.staffId,
-    pin: args.pin,
+    pin: args.secret,
   });
   if (!check.ok) {
-    if (check.reason === "wrong") {
-      throw new StaffError(
-        "wrong_pin",
-        check.attemptsLeft > 0
-          ? `Wrong PIN. ${check.attemptsLeft} ${check.attemptsLeft === 1 ? "try" : "tries"} left.`
-          : "Wrong PIN.",
-      );
-    }
-    if (check.reason === "locked") throw new StaffError("locked", "Too many wrong PINs. Try again in a few minutes.");
-    if (check.reason === "inactive") throw new StaffError("inactive", "That person is no longer active.");
-    throw new StaffError("no_pin", "No PIN is set for that person. Ask the owner to set one.");
+    return {
+      ok: false,
+      reason: check.reason === "wrong" ? "wrong" : check.reason,
+      attemptsLeft: check.attemptsLeft,
+      secondsLeft: check.secondsLeft,
+      lockedUntil: check.lockedUntil,
+    };
   }
 
   const session = await startStaffSession({
@@ -492,12 +730,58 @@ export async function signInWithPin(args: {
       action: "pin_login",
       table_name: "staff_sessions",
       record_id: session.id,
-      entity_label: `${check.staff.full_name} signed in with PIN`,
-      after: { role: check.staff.role, branch_id: session.branch_id },
+      entity_label: `${check.staff.full_name} signed in${
+        check.needsUpgrade ? " with a legacy PIN" : ""
+      }`,
+      after: {
+        role: check.staff.role,
+        branch_id: session.branch_id,
+        legacy: check.needsUpgrade,
+      },
     }),
   );
 
-  return session;
+  return { ok: true, session, needsUpgrade: check.needsUpgrade };
+}
+
+/**
+ * Sign in with a PIN or passkey, throwing on refusal.
+ *
+ * @deprecated Prefer `signInWithSecret`, which returns the lock countdown and
+ * the legacy-upgrade flag instead of turning them into strings the UI cannot
+ * act on.
+ */
+export async function signInWithPin(args: {
+  businessId: string;
+  branchId: string;
+  staffId: string;
+  pin: string;
+  deviceId: string | null;
+}): Promise<StaffSession> {
+  const outcome = await signInWithSecret({
+    businessId: args.businessId,
+    branchId: args.branchId,
+    staffId: args.staffId,
+    secret: args.pin,
+    deviceId: args.deviceId,
+  });
+  if (outcome.ok) return outcome.session;
+  if (outcome.reason === "wrong") {
+    throw new StaffError(
+      "wrong_pin",
+      outcome.attemptsLeft > 0
+        ? `Wrong passkey. ${outcome.attemptsLeft} ${outcome.attemptsLeft === 1 ? "try" : "tries"} left.`
+        : "Wrong passkey.",
+    );
+  }
+  if (outcome.reason === "locked") {
+    throw new StaffError(
+      "locked",
+      `Too many wrong passkeys. Try again in ${Math.max(1, outcome.secondsLeft)} seconds.`,
+    );
+  }
+  if (outcome.reason === "inactive") throw new StaffError("inactive", "That person is no longer active.");
+  throw new StaffError("no_pin", "No passkey is set for that person. Ask the owner to set one.");
 }
 
 /** Sign the device out. The session closes; nothing is deleted. */

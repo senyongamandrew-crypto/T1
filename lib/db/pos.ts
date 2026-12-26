@@ -254,6 +254,22 @@ async function nextReceiptNo(seqKey: string, branchCode: string, branchId: strin
   return `${branchCode}-${String(next).padStart(4, "0")}`;
 }
 
+/**
+ * The drawer this till is selling on, or null when no shift is open.
+ *
+ * Looked up rather than passed in from the screen: a bill rung from a second
+ * surface (a credit sale, a reprint desk) must land in the same cash-up as the
+ * ones rung from the till, and a screen that forgets to pass the id must not be
+ * able to produce a sale the drawer cannot explain.
+ */
+async function openShiftId(businessId: string, branchId: string): Promise<string | null> {
+  const rows = await getDb().shifts.where("branch_id").equals(branchId).toArray();
+  const open = rows
+    .filter((s) => s.business_id === businessId && s.status === "open")
+    .sort((a, b) => b.opened_at.localeCompare(a.opened_at))[0];
+  return open?.id ?? null;
+}
+
 export async function completeSale(input: CheckoutInput): Promise<CompletedSale> {
   const started = typeof performance !== "undefined" ? performance.now() : Date.now();
   const db = getDb();
@@ -599,6 +615,8 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     customer_name: input.customer?.name ?? null,
     served_by: ctx.staff.id,
     served_by_name: ctx.staff.full_name,
+    shift_id: await openShiftId(ctx.business_id, ctx.branch_id),
+    operator_id: ctx.staff.id,
     channel: input.channel ?? "walk_in",
     status: input.parked ? "parked" : "completed",
     subtotal,

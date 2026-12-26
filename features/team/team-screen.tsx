@@ -24,7 +24,19 @@ import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
 import { getDb } from "@/lib/db";
-import { listStaff, recentSessions, setStaffActive, setStaffPin, updateStaffAccess, overridesOf } from "@/lib/db/staff";
+import {
+  hasPasskey,
+  listStaff,
+  recentSessions,
+  resetStaffPassword,
+  setStaffActive,
+  setStaffJobTitle,
+  updateStaffAccess,
+  overridesOf,
+} from "@/lib/db/staff";
+import { SecretField } from "@/components/shared/secret-field";
+import { passwordProblem } from "@/lib/auth/password";
+import { useOperatorLabel } from "@/lib/hooks/use-operator-label";
 import {
   PERMISSION_GROUPS, PERMISSION_LABELS, ROLE_META, USER_ROLES, type Permission, type UserRole,
 } from "@/lib/domain";
@@ -78,6 +90,7 @@ function useOpenSessions(businessId?: string) {
 export function TeamScreen() {
   const { t } = useI18n();
   const { business, branch, staff, role, can, refresh, session, activeSession } = useSession();
+  const { shopLabel, labelFor } = useOperatorLabel();
   const team = useTeam(business?.id) ?? [];
   const openSessions = useOpenSessions(business?.id) ?? [];
   const sessions = useLiveQuery(
@@ -139,6 +152,11 @@ export function TeamScreen() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="truncate text-[12.5px] font-semibold">{person.full_name}</span>
+                    {person.role === "cashier" && (
+                      <span className="text-[10px] font-semibold text-muted-foreground">
+                        {labelFor(person)}
+                      </span>
+                    )}
                     {person.is_active === false && <Badge variant="muted" size="sm">{t("team.inactive")}</Badge>}
                     {open && <Badge variant="success" size="sm">{t("team.openSession", { time: short(open.started_at) })}</Badge>}
                   </div>
@@ -149,15 +167,20 @@ export function TeamScreen() {
                     <span className="size-[3px] rounded-full bg-border" />
                     <span className="inline-flex items-center gap-1">
                       <KeyRound className="size-2.5" />
-                      {person.pin_hash
-                        ? t("team.pinHint", { hint: person.pin_hint ?? "••" })
-                        : t("team.noPin")}
+                      {hasPasskey(person)
+                        ? t("team.passkeyHint", { hint: person.pin_hint ?? "••" })
+                        : person.pin_hash
+                          ? t("team.legacyPin")
+                          : t("team.noPin")}
                     </span>
                   </div>
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1">
-                  <RoleBadge role={person.role} label={t(`role.${person.role}` as "role.owner")} />
+                  <RoleBadge
+                    role={person.role}
+                    label={person.role === "cashier" ? shopLabel : t(`role.${person.role}` as "role.owner")}
+                  />
                   {canManage && person.role !== "owner" && (
                     <Button
                       variant="outline"
@@ -165,7 +188,7 @@ export function TeamScreen() {
                       className="h-7 px-2 text-[10.5px]"
                       onClick={() => setPinning(person)}
                     >
-                      {t("team.pin")}
+                      {hasPasskey(person) ? t("team.resetPasskey") : t("team.setPasskey")}
                     </Button>
                   )}
                   {canManage && (
@@ -253,10 +276,13 @@ export function TeamScreen() {
       <AccessDialog
         person={editing}
         onClose={() => setEditing(null)}
-        onSave={async (nextRole, overrides) => {
+        onSave={async (nextRole, overrides, title) => {
           if (!ctx || !editing) return;
           try {
             await updateStaffAccess({ ctx, staffId: editing.id, role: nextRole, overrides });
+            if ((editing.job_title ?? "") !== title) {
+              await setStaffJobTitle({ ctx, staffId: editing.id, title });
+            }
             await refresh();
             toast.success(t("team.accessSaved"), { description: editing.full_name });
             setEditing(null);
@@ -266,22 +292,25 @@ export function TeamScreen() {
         }}
       />
 
-      <PinResetDialog
+      <PasswordResetDialog
         person={pinning}
         onClose={() => setPinning(null)}
-        onSave={async (pin) => {
+        onSave={async (password, actorPassword) => {
           if (!ctx || !pinning) return;
-          try {
-            await setStaffPin({ ctx, staffId: pinning.id, pin });
-            await refresh();
-            toast.success(
-              pinning.pin_hash ? t("team.pinReset", { name: pinning.full_name }) : t("team.pinSet", { name: pinning.full_name }),
-              { description: `••${pin.slice(-2)}` },
-            );
-            setPinning(null);
-          } catch (err) {
-            toast.error(err instanceof Error ? err.message : t("err.permission"));
-          }
+          await resetStaffPassword({
+            ctx,
+            staffId: pinning.id,
+            password,
+            actorPassword,
+          });
+          await refresh();
+          toast.success(
+            hasPasskey(pinning)
+              ? t("team.passkeyReset", { name: pinning.full_name })
+              : t("team.passkeySet", { name: pinning.full_name }),
+            { description: `••${password.slice(-2)}` },
+          );
+          setPinning(null);
         }}
       />
     </div>
@@ -307,10 +336,12 @@ function AccessDialog({
 }: {
   person: UserRoleRecord | null;
   onClose: () => void;
-  onSave: (role: UserRole, overrides: PermissionOverrides | null) => Promise<void>;
+  onSave: (role: UserRole, overrides: PermissionOverrides | null, title: string) => Promise<void>;
 }) {
   const { t } = useI18n();
+  const { shopLabel } = useOperatorLabel();
   const [role, setRole] = React.useState<UserRole>(person?.role ?? "cashier");
+  const [title, setTitle] = React.useState("");
   const [granted, setGranted] = React.useState<Set<Permission>>(new Set());
   const [revoked, setRevoked] = React.useState<Set<Permission>>(new Set());
   const [busy, setBusy] = React.useState(false);
@@ -319,6 +350,7 @@ function AccessDialog({
     if (!person) return;
     const o = overridesOf(person);
     setRole(person.role);
+    setTitle(person.job_title ?? "");
     setGranted(new Set(o?.granted ?? []));
     setRevoked(new Set(o?.revoked ?? []));
   }, [person?.id]);
@@ -359,6 +391,21 @@ function AccessDialog({
           </DialogTitle>
           <DialogDescription>{t("team.overridesHint")}</DialogDescription>
         </DialogHeader>
+
+        <div>
+          <Label htmlFor="team-title">{t("team.jobTitle")}</Label>
+          <Input
+            id="team-title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder={role === "cashier" ? shopLabel : t(`role.${role}` as "role.owner")}
+            maxLength={24}
+            className="mt-1 h-9 text-[12.5px]"
+          />
+          <p className="mt-1 text-[10.5px] leading-snug text-muted-foreground">
+            {t("team.jobTitleHint", { label: shopLabel })}
+          </p>
+        </div>
 
         <div>
           <Label htmlFor="team-role">{t("team.roleLabel")}</Label>
@@ -443,7 +490,11 @@ function AccessDialog({
                 { granted: [...granted], revoked: [...revoked] },
                 PERMISSION_GROUPS.flatMap((g) => g.permissions),
               );
-              await onSave(role, overrides.granted.length || overrides.revoked.length ? overrides : null);
+              await onSave(
+                role,
+                overrides.granted.length || overrides.revoked.length ? overrides : null,
+                title.trim(),
+              );
               setBusy(false);
             }}
           >
@@ -455,21 +506,42 @@ function AccessDialog({
   );
 }
 
-function PinResetDialog({
+/**
+ * Set or reset somebody's passkey.
+ *
+ * Two fields, not one: the new key, and the key of the owner or manager doing
+ * it. The second is what stops a phone left unattended on the counter from
+ * becoming somebody else's account. It is checked without charging a failure to
+ * the person typing — a mistyped confirmation must not lock the manager out of
+ * their own shop.
+ */
+function PasswordResetDialog({
   person,
   onClose,
   onSave,
 }: {
   person: UserRoleRecord | null;
   onClose: () => void;
-  onSave: (pin: string) => Promise<void>;
+  onSave: (password: string, actorPassword: string) => Promise<void>;
 }) {
   const { t } = useI18n();
-  const [pin, setPin] = React.useState("");
+  const [password, setPassword] = React.useState("");
+  const [actorPassword, setActorPassword] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
 
-  React.useEffect(() => setPin(""), [person?.id]);
+  React.useEffect(() => {
+    setPassword("");
+    setActorPassword("");
+    setError(null);
+  }, [person?.id]);
+
   if (!person) return null;
+
+  const problem = passwordProblem(password);
+  const cardTitle = hasPasskey(person)
+    ? t("team.passkeyReset", { name: person.full_name })
+    : t("team.passkeySet", { name: person.full_name });
 
   return (
     <Dialog open onOpenChange={(open) => (!open ? onClose() : null)}>
@@ -477,29 +549,76 @@ function PinResetDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <KeyRound className="size-4" />
-            {person.pin_hash ? t("team.pinReset", { name: person.full_name }) : t("team.pinSet", { name: person.full_name })}
+            {cardTitle}
           </DialogTitle>
-          <DialogDescription>{t("staffSwitch.hint")}</DialogDescription>
+          <DialogDescription>{t("team.passkeyDialogHint")}</DialogDescription>
         </DialogHeader>
-        <Input
-          value={pin}
-          onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
-          inputMode="numeric"
-          autoFocus
-          placeholder="••••"
-          className="h-12 text-center font-display text-[22px] font-bold tracking-[0.5em] tabular"
-        />
+
+        <div className="space-y-2">
+          <div>
+            <Label htmlFor="reset-password" className="text-[10.5px] uppercase tracking-wide text-muted-foreground">
+              {t("team.newPasskey")}
+            </Label>
+            <SecretField
+              id="reset-password"
+              value={password}
+              onChange={(next) => {
+                setPassword(next);
+                setError(null);
+              }}
+              placeholder={t("ob.passwordPlaceholder")}
+              autoComplete="new-password"
+              autoFocus
+            />
+            <p
+              className={cn(
+                "mt-1 text-[10.5px] leading-snug",
+                password && problem ? "font-semibold text-destructive" : "text-muted-foreground",
+              )}
+            >
+              {password && problem ? t("ob.passwordWeak") : t("ob.passwordHint")}
+            </p>
+          </div>
+
+          <div>
+            <Label htmlFor="reset-actor" className="text-[10.5px] uppercase tracking-wide text-muted-foreground">
+              {t("team.yourPasskey")}
+            </Label>
+            <SecretField
+              id="reset-actor"
+              value={actorPassword}
+              onChange={(next) => {
+                setActorPassword(next);
+                setError(null);
+              }}
+              placeholder={t("team.yourPasskeyPlaceholder")}
+              autoComplete="current-password"
+            />
+            <p className="mt-1 text-[10.5px] leading-snug text-muted-foreground">
+              {t("team.yourPasskeyHint")}
+            </p>
+          </div>
+
+          {error ? <p className="text-[11px] font-semibold text-destructive">{error}</p> : null}
+        </div>
+
         <div className="flex gap-2">
           <Button variant="outline" className="flex-1" onClick={onClose}>
             {t("common.cancel")}
           </Button>
           <Button
             className="flex-1"
-            disabled={pin.length !== 4 || busy}
+            disabled={problem !== null || actorPassword.length < 4 || busy}
             onClick={async () => {
               setBusy(true);
-              await onSave(pin);
-              setBusy(false);
+              setError(null);
+              try {
+                await onSave(password, actorPassword);
+              } catch (err) {
+                setError(err instanceof Error ? err.message : t("err.permission"));
+              } finally {
+                setBusy(false);
+              }
             }}
           >
             {t("common.save")}

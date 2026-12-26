@@ -10,6 +10,7 @@
  * these functions are called from.
  */
 import { getDb } from "./index";
+import { cleanOperatorLabel, defaultOperatorLabel } from "@/lib/staff/titles";
 import { newId } from "@/lib/utils";
 import { assertCanWrite } from "@/lib/platform/state";
 import { normalizePhone } from "@/lib/format";
@@ -82,6 +83,7 @@ export type BusinessPatch = Partial<
     | "logo_url"
     | "category"
     | "closing_time"
+    | "operator_label"
     | "settings"
   >
 >;
@@ -102,6 +104,18 @@ export async function updateBusiness(args: {
     settings: { ...args.business.settings, ...(args.patch.settings ?? {}) },
     // An explicit phone (including an empty one) is normalised; omitting the
     // field leaves the stored number untouched.
+    // The word for the counter is normalised like every other stored label:
+    // trimmed, one space between words, never blank (falling back to the
+    // category's own suggestion).
+    operator_label:
+      args.patch.operator_label === undefined
+        ? args.business.operator_label ?? null
+        : cleanOperatorLabel(args.patch.operator_label) ??
+          defaultOperatorLabel({
+            category: args.business.category,
+            tradeId: (args.business.settings?.featureConfig as { categoryId?: string } | undefined)
+              ?.categoryId ?? null,
+          }),
     phone:
       args.patch.phone === undefined
         ? args.business.phone
@@ -122,8 +136,18 @@ export async function updateBusiness(args: {
         table_name: "businesses",
         record_id: next.id,
         label: `Business profile · ${next.name}`,
-        before: { name: args.business.name, phone: args.business.phone, tin: args.business.tin },
-        after: { name: next.name, phone: next.phone, tin: next.tin },
+        before: {
+          name: args.business.name,
+          phone: args.business.phone,
+          tin: args.business.tin,
+          operator_label: args.business.operator_label ?? null,
+        },
+        after: {
+          name: next.name,
+          phone: next.phone,
+          tin: next.tin,
+          operator_label: next.operator_label ?? null,
+        },
       }),
     );
     await db.outbox.add(outboxRow(next.id, "businesses", next.id, next));

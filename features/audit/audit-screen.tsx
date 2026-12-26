@@ -34,7 +34,7 @@ type Family = "all" | "staff" | "pin" | "sessions" | "sales" | "stock" | "other"
 const FAMILIES: Record<Exclude<Family, "all">, AuditAction[]> = {
   // Access control first: it is the family this release is about.
   staff: ["staff_change", "permission_override"],
-  pin: ["pin_login", "pin_failed"],
+  pin: ["pin_login", "pin_failed", "password_failed", "password_change"],
   sessions: ["session_start", "session_end"],
   sales: ["insert", "void", "refund"],
   stock: ["stock_adjustment"],
@@ -227,7 +227,9 @@ export function AuditScreen() {
 }
 
 function toneOf(action: AuditAction) {
-  if (action === "delete" || action === "void" || action === "pin_failed") return "danger" as const;
+  if (action === "delete" || action === "void" || action === "pin_failed" || action === "password_failed") {
+    return "danger" as const;
+  }
   if (action === "insert" || action === "pin_login" || action === "session_start") return "success" as const;
   if (action === "approval" || action === "permission_override") return "brand" as const;
   return "muted" as const;

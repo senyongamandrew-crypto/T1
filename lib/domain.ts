@@ -168,6 +168,9 @@ export const AUDIT_ACTIONS = [
   /* Access control: who signed in, who was refused, who approved what. */
   "pin_login",
   "pin_failed",
+  /* Passkeys: a wrong secret, and a secret being set or reset. */
+  "password_failed",
+  "password_change",
   "session_start",
   "session_end",
   "approval",

@@ -1,4 +1,4 @@
-# Access control, PINs and shift accountability
+# Access control, passkeys and shift accountability
 
 A Ugandan shop with more than one employee has three problems that a username and
 a password do not solve:
@@ -9,11 +9,12 @@ a password do not solve:
 2. **The same job title, different trust.** Not every cashier gives away
    discounts, and one of them receives the evening cement delivery because they
    are there when the lorry arrives.
-3. **A four-digit PIN is a weak secret** typed in public, on a screen a customer
-   can see. It is only safe if it is never stored, never reused across people,
-   and locks itself after a handful of wrong guesses.
+3. **A secret typed in public has to be strong** — the customer at the counter
+   can read the screen. Four digits are ten thousand guesses and half a shop
+   picks the same handful, so the credential is a six-plus-character passkey,
+   never stored in clear, and it locks itself after five wrong guesses.
 
-This document is the contract: what each role may do, how a PIN is verified, how
+This document is the contract: what each role may do, how a passkey is verified, how
 a session and a shift connect, and which records prove all of it afterwards.
 
 The code that implements it:
@@ -22,8 +23,8 @@ The code that implements it:
 | --- | --- |
 | The matrix (single source of truth) | `lib/domain.ts` — `ROLE_PERMISSIONS`, `PERMISSIONS`, `PERMISSION_GROUPS`, `WRITE_PERMISSIONS` |
 | Overrides and policy decisions | `lib/rbac.ts` — `can`, `effectivePermissions`, `discountDecision`, `canApprove`, `sanitiseOverrides` |
-| Hashing | `lib/auth/sha256.ts`, `lib/auth/pin.ts` |
-| Storage and behaviour | `lib/db/staff.ts` |
+| Hashing | `lib/auth/password.ts` (PBKDF2) · `lib/auth/pin.ts` (legacy verify only) |
+| Storage and behaviour | `lib/db/staff.ts` · `lib/staff/titles.ts` (operator vocabulary) |
 | Schema | `lib/db/schema.ts` (Dexie v12), `supabase/migrations/0015_rbac.sql` |
 | Screens | `features/team/team-screen.tsx`, `features/audit/audit-screen.tsx`, `features/pos/staff-switch.tsx`, `components/rbac/*` |
 | Proof | `tests/rbac.test.ts`, `scripts/check-rbac.ts` |
@@ -138,47 +139,63 @@ person*, not a flat list that hides which part came from where.
 
 ---
 
-## 3 · The PIN
+## 3 · The passkey
 
-**Four digits, chosen by the owner in person, never stored in clear.**
+**Six or more characters, chosen by the person, hashed with PBKDF2-SHA-256.**
 
 ```
-salt       = sha256("hax:pin:v1:" + staff_id).slice(0, 32)
-hash       = sha256(hex) iterated 6,000 times over (salt + pin)
-stored     = { pin_hash: hex(64), pin_salt: 32, pin_iterations: 6000 }
-readable   = pin_hint — the last two digits only
+salt       = 16 random bytes, base64 — one per person, generated at creation
+hash       = PBKDF2-SHA-256(passkey, salt, 120,000 iterations)
+stored     = { pin_hash: hex(64), pin_salt: base64, pin_algo: "pbkdf2-sha256" }
+readable   = pin_hint — the last two characters only
 ```
 
 Why this shape:
 
-- **Salted per person** — the same PIN on two staff rows hashes differently, so a
-  stolen database cannot be scanned for "who chose 1234".
-- **Iterated 6,000 times** — a phone can verify one PIN in a few milliseconds; a
-  GPU guessing all 10,000 PINs against a salt has to do 60 million rounds.
-- **Only the last two digits are kept in clear** — enough for the owner to say
-  "yours ends in 21", useless to anyone else.
+- **A passkey, not four digits.** `1234` is one of ten thousand guesses; every
+  four-digit PIN in a shop is effectively one of a handful of values. The field
+  now asks for letters and numbers, and the policy refuses the obvious ones
+  (all one character, eight digits or fewer, a short blocklist).
+- **Salted per person, at random.** The same passkey on two staff rows hashes
+  differently, so a copied database cannot be scanned for a shared secret.
+- **PBKDF2 with 120,000 iterations.** Chosen because it is what `crypto.subtle`
+  gives on the phones this app actually runs on, and it is slow enough to make
+  guessing expensive without making a keypad feel broken.
+- **The eye toggle.** A hidden field plus a long credential is how people end up
+  with typos and resets. Showing what was typed is part of the policy, not a
+  convenience.
+
+The legacy `sha256-chain-v1` hasher and the four-digit PIN policy still exist in
+`lib/auth/pin.ts` **only to verify rows written before this release**. A legacy
+secret verifies once and the session is flagged `needsUpgrade`; the next passkey
+set clears it. Nothing new is ever hashed the old way.
 
 ### Lockout
 
-| | |
-| --- | --- |
-| Attempts before lock | **5** (`PIN_MAX_ATTEMPTS`) |
-| Lock duration | **5 minutes** (`PIN_LOCK_MINUTES`) |
+| | | |
+| --- | --- | --- |
+| Attempts before lock | **5** (`PASSWORD_MAX_ATTEMPTS`) |
+| Lock duration | **60 seconds** (`PASSWORD_LOCK_SECONDS`) |
 | Counter scope | **per staff, not per device** — handing the phone to a colleague does not reset somebody's attempts |
 | On success | counter and lock are cleared |
-| Every failure | writes a `pin_failed` audit row (`entity_label`: `Wrong PIN · <name>`, `after`: `{attempts, locked_until}`) |
+| Every failure | writes an audit row — `password_failed` for a passkey, `pin_failed` for a legacy PIN (`after`: `{attempts, locked_until}`) |
 
-Five `pin_failed` rows on a quiet afternoon is the signal that somebody is
-guessing. The audit screen filters on exactly that.
+An owner resetting somebody else's passkey confirms **their own** passkey, and a
+typo there does not count against them: the actor's attempt is recorded with
+`countFailure: false`, so a mistyped confirmation cannot lock the owner out of
+their own shop.
 
-### Where a PIN is asked for
+### Where a passkey is asked for
 
 | Flow | Component | Result |
 | --- | --- | --- |
+| Open the drawer (start a shift) | `features/pos/shift-gate.tsx` → `ShiftGate` | signs the person in, opens the shift with their float |
+| Hand the till over mid-shift | `features/pos/shift-gate.tsx` → `SwitchOperatorDialog` | opens a new session, keeps the same drawer |
 | Sign in on a shared counter phone | `features/pos/staff-switch.tsx` → `PinLockScreen` | opens a session (`started_by: "pin"`), closes the previous one |
-| Switch person without signing out | `features/pos/staff-switch.tsx` → `StaffSwitchBar` | same, from the chip row at the top of the till |
+| Set / reset somebody's passkey | `features/team/team-screen.tsx` → `PasswordResetDialog` | owner or manager types **their own** passkey; `password_change` audit row, never the secret |
 | Approve a restricted action | `components/rbac/manager-override-dialog.tsx` | writes an `approval` row naming **both** people |
-| Reset somebody's PIN | `features/team/team-screen.tsx` | `staff_change` audit row, never the PIN |
+
+---
 
 ---
 
@@ -247,7 +264,7 @@ discountDecision({ role, overrides, amount, limit })
 | anything else (staff, settings, tax) | ● | |
 
 **The cashier never picks a name.** They hand the phone over; whoever is senior
-types *their own* PIN; the app works out who they are by trying the PIN against
+types *their own* passkey; the app works out who they are by trying it against
 everyone who could plausibly approve. A typo in that flow is **not** charged
 against anyone's attempt counter (`countFailure: false`) — otherwise one fat
 finger would lock out the whole management team — but the refusal is still
@@ -302,11 +319,13 @@ code path that would work.
 
 | Action | Written when |
 | --- | --- |
-| `pin_login` | a PIN sign-in succeeded (with `session_id`) |
+| `pin_login` | a sign-in succeeded (with `session_id`; labelled legacy when the secret was a PIN) |
 | `pin_failed` | a PIN did not match, including an unmatched override attempt |
 | `session_start` / `session_end` | a session opened or closed — `started_by` is on the row |
 | `approval` | a manager approved a restricted action |
-| `staff_change` | a staff row was added, activated, deactivated or re-PINned |
+| `staff_change` | a staff row was added, activated, deactivated, re-titled or given a new passkey |
+| `password_change` | somebody's passkey was set or reset (never the secret itself) |
+| `password_failed` | a passkey did not match — the guessing signal |
 | `permission_override` | a role or overrides changed, with `before` and `after` |
 
 Every row already carried `actor_id`, `actor_name`, `actor_role`, `device_id`,
@@ -323,8 +342,34 @@ two people therefore shows both names rather than the last one.
 Open / close keeps its existing contract (`0003_shifts.sql`): expected cash is
 recomputed **server-side** from payments and petty cash, `VARIANCE_THRESHOLD` is
 5,000 UGX, a variance above it needs a reason, and `requiresReview` is true for a
-cashier. What is new is that the close is stamped with the session it happened in
-and the device it happened on, so a short drawer has a person, not a phone.
+cashier. The close is stamped with the session it happened in and the device it
+happened on, so a short drawer has a person, not a phone.
+
+**Selling is gated on an open shift.** With no shift, `/sell` shows the gate —
+who is on the till, their passkey, the opening float — and the product grid is
+not rendered. Once open, the banner reads *On Shift: [name] ([operator label])
+· since [time] · Float UGX [amount]* and offers **Switch** (person changes,
+drawer stays) and **End shift / Cash-up**.
+
+Cash-up computes the same numbers the banner uses, from one implementation
+(`lib/shifts.ts`):
+
+```
+Expected cash = opening float + cash in − cash out − petty cash
+Variance      = actual cash counted − expected
+```
+
+`Balanced` inside the tolerance, otherwise `Shortage UGX n` / `Overage UGX n`,
+and a variance at or above 5,000 UGX demands a reason before the shift closes.
+The verdict goes to the shift row and the audit trail; a flagged close says so
+on the way out.
+
+**Every money row carries the drawer.** `sales.shift_id` and `sales.operator_id`
+are stamped at completion from the open shift and the signed-in session — looked
+up rather than passed in by the screen, so a bill rung from a second surface
+lands in the same cash-up. Voids, refunds, discounts, write-offs and drawer
+cash-outs are already audit rows with the actor and the session; the shift id on
+the sale is what ties a receipt to the cash it belongs to.
 
 ---
 
@@ -332,18 +377,22 @@ and the device it happened on, so a short drawer has a person, not a phone.
 
 | Where | What changed |
 | --- | --- |
-| Till (`/sell`) | A staff bar at the top: who is on, since when, one tap to switch. On a shared device with nobody signed in, the till is a PIN pad. |
+| Till (`/sell`) | A drawer banner: who is on, their operator label, since when, the float — and two buttons, Switch and Cash-up. With no shift open the till is the gate, not a product grid. |
 | Till — discount | "Add discount" on the cart; above the limit it opens the manager dialog instead of failing. |
-| Team (`/team`) | The five roles, each person's effective access, the matrix with per-person exceptions, PIN reset, deactivate, and recent shifts. |
+| Team (`/team`) | The five roles, each person's effective access, the matrix with per-person exceptions, passkey reset (owner/manager only, confirming their own), a per-person job title, deactivate, and recent shifts. |
 | Audit (`/audit`) | The trail, filterable and exportable, with an "Immutable" badge and no destructive controls. |
 | Settings → Counter security | Shared-device lock, the cashier's discount limit, and "manager approval for voids" — all optional. |
+| Settings → Name for the counter | The shop-wide word for the operator ("Bartender", "Dispenser", "Pump Attendant"), with the category's suggestions as chips. |
+| Onboarding | Choosing a trade fills that word in from the trade, and the owner sets their own passkey before the shop exists. |
 | Nav | `Team` and `Audit trail` appear only for people who hold `staff.manage` / `audit.view`. |
 
-### Demo PINs
+### Demo secrets
 
-The sample shop ships with a PIN for everybody, so the flows can be tried:
+The sample shop ships with a legacy four-digit PIN for everybody, so the flows
+can be tried before anyone has set a passkey. They verify once and the session
+says *legacy PIN*; replace them from **Team → Set passkey**.
 
-| Person | Role | Phone | PIN |
+| Person | Role | Phone | Legacy PIN |
 | --- | --- | --- | --- |
 | Ssemakula Andrew | Owner | +256772123456 | `2468` |
 | Namuli Patricia | Manager | +256782123456 | `1357` |
@@ -352,8 +401,10 @@ The sample shop ships with a PIN for everybody, so the flows can be tried:
 | Kato Abel | Stock clerk | +256701884566 | `5678` |
 | Were Sarah | Auditor | +256774200118 | `9012` |
 
-Set them for real from **Team → PIN**; the seed's PINs are demo data and are
-replaced on the first reset.
+Set real passkeys from **Team → Set passkey**; the seed's PINs are demo data and
+are replaced on the first reset. **Onboarding no longer seeds `0000`** — the
+owner types their own six-plus-character passkey in step 1, and the PIN
+fallback in `createBusiness` exists only for older callers and the tests.
 
 ---
 

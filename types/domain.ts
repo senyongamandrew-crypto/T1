@@ -129,6 +129,12 @@ export type Business = {
   /** URA Tax Identification Number — printed on receipts when present. */
   tin: string | null;
   category: BusinessCategory;
+  /**
+   * What this shop calls the person at the counter — "Cashier", "Bartender",
+   * "Dispenser". Defaulted from the category at onboarding and editable in
+   * settings (`lib/staff/titles.ts` owns the vocabulary).
+   */
+  operator_label?: string | null;
   currency: "UGX";
   timezone: string;
   district: string;
@@ -177,20 +183,34 @@ export type UserRoleRecord = SyncColumns & {
   full_name: string;
   phone: string;
   role: UserRole;
-  /** Last two digits, for the owner's "PIN ••21". Never the PIN itself. */
+  /** Last two characters, for the owner's "Passkey ••t7". Never the secret. */
   pin_hint: string | null;
   /**
-   * Salted, iterated SHA-256 of the four-digit PIN (`lib/auth/pin.ts`).
-   * Null means "no PIN set yet" — the person can be signed in on a shared
-   * device only by switching to them from an unlocked screen.
+   * The stored secret. Columns keep their `pin_*` names so existing rows, sync
+   * payloads and audit exports stay readable; `pin_algo` says which kind:
+   *
+   *   · `pbkdf2-sha256` — a passkey (six or more characters), hashed with Web
+   *     Crypto and a random per-person salt;
+   *   · absent or `sha256-chain-v1` — a legacy four-digit PIN hash, accepted
+   *     once so a shop can upgrade at its own pace, then replaced.
+   *
+   * Null means "no secret set yet": the person can only be switched to from an
+   * already-unlocked screen.
    */
   pin_hash?: string | null;
   pin_salt?: string | null;
   pin_iterations?: number | null;
   pin_updated_at?: string | null;
-  /** Wrong PIN attempts since the last success, and the resulting lock. */
+  /** `pbkdf2-sha256` for a passkey; absent/`sha256-chain-v1` for a legacy PIN. */
+  pin_algo?: string | null;
+  /** Wrong attempts since the last success, and the resulting lock. */
   failed_pin_attempts?: number;
   pin_locked_until?: string | null;
+  /**
+   * What THIS person is called at the counter ("Head Bartender", "Pharmacist").
+   * Empty means "use the shop's operator label", which comes from the category.
+   */
+  job_title?: string | null;
   /**
    * Per-person exceptions to the role matrix: what they may do beyond it, and
    * what they may not do despite it. Applied by `lib/rbac.ts`; a revocation
@@ -436,6 +456,18 @@ export type Sale = SyncColumns & {
   fulfilment?: SaleFulfilment;
   /** The rider, driver or shop assistant carrying it. */
   delivered_by?: string | null;
+  /**
+   * The drawer this bill was rung on. A sale outside a shift cannot happen on
+   * the till, so this is what ties a receipt to the cash-up it belongs to —
+   * without it, "the drawer is short" has no list of bills behind it.
+   */
+  shift_id?: string | null;
+  /**
+   * The person at the till, stamped at the moment of the sale. Usually the same
+   * as `served_by`, but a manager approving a void or a hand-over mid-shift
+   * makes the two worth keeping apart.
+   */
+  operator_id?: string | null;
   /** Idempotency key: two devices retrying the same sale create one row. */
   client_uuid: string;
 };

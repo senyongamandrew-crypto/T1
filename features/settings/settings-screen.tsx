@@ -30,6 +30,7 @@ import { AddBranchForm, AddStaffForm, BusinessEditor, PlanCard, SubscriptionCard
 import { BusinessShapeCard } from "./business-shape";
 import { CategoryFeaturesCard } from "./category-features";
 import { CounterSecurityCard } from "./counter-security";
+import { OperatorTitleCard } from "./operator-title";
 import { LoyaltyRulesCard } from "./loyalty-rules-card";
 import { MeteredPriceListCard } from "@/features/metered/price-list-sheet";
 import { InstallCard } from "@/components/pwa/install-prompt";
@@ -285,6 +286,9 @@ export function SettingsScreen() {
 
       {/* Counter security --------------------------------------------------- */}
       <CounterSecurityCard />
+
+      {/* What the counter is called ----------------------------------------- */}
+      <OperatorTitleCard />
 
       {/* Devices ----------------------------------------------------------- */}
       <section className="hax-card overflow-hidden">

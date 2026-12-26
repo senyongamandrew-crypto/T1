@@ -31,6 +31,7 @@ import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/lib/i18n/provider";
 import { useSession } from "@/components/providers/session-provider";
 import { LanguagePicker } from "@/components/shell/language-picker";
+import { SecretField } from "@/components/shared/secret-field";
 import { CategoryFeatureSetup } from "@/components/features/category-feature-setup";
 import { TradePicker } from "@/components/features/trade-picker";
 import { presetsFromModules, type Presets, type StarterItem } from "@/lib/onboarding/categories";
@@ -40,6 +41,12 @@ import { applyCategoryPreset } from "@/lib/features/config";
 import type { FeatureKey } from "@/lib/features/registry";
 import { normalizePhone, prettyPhone, ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { passwordProblem } from "@/lib/auth/password";
+import {
+  defaultOperatorLabel,
+  operatorTitleChoices,
+  cleanOperatorLabel,
+} from "@/lib/staff/titles";
 import type { BusinessCategory, UserRole } from "@/lib/domain";
 import type { LocaleCode } from "@/locales/languages";
 
@@ -63,6 +70,13 @@ type Draft = {
   stockMode: "catalog" | "manual" | "skip";
   items: StarterItem[];
   staff: OnboardingStaff[];
+  /**
+   * What this shop calls the person at the counter. Defaulted from the trade
+   * ("Bartender" for a bar, "Dispenser" for a pharmacy) and editable here.
+   */
+  operatorLabel: string;
+  /** The owner's own passkey — six or more characters, hashed at creation. */
+  ownerPassword: string;
 };
 
 const STEP_COUNT = 4;
@@ -94,6 +108,8 @@ export function OnboardingWizard({ firstRun }: { firstRun: boolean }) {
       stockMode: "catalog",
       items: profile.starter.map((i) => ({ ...i })),
       staff: [],
+      operatorLabel: defaultOperatorLabel({ tradeId: "retail" }),
+      ownerPassword: "",
     };
   });
 
@@ -114,12 +130,20 @@ export function OnboardingWizard({ firstRun }: { firstRun: boolean }) {
       presets: presetsFromModules(profile.essentials),
       features: applyCategoryPreset(tradeId),
       items: profile.starter.map((i) => ({ ...i })),
+      // The word for the counter follows the shop. The owner can still type
+      // their own after choosing; changing the trade is a fresh start.
+      operatorLabel: defaultOperatorLabel({ tradeId }),
     }));
   }
 
   const phoneDigits = normalizePhone(draft.phone);
   const phoneOk = phoneDigits.length === 12 && phoneDigits.startsWith("256");
-  const step1Ok = draft.name.trim().length >= 2 && phoneOk && draft.district.trim().length >= 2;
+  const ownerPasswordProblem = passwordProblem(draft.ownerPassword);
+  const step1Ok =
+    draft.name.trim().length >= 2 &&
+    phoneOk &&
+    draft.district.trim().length >= 2 &&
+    ownerPasswordProblem === null;
   const collectionOk =
     !draft.collectionNumber || normalizePhone(draft.collectionNumber).length === 12;
 
@@ -154,6 +178,8 @@ export function OnboardingWizard({ firstRun }: { firstRun: boolean }) {
         features: { categoryId: draft.tradeId, enabledFeatures: draft.features },
         stock: { mode: draft.stockMode, items: draft.items },
         staff: draft.staff,
+        operatorLabel: draft.operatorLabel,
+        ownerPassword: draft.ownerPassword,
         deviceId: session?.device_id ?? "device_web",
       });
       await refresh();
@@ -198,7 +224,13 @@ export function OnboardingWizard({ firstRun }: { firstRun: boolean }) {
 
       <div className="mt-4 flex-1 space-y-3">
         {step === 1 ? (
-          <StepProfile draft={draft} set={set} onTrade={chooseTrade} phoneOk={phoneOk} />
+          <StepProfile
+            draft={draft}
+            set={set}
+            onTrade={chooseTrade}
+            phoneOk={phoneOk}
+            passwordProblem={ownerPasswordProblem}
+          />
         ) : null}
         {step === 2 ? (
           <div className="space-y-4">
@@ -290,13 +322,17 @@ function StepProfile({
   set,
   onTrade,
   phoneOk,
+  passwordProblem: ownerProblem,
 }: {
   draft: Draft;
   set: SetFn;
   onTrade: (tradeId: string) => void;
   phoneOk: boolean;
+  /** Why the owner's passkey is not acceptable yet, or null. */
+  passwordProblem: ReturnType<typeof passwordProblem>;
 }) {
   const { t } = useI18n();
+  const titleChoices = operatorTitleChoices({ tradeId: draft.tradeId });
 
   return (
     <section className="space-y-3">
@@ -357,6 +393,60 @@ function StepProfile({
             then ask the same question again in step 2. */}
         <TradePicker value={draft.tradeId} onChange={onTrade} />
         <p className="text-[10.5px] leading-snug text-muted-foreground">{t("ob.categoryHint")}</p>
+      </div>
+
+      {/* What the person at the counter is called in this shop ------------- */}
+      <div className="space-y-1.5 rounded-lg border bg-muted/20 p-2.5">
+        <Label htmlFor="ob-operator-label">{t("ob.operatorLabel")}</Label>
+        <div className="flex flex-wrap gap-1.5">
+          {titleChoices.map((choice) => (
+            <button
+              key={choice}
+              type="button"
+              onClick={() => set("operatorLabel", choice)}
+              aria-pressed={draft.operatorLabel === choice}
+              className={cn(
+                "rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors",
+                draft.operatorLabel === choice
+                  ? "border-foreground bg-foreground text-background"
+                  : "bg-card hover:border-foreground/40",
+              )}
+            >
+              {choice}
+            </button>
+          ))}
+        </div>
+        <Input
+          id="ob-operator-label"
+          value={draft.operatorLabel}
+          onChange={(e) => set("operatorLabel", e.target.value)}
+          placeholder={titleChoices[0]}
+          maxLength={24}
+          className="mt-1 h-9 text-[12.5px]"
+        />
+        <p className="text-[10.5px] leading-snug text-muted-foreground">
+          {t("ob.operatorLabelHint", { label: draft.operatorLabel || titleChoices[0] })}
+        </p>
+      </div>
+
+      {/* The owner's own passkey ----------------------------------------- */}
+      <div className="space-y-1.5">
+        <Label htmlFor="ob-owner-password">{t("ob.ownerPassword")}</Label>
+        <SecretField
+          id="ob-owner-password"
+          value={draft.ownerPassword}
+          onChange={(next) => set("ownerPassword", next)}
+          placeholder={t("ob.passwordPlaceholder")}
+          autoComplete="new-password"
+        />
+        <p
+          className={cn(
+            "text-[10.5px] leading-snug",
+            draft.ownerPassword && ownerProblem ? "font-semibold text-destructive" : "text-muted-foreground",
+          )}
+        >
+          {draft.ownerPassword && ownerProblem ? t("ob.passwordWeak") : t("ob.passwordHint")}
+        </p>
       </div>
 
       <div className="space-y-1.5">
@@ -513,11 +603,12 @@ function StepStock({
 }) {
   const { t } = useI18n();
   const profile = profileForTrade(draft.tradeId);
+  const shopTitle = defaultOperatorLabel({ tradeId: draft.tradeId });
   const [staff, setStaff] = React.useState<OnboardingStaff>({
     fullName: "",
     phone: "",
     role: "cashier",
-    pin: "",
+    password: "",
   });
   const [staffError, setStaffError] = React.useState<string | null>(null);
 
@@ -534,9 +625,9 @@ function StepStock({
     setStaffError(null);
     if (staff.fullName.trim().length < 2) return setStaffError(t("ob.required"));
     if (normalizePhone(staff.phone).length !== 12) return setStaffError(t("ob.phone"));
-    if (!/^\d{4}$/.test(staff.pin)) return setStaffError(t("ob.staffPin"));
-    setDraft((d) => ({ ...d, staff: [...d.staff, { ...staff, pin: staff.pin }] }));
-    setStaff({ fullName: "", phone: "", role: "cashier", pin: "" });
+    if (passwordProblem(staff.password ?? "")) return setStaffError(t("ob.staffPin"));
+    setDraft((d) => ({ ...d, staff: [...d.staff, { ...staff }] }));
+    setStaff({ fullName: "", phone: "", role: "cashier", password: "" });
   }
 
   return (
@@ -717,19 +808,17 @@ function StepStock({
                     staff.role === r ? "border-foreground bg-foreground text-background" : "border-input bg-card",
                   )}
                 >
-                  {t(`role.${r}` as "role.manager")}
+                  {r === "cashier" ? draft.operatorLabel || shopTitle : t("role.manager")}
                 </button>
               ))}
             </div>
           </Field>
           <Field label={t("ob.staffPin")} hint={t("ob.pinHint")}>
-            <Input
-              value={staff.pin}
-              onChange={(e) => setStaff((s) => ({ ...s, pin: e.target.value.replace(/\D/g, "").slice(0, 4) }))}
-              placeholder="4821"
-              inputMode="numeric"
-              maxLength={4}
-              className="tabular tracking-[0.3em]"
+            <SecretField
+              value={staff.password ?? ""}
+              onChange={(next) => setStaff((s) => ({ ...s, password: next }))}
+              placeholder={t("ob.passwordPlaceholder")}
+              autoComplete="new-password"
             />
           </Field>
         </div>
