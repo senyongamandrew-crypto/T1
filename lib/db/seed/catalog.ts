@@ -85,12 +85,24 @@ export type StaffSeed = {
   pin: string;
   pin_hint: string;
   is_active: boolean;
+  /**
+   * A pre-hashed PBKDF2 row, for a demo person the seed gives a real passkey.
+   *
+   * `buildSeed` is synchronous (six check scripts call it as a plain function),
+   * and Web Crypto's PBKDF2 is not, so the owner's demo passkey is computed once
+   * and written here with its salt and iteration count. It verifies through the
+   * same `verifyPassword` the till uses — this is a real passkey, not a fixture
+   * that pretends to be one.
+   */
+  passkey?: { hash: string; salt: string; iterations: number };
 };
 
 /**
- * Demo PINs — printed in `docs/RBAC.md` and on the sign-in screen's hint line.
- * A real shop sets its own; these exist so the PIN pad, the manager override and
- * the audit trail can all be tried on the sample data.
+ * Demo secrets — printed in `docs/RBAC.md` and on the sign-in screen's hint line.
+ *
+ * The owner carries a genuine passkey (`122sss`, PBKDF2); everybody else keeps a
+ * legacy four-digit PIN so the upgrade notice can be seen on a real row. A real
+ * shop sets its own, and every one of these is replaced on the first reset.
  */
 export const STAFF: StaffSeed[] = [
   {
@@ -99,9 +111,15 @@ export const STAFF: StaffSeed[] = [
     full_name: "Ssemakula Andrew",
     phone: "+256772401882",
     role: "owner",
-    pin: "2468",
-    pin_hint: "••••",
+    pin: "122sss",
+    pin_hint: "ss",
     is_active: true,
+    // Pre-computed PBKDF2-SHA-256("122sss", salt, 120 000) — see `passkey`.
+    passkey: {
+      hash: "9b66a9ab5975432bfc586aad67c7c3db29e9f5b2c534cfaec5cf1e72b93e3b2a",
+      salt: "2rVo0MFtUnQw6s3xy7xu+w==",
+      iterations: 120_000,
+    },
   },
   {
     id: "usr_manager",

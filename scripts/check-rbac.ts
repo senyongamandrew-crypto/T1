@@ -30,6 +30,7 @@ async function main() {
   const rbac = await import("../lib/rbac");
   const domain = await import("../lib/domain");
   const pin = await import("../lib/auth/pin");
+  const pw = await import("../lib/auth/password");
   const cart = await import("../lib/pos/cart");
   const fs = await import("node:fs");
   const path = await import("node:path");
@@ -92,17 +93,28 @@ async function main() {
   /* ------------------------------------------------ 2 · the stored PINs */
   section("PINs");
   ok(
-    "every demo person has a hashed PIN and only a hint in clear",
-    team.every((row) => row.pin_hash && row.pin_salt && row.pin_iterations === pin.PIN_ITERATIONS &&
-      row.pin_hint === row.pin_hint && /^\d{2}$/.test(row.pin_hint ?? "")),
-    team.map((row) => `${row.full_name}:••${row.pin_hint}`).join(" · "),
+    "every demo person has a hashed secret and only a hint in clear",
+    team.every((row) =>
+      Boolean(row.pin_hash && row.pin_salt && row.pin_hint && row.pin_hint.length === 2) &&
+      (row.pin_algo === pw.PASSWORD_ALGO
+        ? row.pin_iterations === pw.PBKDF2_ITERATIONS
+        : row.pin_iterations === pin.PIN_ITERATIONS)),
+    team.map((row) => `${row.full_name}:••${row.pin_hint}${row.pin_algo === pw.PASSWORD_ALGO ? " (passkey)" : ""}`).join(" · "),
   );
+  const ownerPasskey = await staff.verifyStaffPin({
+    businessId: BUSINESS, staffId: "usr_owner", pin: "122sss", countFailure: false,
+  });
+  ok("the owner's demo secret is a real passkey", ownerPasskey.ok && !ownerPasskey.needsUpgrade);
   ok(
     "no PIN is stored in clear anywhere",
     team.every((row) => !JSON.stringify(row).includes('"4321"') || row.pin_hint === "21"),
   );
   const cashierCheck = await staff.verifyStaffPin({ businessId: BUSINESS, staffId: CASHIER, pin: "4321" });
   ok("the cashier's own PIN verifies", cashierCheck.ok === true);
+  ok(
+    "a legacy PIN verifies once and says it needs replacing",
+    cashierCheck.ok && cashierCheck.needsUpgrade === true,
+  );
   const wrong = await staff.verifyStaffPin({ businessId: BUSINESS, staffId: CASHIER, pin: "0000" });
   ok("a wrong PIN does not", wrong.ok === false && wrong.reason === "wrong");
   await db.users_roles.update(CASHIER, { failed_pin_attempts: 0, pin_locked_until: null });
@@ -282,7 +294,7 @@ async function main() {
 
   const docs = fs.readFileSync(path.join(process.cwd(), "docs/RBAC.md"), "utf8");
   ok("the docs name all five roles", domain.USER_ROLES.every((role) => docs.includes(role)));
-  ok("the docs print the demo PINs", /2468/.test(docs) && /1357/.test(docs));
+  ok("the docs print the demo secrets", /122sss/.test(docs) && /1357/.test(docs));
 
   /* ------------------------------------------------ 10 · the settings */
   section("Settings the shop controls");
