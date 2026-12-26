@@ -26,6 +26,17 @@ import { getDb, getMeta, setMeta } from "@/lib/db";
 import { ensureFeatureConfig } from "@/lib/db/features";
 import { SESSION_META_KEY, defaultSession, seedIfNeeded, type DemoSession } from "@/lib/db/seed";
 
+/** Why a passkey was refused, in a shape the sign-in screens can render. */
+export type SignInResult =
+  | { ok: true; needsUpgrade: boolean; sessionId: string }
+  | {
+      ok: false;
+      reason: "wrong" | "locked" | "inactive" | "no_pin";
+      attemptsLeft: number;
+      secondsLeft: number;
+      needsUpgrade: boolean;
+    };
+
 type SessionContextValue = {
   ready: boolean;
   error: string | null;
@@ -55,7 +66,12 @@ type SessionContextValue = {
   activeSession: StaffSession | null;
   /** True when the shop runs this device behind a PIN (shared counter phone). */
   pinLocked: boolean;
-  /** Sign a person in with their own PIN — opens a session. */
+  /**
+   * Sign a person in with their own passkey — opens a session and says why it
+   * failed (wrong, locked, inactive) when it does.
+   */
+  signIn: (staffId: string, secret: string) => Promise<SignInResult>;
+  /** Boolean wrapper over `signIn`, for the numeric keypads that predate it. */
   signInWithPin: (staffId: string, pin: string) => Promise<boolean>;
   /** Quick switch from an unlocked screen (demo switcher, trusted kiosk). */
   switchStaff: (staffId: string, startedBy?: StaffSession["started_by"]) => Promise<boolean>;
@@ -336,46 +352,62 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [business?.id, deviceId]);
 
   /**
-   * Sign a person in with their own PIN.
+   * Sign a person in with their own passkey (or a legacy PIN).
    *
-   * The PIN is checked against the stored hash (which also enforces the
-   * per-person attempt lockout) and the session opens in the same step, closing
-   * whatever session this device had.
+   * The secret is checked against the stored hash, which also enforces the
+   * per-person attempt lockout, and the session opens in the same step, closing
+   * whatever session this device had. The outcome is returned rather than
+   * swallowed so the shift gate can show "3 tries left" and a 60-second
+   * countdown instead of a single grey toast.
    */
-  const signInWithPin = React.useCallback(
-    async (staffId: string, pin: string): Promise<boolean> => {
-      if (!business?.id) return false;
+  const signIn = React.useCallback(
+    async (staffId: string, secret: string): Promise<SignInResult> => {
+      if (!business?.id) return { ok: false, reason: "no_pin", attemptsLeft: 0, secondsLeft: 0, needsUpgrade: false };
       try {
         const person = staffList.find((u) => u.id === staffId) ?? (await getDb().users_roles.get(staffId));
-        const opened = await staffDb.signInWithPin({
+        const outcome = await staffDb.signInWithSecret({
           businessId: business.id,
           branchId: person?.branch_id ?? branch?.id ?? "",
           staffId,
-          pin,
+          secret,
           deviceId,
         });
+        if (!outcome.ok) {
+          return { ...outcome, needsUpgrade: false };
+        }
         const fresh = await getDb().users_roles.get(staffId);
-        if (!fresh) return false;
+        if (!fresh) {
+          return { ok: false, reason: "no_pin", attemptsLeft: 0, secondsLeft: 0, needsUpgrade: false };
+        }
         const base = session ?? defaultSession(fresh.role);
         await persist({
           ...base,
           role: fresh.role,
           view_as_role: fresh.role,
           user_role_id: fresh.id,
-          branch_id: opened.branch_id || base.branch_id,
+          branch_id: outcome.session.branch_id || base.branch_id,
         });
         setStaff(fresh);
-        setActiveSession(opened);
+        setActiveSession(outcome.session);
         toast.success(t("rbac.signedInAs", { name: fresh.full_name }), {
-          description: t(ROLE_META[fresh.role].labelKey),
+          description: outcome.needsUpgrade ? t("rbac.legacyPinUsed") : t(ROLE_META[fresh.role].labelKey),
         });
-        return true;
+        return { ok: true, needsUpgrade: outcome.needsUpgrade, sessionId: outcome.session.id };
       } catch (err) {
         toast.error(err instanceof Error ? err.message : t("rbac.signInFailed"));
-        return false;
+        return { ok: false, reason: "wrong", attemptsLeft: 0, secondsLeft: 0, needsUpgrade: false };
       }
     },
     [business?.id, branch?.id, deviceId, session, persist, staffList, t],
+  );
+
+  /** Boolean wrapper kept for the older keypads: true when the person is in. */
+  const signInWithPin = React.useCallback(
+    async (staffId: string, pin: string): Promise<boolean> => {
+      const result = await signIn(staffId, pin);
+      return result.ok;
+    },
+    [signIn],
   );
 
   /** Quick switch on an unlocked screen: no PIN, but still a session row. */
@@ -464,6 +496,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       permissions,
       activeSession,
       pinLocked,
+      signIn,
       signInWithPin,
       switchStaff,
       signOutStaff,
@@ -477,7 +510,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     };
   }, [
     ready, error, businesses, business, branches, session, staff, staffList, role,
-    permissions, activeSession, pinLocked, signInWithPin, switchStaff, signOutStaff,
+    permissions, activeSession, pinLocked, signIn, signInWithPin, switchStaff, signOutStaff,
     approveWithManagerPin, refreshSession,
     setRole, setBranch, switchBusiness, refresh, t,
   ]);

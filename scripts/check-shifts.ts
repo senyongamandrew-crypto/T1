@@ -6,6 +6,8 @@
  * payments say it should be, every flagged shift must have an audit row, and
  * stock deductions must reconcile to sale lines.
  */
+import fs from "node:fs";
+import nodePath from "node:path";
 import { buildSeed } from "@/lib/db/seed/build";
 import { computeShift, verdictOf, VARIANCE_THRESHOLD } from "@/lib/shifts";
 
@@ -112,6 +114,32 @@ if (openMath) {
   }
   ok("nothing is unaccounted for today", openMath.gap === 0, `gap ${openMath.gap}`);
 }
+
+/* -------------------------------------------------------------------------- */
+/* The gate and the stamps                                                     */
+/* -------------------------------------------------------------------------- */
+
+const root = new URL("..", import.meta.url).pathname;
+const slurp = (file: string) => fs.readFileSync(nodePath.join(root, file), "utf8");
+
+const pos = slurp("features/pos/pos-screen.tsx");
+ok("the till renders the gate, not a product grid, without a shift", pos.includes("<ShiftGate />"));
+ok("the till banner replaces the old staff bar", pos.includes("<ShiftBanner"), "no ShiftBanner");
+ok("there is no unauthenticated switch left on the till", !pos.includes("StaffSwitchBar"));
+
+const gate = slurp("features/pos/shift-gate.tsx");
+ok("the gate asks for a passkey", gate.includes("SecretField"));
+ok("the float is a string-draft field", gate.includes("NumericInput"));
+ok("cash-up computes the verdict from expected and counted", gate.includes("verdictOf(counted, expected)"));
+ok("a difference demands a reason", gate.includes("shift.reasonRequired"));
+
+const posDb = slurp("lib/db/pos.ts");
+ok("a sale is stamped with its drawer", posDb.includes("shift_id: await openShiftId("));
+ok("a sale is stamped with its operator", posDb.includes("operator_id: ctx.staff.id"));
+
+const onboarding = slurp("lib/db/onboarding.ts");
+ok("onboarding stores the counter label", onboarding.includes("operator_label:"));
+ok("onboarding hashes the owner's passkey", onboarding.includes("await secretFor(ownerId, input.ownerPassword"));
 
 console.log(failures === 0 ? "\n✅ shift cash-up invariants pass" : `\n❌ ${failures} failure(s)`);
 process.exit(failures === 0 ? 0 : 1);

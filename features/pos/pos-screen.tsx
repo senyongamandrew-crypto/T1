@@ -62,12 +62,13 @@ import { SessionsBoard } from "@/features/metered/sessions-board";
 import { sessionCharge } from "@/lib/metered/session";
 import { LoyaltyBar, type LoyaltyCustomer } from "@/features/loyalty/loyalty-bar";
 import { useLoyaltyConfig } from "@/features/loyalty/use-loyalty";
-import { PinLockScreen, StaffSwitchBar } from "./staff-switch";
+import { PinLockScreen } from "./staff-switch";
 import { ManagerOverrideDialog } from "@/components/rbac/manager-override-dialog";
 import { DEFAULT_DISCOUNT_LIMIT } from "@/lib/domain";
 import { discountDecision } from "@/lib/rbac";
 import type { Approval } from "@/lib/db/staff";
-import { ShiftPanel } from "./shift-panel";
+import { ShiftGate, ShiftBanner } from "./shift-gate";
+import { useBranchShift } from "@/lib/hooks/use-branch-shift";
 import type { PosProduct } from "./use-pos-data";
 import type { CoreDepositRule } from "@/types/domain";
 
@@ -78,6 +79,7 @@ export function PosScreen() {
   const { t } = useI18n();
   const router = useRouter();
   const { business, branch, can, role, staff, activeSession, pinLocked } = useSession();
+  const shiftState = useBranchShift(business?.id, branch?.id);
   const { access } = usePlatform();
   /**
    * Maintenance window: this screen is only reachable through the emergency
@@ -473,76 +475,83 @@ export function PosScreen() {
         </div>
       </div>
 
-      {/* Who is at the till — and the one-tap handover. */}
-      <StaffSwitchBar compact />
+      {/* Who is at the till now comes from the drawer banner: a hand-over goes
+          through that person's passkey, so there is no second, unauthenticated
+          way to become somebody else on this till. */}
 
-      {/* A cashier has no dashboard, so the drawer lives on the till. */}
-      {!can("report.view") && floatOn ? <ShiftPanel compact /> : null}
+      {/* The drawer's own session — who is on it, since when, with what float. */}
+      {shiftState?.shift ? <ShiftBanner state={shiftState} /> : null}
 
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="min-w-0 space-y-2.5">
-          {loyaltyOn ? (
-            <LoyaltyBar
-              config={loyaltyConfig}
-              customer={loyaltyCustomer}
-              onCustomer={setLoyaltyCustomer}
-            />
-          ) : null}
-          <ProductBrowser
-            products={data.products}
-            categories={data.categories}
-            query={query}
-            onQuery={setQuery}
-            category={category}
-            onCategory={setCategory}
-            onPick={(p, unit, serving) => {
-              if (serving) {
-                // One base piece, priced by the condition; the shelf count is the
-                // same one every other sale of this bottle draws from.
-                addProduct(p, null, 1, priceForCondition(p, serving), serving);
-                return;
-              }
-              addProduct(p, unit);
-            }}
-            onVoice={() => setVoiceOpen(true)}
-            onScan={() => {
-              setLastScan(null);
-              setScanOpen(true);
-            }}
-          />
-        </div>
-
-        {/* desktop cart ---------------------------------------------------- */}
-        <aside className="hidden lg:block">
-          <div className="hax-card sticky top-20 flex max-h-[calc(100dvh-6rem)] flex-col p-3">
-            <div className="mb-2 flex items-center justify-between">
-              <h2 className="font-display text-[13px] font-bold">{t("sell.cart")}</h2>
-              <span className="text-[10px] font-semibold text-muted-foreground">
-                {t("pos.cartLines", { count: totals.count })}
-              </span>
-            </div>
-            <CartPanel
-              lines={lines}
-              onInc={inc}
-              onDec={dec}
-              onQuantity={setQuantity}
-              onRemove={remove}
-              onCharge={() => setCheckoutOpen(true)}
-              onClear={() => {
-                setLines([]);
-                resetDiscount();
+      {shiftState?.shift ? (
+        <>
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="min-w-0 space-y-2.5">
+            {loyaltyOn ? (
+              <LoyaltyBar
+                config={loyaltyConfig}
+                customer={loyaltyCustomer}
+                onCustomer={setLoyaltyCustomer}
+              />
+            ) : null}
+            <ProductBrowser
+              products={data.products}
+              categories={data.categories}
+              query={query}
+              onQuery={setQuery}
+              category={category}
+              onCategory={setCategory}
+              onPick={(p, unit, serving) => {
+                if (serving) {
+                  // One base piece, priced by the condition; the shelf count is the
+                  // same one every other sale of this bottle draws from.
+                  addProduct(p, null, 1, priceForCondition(p, serving), serving);
+                  return;
+                }
+                addProduct(p, unit);
               }}
-              discount={totals.discount}
-              onDiscount={() => {
-                setDiscountDraft(discount ? String(discount) : "");
-                setDiscountOpen(true);
+              onVoice={() => setVoiceOpen(true)}
+              onScan={() => {
+                setLastScan(null);
+                setScanOpen(true);
               }}
-              onRemoveDiscount={() => resetDiscount()}
-              className="min-h-0 flex-1"
             />
           </div>
-        </aside>
-      </div>
+
+          {/* desktop cart ---------------------------------------------------- */}
+          <aside className="hidden lg:block">
+            <div className="hax-card sticky top-20 flex max-h-[calc(100dvh-6rem)] flex-col p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <h2 className="font-display text-[13px] font-bold">{t("sell.cart")}</h2>
+                <span className="text-[10px] font-semibold text-muted-foreground">
+                  {t("pos.cartLines", { count: totals.count })}
+                </span>
+              </div>
+              <CartPanel
+                lines={lines}
+                onInc={inc}
+                onDec={dec}
+                onQuantity={setQuantity}
+                onRemove={remove}
+                onCharge={() => setCheckoutOpen(true)}
+                onClear={() => {
+                  setLines([]);
+                  resetDiscount();
+                }}
+                discount={totals.discount}
+                onDiscount={() => {
+                  setDiscountDraft(discount ? String(discount) : "");
+                  setDiscountOpen(true);
+                }}
+                onRemoveDiscount={() => resetDiscount()}
+                className="min-h-0 flex-1"
+              />
+            </div>
+          </aside>
+        </div>
+        </>
+      ) : (
+        <ShiftGate />
+      )}
 
       {/* empties queue ------------------------------------------------------ */}
       <DepositsSheet open={depositsOpen} onOpenChange={setDepositsOpen} />

@@ -17,6 +17,9 @@ import { getDb, getMeta, setMeta } from "./index";
 import { SESSION_META_KEY, type DemoSession } from "./seed";
 import { SEED_META_KEY } from "./seed";
 import { newId } from "@/lib/utils";
+import { PASSWORD_ALGO, hashPassword, passwordHint, passwordProblem } from "@/lib/auth/password";
+import { hashPin, saltFor } from "@/lib/auth/pin";
+import { cleanOperatorLabel, defaultOperatorLabel } from "@/lib/staff/titles";
 import { basePerPackage, baseUnitOf } from "@/lib/inventory/units";
 import { profileOf, type Presets, type StarterItem } from "@/lib/onboarding/categories";
 import type { BusinessCategory, PlanCode } from "@/lib/domain";
@@ -66,7 +69,10 @@ export type OnboardingStaff = {
   fullName: string;
   phone: string;
   role: Exclude<UserRole, "owner">;
-  pin: string;
+  /** A passkey (6+ characters), hashed with PBKDF2 at creation. */
+  password?: string;
+  /** A legacy four-digit PIN, for callers that predate passkeys. */
+  pin?: string;
 };
 
 export type OnboardingInput = {
@@ -83,6 +89,10 @@ export type OnboardingInput = {
   /** Which catalogue to start with. */
   stock: { mode: "catalog" | "manual" | "skip"; items?: StarterItem[] };
   staff: OnboardingStaff[];
+  /** The owner's passkey. Falls back to the demo PIN on legacy callers. */
+  ownerPassword?: string;
+  /** What this shop calls the person at the counter ("Bartender", "Dispenser"). */
+  operatorLabel?: string;
   deviceId: string;
 };
 
@@ -136,6 +146,10 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
     legal_name: null,
     tin: input.profile.tin?.trim() || null,
     category: input.profile.category,
+    operator_label: cleanOperatorLabel(input.operatorLabel ?? null) ?? defaultOperatorLabel({
+      category: input.profile.category,
+      tradeId: input.features?.categoryId ?? null,
+    }),
     currency: "UGX",
     timezone: "Africa/Kampala",
     district: input.profile.district.trim(),
@@ -223,12 +237,63 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
     deleted_at: null,
   };
 
+  /**
+   * The stored secret for one person.
+   *
+   * A passkey is hashed with PBKDF2 and salted at random here, at creation, so
+   * the plaintext never reaches IndexedDB even for the owner's own row. A legacy
+   * four-digit PIN from an older caller is hashed the old way and flagged for
+   * replacement on first sign-in.
+   */
+  const secretFor = async (
+    id: string,
+    password: string | undefined,
+    legacyPin: string | undefined,
+  ): Promise<{
+    pin_hash: string;
+    pin_salt: string;
+    pin_iterations: number;
+    pin_algo: string;
+    pin_hint: string;
+  }> => {
+    if (password && password.trim().length > 0) {
+      if (passwordProblem(password)) {
+        throw new Error(passwordProblem(password) === "short"
+          ? "A passkey is at least 6 characters."
+          : "That passkey is too easy to guess.");
+      }
+      const hashed = await hashPassword(password);
+      return {
+        pin_hash: hashed.hash,
+        pin_salt: hashed.salt,
+        pin_iterations: hashed.iterations,
+        pin_algo: PASSWORD_ALGO,
+        pin_hint: passwordHint(password),
+      };
+    }
+    const pin = (legacyPin ?? "0000").replace(/\D/g, "").padStart(4, "0").slice(-4);
+    const legacy = hashPin(pin, saltFor(id));
+    return {
+      pin_hash: legacy.hash,
+      pin_salt: legacy.salt,
+      pin_iterations: legacy.iterations,
+      pin_algo: "sha256-chain-v1",
+      pin_hint: pin.slice(-2),
+    };
+  };
+
   const staffRow = (args: {
     id: string;
     name: string;
     phone: string;
     role: UserRole;
-    pin: string;
+    secret: {
+      pin_hash: string;
+      pin_salt: string;
+      pin_iterations: number;
+      pin_algo: string;
+      pin_hint: string;
+    };
     branch: string | null;
   }): UserRoleRecord => ({
     id: args.id,
@@ -238,7 +303,14 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
     full_name: args.name.trim(),
     phone: args.phone.trim(),
     role: args.role,
-    pin_hint: args.pin.slice(-2),
+    pin_hash: args.secret.pin_hash,
+    pin_salt: args.secret.pin_salt,
+    pin_iterations: args.secret.pin_iterations,
+    pin_algo: args.secret.pin_algo,
+    pin_hint: args.secret.pin_hint,
+    failed_pin_attempts: 0,
+    pin_locked_until: null,
+    pin_updated_at: at,
     is_active: true,
     locale: input.locale,
     last_seen_at: null,
@@ -255,20 +327,24 @@ export async function createBusiness(input: OnboardingInput): Promise<Onboarding
     name: input.profile.ownerName || input.profile.name,
     phone: input.profile.phone,
     role: "owner",
-    pin: "0000",
+    secret: await secretFor(ownerId, input.ownerPassword, undefined),
     branch: null,
   });
 
-  const staffRows = input.staff.map((s) =>
-    staffRow({
-      id: newId("usr"),
-      name: s.fullName,
-      phone: s.phone,
-      role: s.role,
-      pin: s.pin,
-      branch: s.role === "cashier" ? branchId : null,
-    }),
-  );
+  const staffRows: UserRoleRecord[] = [];
+  for (const s of input.staff) {
+    const id = newId("usr");
+    staffRows.push(
+      staffRow({
+        id,
+        name: s.fullName,
+        phone: s.phone,
+        role: s.role,
+        secret: await secretFor(id, s.password, s.pin),
+        branch: s.role === "cashier" ? branchId : null,
+      }),
+    );
+  }
 
   // Starter catalogue: one category per distinct product category, so the stock
   // screen groups the way a shopkeeper expects from the first day.
