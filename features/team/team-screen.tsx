@@ -181,14 +181,20 @@ export function TeamScreen() {
                     role={person.role}
                     label={person.role === "cashier" ? shopLabel : t(`role.${person.role}` as "role.owner")}
                   />
-                  {canManage && person.role !== "owner" && (
+                  {/* Anyone may change their own; an owner or manager may change
+                      anybody else's — but never without proving who they are. */}
+                  {canManage && (person.role !== "owner" || person.id === staff?.id) && (
                     <Button
                       variant="outline"
                       size="sm"
                       className="h-7 px-2 text-[10.5px]"
                       onClick={() => setPinning(person)}
                     >
-                      {hasPasskey(person) ? t("team.resetPasskey") : t("team.setPasskey")}
+                      {person.id === staff?.id
+                        ? t("team.changeMyPasskey")
+                        : hasPasskey(person)
+                          ? t("team.resetPasskey")
+                          : t("team.setPasskey")}
                     </Button>
                   )}
                   {canManage && (
@@ -525,6 +531,7 @@ function PasswordResetDialog({
   onSave: (password: string, actorPassword: string) => Promise<void>;
 }) {
   const { t } = useI18n();
+  const { staff } = useSession();
   const [password, setPassword] = React.useState("");
   const [actorPassword, setActorPassword] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -539,9 +546,12 @@ function PasswordResetDialog({
   if (!person) return null;
 
   const problem = passwordProblem(password);
-  const cardTitle = hasPasskey(person)
-    ? t("team.passkeyReset", { name: person.full_name })
-    : t("team.passkeySet", { name: person.full_name });
+  const self = staff?.id === person.id;
+  const cardTitle = self
+    ? t("team.passkeySelf")
+    : hasPasskey(person)
+      ? t("team.passkeyReset", { name: person.full_name })
+      : t("team.passkeySet", { name: person.full_name });
 
   return (
     <Dialog open onOpenChange={(open) => (!open ? onClose() : null)}>
@@ -551,7 +561,9 @@ function PasswordResetDialog({
             <KeyRound className="size-4" />
             {cardTitle}
           </DialogTitle>
-          <DialogDescription>{t("team.passkeyDialogHint")}</DialogDescription>
+          <DialogDescription>
+            {self ? t("team.passkeySelfHint") : t("team.passkeyDialogHint")}
+          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-2">

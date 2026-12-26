@@ -10,6 +10,7 @@
  *     the offline sync badge.
  */
 import { hashPin, saltFor } from "@/lib/auth/pin";
+import { PASSWORD_ALGO } from "@/lib/auth/password";
 import type {
   AuditLog, Branch, StaffSession, Business, Category, CreditEntry, Customer, Device,
   EfrisRecord, EscrowTransaction, Expense, MomoMessage, OutboxOp, Payment,
@@ -170,10 +171,14 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
   }));
 
   const users_roles: UserRoleRecord[] = STAFF.map((s, i) => {
-    // The seeded PIN is hashed exactly the way a real one is — salted per staff
-    // row, iterated — so the demo never contains a plaintext or a fake hash.
-    const { pin, ...rest } = s;
-    const hashed = hashPin(pin, saltFor(s.id));
+    // The seeded secret is hashed exactly the way a real one is — salted per
+    // staff row, iterated — so the demo never contains a plaintext or a fake
+    // hash. The owner ships a real PBKDF2 passkey; the rest keep a legacy PIN so
+    // the "replace this" path can be seen on a genuine old row.
+    const { pin, passkey, ...rest } = s;
+    const hashed = passkey
+      ? { hash: passkey.hash, salt: passkey.salt, iterations: passkey.iterations }
+      : hashPin(pin, saltFor(s.id));
     return {
       ...rest,
       business_id: BUSINESS_ID,
@@ -181,6 +186,7 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
       pin_hash: hashed.hash,
       pin_salt: hashed.salt,
       pin_iterations: hashed.iterations,
+      pin_algo: passkey ? PASSWORD_ALGO : "sha256-chain-v1",
       pin_updated_at: iso(at(now, 300, 9)),
       pin_hint: pin.slice(-2),
       failed_pin_attempts: 0,

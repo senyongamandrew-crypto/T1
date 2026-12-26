@@ -388,21 +388,25 @@ the sale is what ties a receipt to the cash it belongs to.
 
 ### Demo secrets
 
-The sample shop ships with a legacy four-digit PIN for everybody, so the flows
-can be tried before anyone has set a passkey. They verify once and the session
-says *legacy PIN*; replace them from **Team → Set passkey**.
+The sample shop ships with the owner on a **real PBKDF2 passkey** (`122sss`) and
+everybody else on a legacy four-digit PIN, so both paths can be tried: the owner
+signs in like any passkey, the rest verify once and the session says *legacy PIN*
+until they pick a new one.
 
-| Person | Role | Phone | Legacy PIN |
+| Person | Role | Phone | Secret |
 | --- | --- | --- | --- |
-| Ssemakula Andrew | Owner | +256772123456 | `2468` |
-| Namuli Patricia | Manager | +256782123456 | `1357` |
-| Okello Brian | Cashier | +256701123456 | `4321` |
-| Nakato Joan | Cashier | +256752123456 | `4321` |
-| Kato Abel | Stock clerk | +256701884566 | `5678` |
-| Were Sarah | Auditor | +256774200118 | `9012` |
+| Ssemakula Andrew | Owner | +256772123456 | `122sss` (passkey) |
+| Namuli Patricia | Manager | +256782123456 | `1357` (legacy) |
+| Okello Brian | Cashier | +256701123456 | `4321` (legacy) |
+| Nakato Joan | Cashier | +256752123456 | `4321` (legacy) |
+| Kato Abel | Stock clerk | +256701884566 | `5678` (legacy) |
+| Were Sarah | Auditor | +256774200118 | `9012` (legacy) |
 
-Set real passkeys from **Team → Set passkey**; the seed's PINs are demo data and
-are replaced on the first reset. **Onboarding no longer seeds `0000`** — the
+The owner changes theirs from **Team → Change my passkey** (never silently: the
+current passkey has to be typed, so a phone left on the counter cannot be
+re-keyed by whoever picks it up). Everybody else is re-keyed by an owner or
+manager from **Team → Set passkey**. These are demo secrets and are replaced on
+the first reset. **Onboarding no longer seeds `0000`** — the
 owner types their own six-plus-character passkey in step 1, and the PIN
 fallback in `createBusiness` exists only for older callers and the tests.
 

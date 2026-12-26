@@ -112,9 +112,13 @@ test("an owner's typed label beats the trade's suggestion, and Settings normalis
   const after = await db.businesses.get(businessId);
   assert.equal(after?.operator_label, "Counter Attendant");
 
-  const audit = await db.audit_logs
+  // Creation writes a "businesses" row too, so pick the edit — and use
+  // `.filter().toArray()` rather than `.first()`, whose order Dexie does not
+  // promise on a compound predicate.
+  const audits = await db.audit_logs
     .filter((row) => row.table_name === "businesses" && row.record_id === businessId)
-    .first();
+    .toArray();
+  const audit = audits.find((row) => row.before !== null);
   assert.ok(audit, "a label change is audited");
   assert.equal((audit.after as { operator_label?: string }).operator_label, "Counter Attendant");
   assert.equal((audit.before as { operator_label?: string }).operator_label, "Head Bartender");
@@ -238,4 +242,33 @@ test("resetting a passkey needs the actor's own passkey, and a typo there does n
     .filter((row) => row.action === "password_change" && row.record_id === cashier.id)
     .first();
   assert.ok(audit, "the reset is in the trail");
+});
+
+test("the demo owner ships a real passkey, not a PIN with a longer hat", async () => {
+  const { buildSeed } = await import("../lib/db/seed/build.ts");
+  const { verifyPassword, PASSWORD_ALGO, PBKDF2_ITERATIONS } = await import("../lib/auth/password.ts");
+
+  const bundle = buildSeed();
+  const owner = bundle.users_roles.find((row) => row.role === "owner");
+  assert.ok(owner, "the demo shop has an owner");
+  assert.equal(owner.pin_algo, PASSWORD_ALGO, "the owner row is on the PBKDF2 hasher");
+  assert.equal(owner.pin_iterations, PBKDF2_ITERATIONS);
+  assert.equal(owner.pin_hint, "ss", "only the last two characters are readable");
+
+  const good = await verifyPassword("122sss", {
+    hash: owner.pin_hash ?? "",
+    salt: owner.pin_salt ?? "AAAAAAAAAAAAAAAAAAAAAA==",
+    iterations: owner.pin_iterations,
+    algo: owner.pin_algo ?? "",
+  });
+  assert.equal(good.ok, true, "the printed demo passkey verifies");
+  assert.equal(good.needsUpgrade, false);
+
+  const bad = await verifyPassword("122ssz", {
+    hash: owner.pin_hash ?? "",
+    salt: owner.pin_salt ?? "AAAAAAAAAAAAAAAAAAAAAA==",
+    iterations: owner.pin_iterations,
+    algo: owner.pin_algo ?? "",
+  });
+  assert.equal(bad.ok, false);
 });
