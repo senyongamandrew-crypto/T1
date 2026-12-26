@@ -14,6 +14,10 @@ Try it on this computer
   python3 -m http.server 8080
 then open http://localhost:8080 in Chrome.
 
+This bundle is built for the domain root: its scripts and styles live under
+/_next/. `npm run pack:app` refuses to pack a sub-path build
+(HAX_BASE_PATH=/T1), because that folder served at a root opens blank.
+
 Put it online (needed for installing on a phone)
 ------------------------------------------------
 Service workers — and therefore "Add to Home screen" — require HTTPS.

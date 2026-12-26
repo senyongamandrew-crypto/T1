@@ -31,6 +31,26 @@ if (!fs.existsSync(readme)) {
   process.exit(1);
 }
 
+/*
+ * Refuse a build that was made for a sub-path.
+ *
+ * The README inside this zip says "cd <this folder> && python3 -m http.server
+ * 8080, then open http://localhost:8080". That is only true when the app's
+ * assets are addressed from the root (`/_next/...`). A build made with
+ * HAX_BASE_PATH=/T1 points every script and stylesheet at `/T1/_next/...`, so
+ * the same folder served at a root opens as a blank page — and the shop has
+ * already been handed zips like that.
+ */
+const indexHtml = fs.readFileSync(path.join(out, "index.html"), "utf8");
+const subPathBuild = indexHtml.match(/src="(\/[^/"]+\/_next\/)/);
+if (subPathBuild) {
+  console.error(
+    `out/ is a sub-path build (assets under ${subPathBuild[1]}), so it would open blank at a domain root.\n` +
+      "  Rebuild for the root first:  HAX_STATIC=1 npx next build",
+  );
+  process.exit(1);
+}
+
 // The instructions live with the docs, but the zip needs them at its root.
 fs.copyFileSync(readme, path.join(out, "README.txt"));
 
