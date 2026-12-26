@@ -20,6 +20,7 @@
  * Pure functions only: `tests/pos-cart.test.ts` pins them without a browser.
  */
 import type { Product, ProductSellingUnit, ServingCondition } from "@/types/domain";
+import { unitPriceForQuantity } from "@/lib/inventory/units";
 
 /** A product as the till sees it: one shelf count, and its package ladder. */
 export type SellableProduct = Product & {
@@ -102,6 +103,39 @@ export function lineBaseQty(line: { quantity: number; unit: ProductSellingUnit |
   return Math.max(0, Math.round(line.quantity)) * multiplierOf(line.unit);
 }
 
+/**
+ * The price one package of this line costs **at this quantity**.
+ *
+ * The wholesale tier is not a label on the tile — it turns on when the counter
+ * reaches the threshold, which on a scan-first till happens one beep at a time
+ * (the 12th bottle, not the first). Pricing therefore belongs to the quantity,
+ * and every path that changes a count goes through here: add, step, type, scan.
+ */
+export function priceForQuantity<P extends SellableProduct>(
+  product: P,
+  unit: ProductSellingUnit | null,
+  quantity: number,
+): number {
+  if (!unit) return Math.round(product.sell_price);
+  return Math.round(unitPriceForQuantity(unit, Math.max(1, Math.round(quantity))));
+}
+
+/**
+ * Reprice a line after its quantity changed — unless the line prices itself.
+ * A serving line (warm/cold/bar) and a metered job carry their own price, and a
+ * counter override is left exactly as the cashier put it.
+ */
+export function repriceLine<P extends SellableProduct>(
+  line: CartLine<P>,
+  quantity = line.quantity,
+): CartLine<P> {
+  if (line.job || line.serving) return quantity === line.quantity ? line : { ...line, quantity };
+  const unitPrice = priceForQuantity(line.product, line.unit, quantity);
+  return unitPrice === line.unitPrice && quantity === line.quantity
+    ? line
+    : { ...line, quantity, unitPrice };
+}
+
 /** Base units already promised to this product, across every pack size. */
 export function cartBaseQty<P extends SellableProduct>(
   lines: CartLine<P>[],
@@ -152,9 +186,17 @@ export function addToCart<P extends SellableProduct>(args: {
 }): AddResult<P> {
   const { lines, product, unit } = args;
   const quantity = Math.max(1, Math.round(args.quantity ?? 1));
-  const unitPrice =
-    args.unitPrice ?? unit?.retail_price ?? product.sell_price;
   const key = lineKey(product.id, unit?.id ?? null, args.serving ?? null);
+  const existing = lines.find((line) => line.key === key);
+  // Price the package the customer will actually hold: the 12th bottle of a
+  // scan-run is a wholesale bottle, so the merge below must not put the shelf
+  // price back. A serving line keeps the price its condition decided.
+  const resulting = (existing?.quantity ?? 0) + quantity;
+  const unitPrice =
+    args.unitPrice ??
+    (args.serving
+      ? unit?.retail_price ?? product.sell_price
+      : priceForQuantity(product, unit, resulting));
 
   if (product.track_stock) {
     const wanted = cartBaseQty(lines, product.id) + quantity * multiplierOf(unit);
@@ -167,7 +209,6 @@ export function addToCart<P extends SellableProduct>(args: {
     }
   }
 
-  const existing = lines.find((line) => line.key === key);
   if (existing) {
     return {
       lines: lines.map((line) =>
@@ -265,7 +306,7 @@ export function setLineQuantity<P extends SellableProduct>(
         const room = Math.floor((line.product.base_stock - promised) / multiplierOf(line.unit));
         next = Math.min(next, Math.max(0, room));
       }
-      return { ...line, quantity: next };
+      return repriceLine(line, next);
     })
     .filter((line) => line.quantity > 0);
 }
@@ -286,7 +327,8 @@ export function stepLine<P extends SellableProduct>(
         const promised = cartBaseQty(lines, line.product.id) + multiplierOf(line.unit);
         if (promised > line.product.base_stock) return line;
       }
-      return { ...line, quantity: next };
+      // Stepping down off the threshold puts the shelf price back.
+      return repriceLine(line, next);
     })
     .filter((line) => line.quantity > 0);
 }

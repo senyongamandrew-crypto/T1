@@ -53,6 +53,8 @@ import { ShelfMapSheet } from "./shelf-map-sheet";
 import { ProductSheet } from "./product-sheet";
 import { BatchHealth } from "./batch-health";
 import { PurchaseOrderSheet } from "./purchase-order-sheet";
+import { ScanReceiveFlow } from "./scan-receive";
+import { ScanLine } from "lucide-react";
 
 type Filter = "all" | "low" | "out" | "expiring";
 
@@ -97,6 +99,30 @@ export function StockScreen() {
   const [testerOpen, setTesterOpen] = React.useState(false);
   /** The shelf map — bins, placement and the refill alert. */
   const [shelfOpen, setShelfOpen] = React.useState(false);
+  /** Scan-to-receive: the camera, the quick-restock sheet and Add Product. */
+  const [scanOpen, setScanOpen] = React.useState(false);
+  /** A barcode handed over from the till's "Add to stock" action. */
+  const [pendingCode, setPendingCode] = React.useState<string | null>(null);
+  /** A sticker on the lorry that is not in the catalogue yet. */
+  const [productCode, setProductCode] = React.useState<string | null>(null);
+
+  /**
+   * The till sends an unknown barcode here through sessionStorage — the two
+   * screens are separate routes, and a URL query would be lost on a static
+   * export. It opens the same scan flow, so the sticker the cashier just read
+   * is already in the box.
+   */
+  React.useEffect(() => {
+    try {
+      const pending = window.sessionStorage.getItem("hax.scan.pending");
+      if (!pending) return;
+      window.sessionStorage.removeItem("hax.scan.pending");
+      setPendingCode(pending);
+      setScanOpen(true);
+    } catch {
+      /* private mode: the cashier can scan it again */
+    }
+  }, []);
 
   const costVisible = can("product.view_cost");
 
@@ -158,9 +184,11 @@ export function StockScreen() {
     setTesterOpen(true);
   };
 
-  const openProduct = (productId: string | null = null) => {
+  /** `code` opens Add Product with a scanned sticker already in the box. */
+  const openProduct = (productId: string | null = null, code: string | null = null) => {
     if (!requirePermission("stock.adjust")) return;
     setProductTarget(productId);
+    setProductCode(code);
     setProductOpen(true);
   };
 
@@ -220,6 +248,19 @@ export function StockScreen() {
               )}
             </Button>
           ) : null}
+          <Button
+            size="sm"
+            onClick={() => {
+              if (!requirePermission("stock.adjust")) return;
+              setPendingCode(null);
+              setScanOpen(true);
+            }}
+            className="gap-1.5"
+          >
+            <ScanLine className="size-3.5" />
+            <span className="hidden sm:inline">{t("inv.scanReceive")}</span>
+            <span className="sm:hidden">{t("scan.title")}</span>
+          </Button>
           <Button size="sm" variant="outline" onClick={() => openProduct(null)} className="gap-1.5">
             <PencilLine className="size-3.5" />
             <span className="hidden sm:inline">{t("prod.new")}</span>
@@ -454,6 +495,7 @@ export function StockScreen() {
         onOpenChange={setIntakeOpen}
         data={data}
         initialProduct={target}
+        onAddToCatalogue={(code) => openProduct(null, code)}
       />
 
       <WastageSheet
@@ -465,9 +507,26 @@ export function StockScreen() {
 
       <ProductSheet
         open={productOpen}
-        onOpenChange={setProductOpen}
+        onOpenChange={(next) => {
+          setProductOpen(next);
+          if (!next) setProductCode(null);
+        }}
         data={data}
         productId={productTarget}
+        initialBarcode={productCode}
+        lockBarcode={!!productCode}
+        onExistingBarcode={(productId) => openProduct(productId)}
+      />
+
+      <ScanReceiveFlow
+        open={scanOpen}
+        onOpenChange={(next) => {
+          setScanOpen(next);
+          if (!next) setPendingCode(null);
+        }}
+        data={data}
+        initialCode={pendingCode}
+        onConsumeInitialCode={() => setPendingCode(null)}
       />
 
       <PurchaseOrderSheet open={orderOpen} onOpenChange={setOrderOpen} data={data} />

@@ -1,12 +1,12 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeftRight,
   Calculator,
   PackageOpen,
   RotateCcw,
-  ScanLine,
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
@@ -47,6 +47,9 @@ import { ProductBrowser } from "./product-grid";
 import { CartPanel, cartTotals, type CartLine } from "./cart-panel";
 import { depositPerPiece } from "@/lib/pos/deposits";
 import { VoiceEntryDialog } from "./voice-entry";
+import { BarcodeScanner } from "@/components/shared/barcode-scanner";
+import { findSaleMatch } from "@/lib/inventory/barcode";
+import { useScanWedge } from "@/lib/hooks/use-scan-wedge";
 import { CheckoutDialog } from "./checkout-dialog";
 import { ReceiptDialog } from "./receipt-dialog";
 import { EscrowQueue, EscrowShareDialog } from "./escrow";
@@ -73,6 +76,7 @@ const EMPTY_CORE_RULES = new Map<string, CoreDepositRule>();
 
 export function PosScreen() {
   const { t } = useI18n();
+  const router = useRouter();
   const { business, branch, can, role, staff, activeSession, pinLocked } = useSession();
   const { access } = usePlatform();
   /**
@@ -113,7 +117,8 @@ export function PosScreen() {
   const [category, setCategory] = React.useState<string | null>(null);
   const [voiceOpen, setVoiceOpen] = React.useState(false);
   const [scanOpen, setScanOpen] = React.useState(false);
-  const [scanValue, setScanValue] = React.useState("");
+  /** What the last good scan put in the cart — the overlay shows it under the lens. */
+  const [lastScan, setLastScan] = React.useState<string | null>(null);
   const [checkoutOpen, setCheckoutOpen] = React.useState(false);
   const [cartOpen, setCartOpen] = React.useState(false);
   const [receipt, setReceipt] = React.useState<CompletedSale | null>(null);
@@ -280,20 +285,8 @@ export function PosScreen() {
   const findByCode = (
     code: string,
   ): { product: PosProduct; unit: ProductSellingUnit | null } | undefined => {
-    const clean = code.trim().toLowerCase();
-    if (!clean) return undefined;
-    for (const product of data?.products ?? []) {
-      const unitHit = product.units.find((u) => u.barcode?.toLowerCase() === clean);
-      if (unitHit) return { product, unit: unitHit };
-      if (
-        product.barcode?.toLowerCase() === clean ||
-        product.sku.toLowerCase() === clean ||
-        product.id.toLowerCase() === clean
-      ) {
-        return { product, unit: product.sell_unit };
-      }
-    }
-    return undefined;
+    const hit = findSaleMatch<PosProduct, ProductSellingUnit>(data?.products ?? [], code);
+    return hit ? { product: hit.product, unit: hit.unit ?? hit.product.sell_unit } : undefined;
   };
 
   const handleSearchEnter = () => {
@@ -304,18 +297,60 @@ export function PosScreen() {
     }
   };
 
-  const handleScanSubmit = () => {
-    const found = findByCode(scanValue);
+  /** Stock is somebody else's job; a cashier only gets the reminder. */
+  const canAddToStock = can("stock.adjust");
+  const handOffToStock = (code: string) => {
+    try {
+      window.sessionStorage.setItem("hax.scan.pending", code);
+    } catch {
+      /* private mode — the stock room can type it */
+    }
+    setScanOpen(false);
+    router.push("/stock");
+  };
+
+  /**
+   * One read, one line. A known sticker adds its own pack at the price the shelf
+   * says today (the wholesale tier included), and an unknown one is a to-do for
+   * the stock room — never a crash in the middle of somebody's shopping.
+   */
+  const handleScanned = (raw: string): boolean => {
+    const code = raw.trim();
+    const found = findByCode(code);
     if (found) {
       addProduct(found.product, found.unit);
-      toast.success(`+ ${found.product.name}`, {
-        description: found.unit ? found.unit.unit_name : (found.product.barcode ?? found.product.sku),
+      const price = found.unit?.retail_price ?? found.product.sell_price;
+      const label = t("pos.scanAdded", { name: found.product.name });
+      setLastScan(label);
+      toast.success(label, {
+        description: t("pos.scanPrice", {
+          price: ugx(price),
+          unit: found.unit?.unit_name ?? found.product.unit,
+        }),
       });
-      setScanValue("");
-    } else {
-      toast.error(t("pos.scanNoMatch", { code: scanValue }));
+      return true;
     }
+    setLastScan(null);
+    toast.error(t("scan.notFound"), {
+      description: t("scan.notFoundHint", { code }),
+      action: canAddToStock
+        ? { label: t("scan.addToStock"), onClick: () => handOffToStock(code) }
+        : { label: t("scan.searchManually"), onClick: () => setQuery(code) },
+    });
+    return false;
   };
+
+  /**
+   * A USB or Bluetooth gun is a keyboard that ends in Enter. On the till the
+   * cashier is not typing anywhere, so the code goes straight onto the receipt
+   * without a dialog.
+   */
+  useScanWedge(
+    (code) => {
+      handleScanned(code);
+    },
+    { enabled: scanOn && !scanOpen },
+  );
 
   /* Post-sale ------------------------------------------------------------- */
   function handleComplete(result: CompletedSale, meta?: { pin: string; orderRef: string }) {
@@ -471,7 +506,7 @@ export function PosScreen() {
             }}
             onVoice={() => setVoiceOpen(true)}
             onScan={() => {
-              setScanValue("");
+              setLastScan(null);
               setScanOpen(true);
             }}
           />
@@ -606,41 +641,50 @@ export function PosScreen() {
         </DialogContent>
       </Dialog>
 
-      {/* scan dialog -------------------------------------------------------- */}
+      {/* scan to receipt ---------------------------------------------------- */}
       {scanOn ? (
-      <Dialog open={scanOpen} onOpenChange={setScanOpen}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <ScanLine className="size-4" />
-              {t("sell.scan")}
-            </DialogTitle>
-            <DialogDescription>{t("pos.scanPrompt")}</DialogDescription>
-          </DialogHeader>
-          <Input
-            value={scanValue}
-            onChange={(e) => setScanValue(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                handleScanSubmit();
-              }
-            }}
-            autoFocus
-            inputMode="numeric"
-            placeholder="6001234500011"
-            className="h-12 text-center font-mono text-[15px] tabular"
-          />
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={() => setScanOpen(false)} className="flex-1">
-              {t("common.close")}
+        <BarcodeScanner
+          open={scanOpen}
+          onOpenChange={setScanOpen}
+          onScan={(code) => handleScanned(code)}
+          title={t("scan.tillTitle")}
+          hint={t("scan.tillHint")}
+          manualLabel={t("scan.manual")}
+          manualPlaceholder={t("scan.manualPlaceholder")}
+          manualAddLabel={t("scan.manualAdd")}
+          torchLabel={t("scan.torch")}
+          cameraDeniedLabel={t("scan.cameraDenied")}
+          footer={
+            <Button
+              onClick={() => {
+                setScanOpen(false);
+                setCartOpen(true);
+              }}
+              className="w-full gap-1.5"
+            >
+              <ShoppingCart className="size-4" />
+              {t("scan.done")}
             </Button>
-            <Button onClick={handleScanSubmit} disabled={!scanValue} className="flex-1">
-              {t("common.add")}
-            </Button>
+          }
+        >
+          {/* The bill is the only thing that matters under the lens. */}
+          <div className="flex items-baseline justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                {t("scan.last")}
+              </p>
+              <p className="truncate text-[13px] font-semibold">
+                {lastScan ?? t("scan.empty")}
+              </p>
+            </div>
+            <div className="shrink-0 text-right">
+              <p className="font-display text-lg font-bold tabular text-primary">{ugx(totals.total)}</p>
+              <p className="text-[10px] font-semibold text-muted-foreground">
+                {t("scan.items", { count: totals.count })}
+              </p>
+            </div>
           </div>
-        </DialogContent>
-      </Dialog>
+        </BarcodeScanner>
       ) : null}
 
       {/* dialogs ------------------------------------------------------------ */}
