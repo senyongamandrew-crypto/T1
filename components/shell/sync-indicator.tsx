@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
-  AlertTriangle, CheckCircle2, CloudOff, Loader2, RefreshCw, Smartphone, Trash2, WifiOff,
+  AlertTriangle, CheckCircle2, Cloud, CloudOff, Loader2, RefreshCw, Smartphone, Trash2, WifiOff,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useSync } from "@/components/providers/sync-provider";
@@ -52,6 +52,38 @@ export function SyncIndicator({ compact = false }: { compact?: boolean }) {
       ? t(style.label as "sync.pending", { count })
       : t(style.label as "sync.synced");
 
+  if (compact) {
+    // The masthead version is an icon and, only when there is work, a number.
+    // A "0" badge beside a cloud is a control that looks broken; when the queue
+    // is empty the icon alone says everything, so the count disappears with it.
+    const Icon =
+      state === "syncing" ? Loader2 : state === "offline" ? CloudOff : state === "conflict" ? AlertTriangle : Cloud;
+    return (
+      <Dialog>
+        <DialogTrigger asChild>
+          <button
+            type="button"
+            aria-label={`${t("sync.queue")}: ${label}`}
+            className={cn(
+              "relative flex size-10 items-center justify-center rounded-lg transition-colors",
+              "hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              style.text,
+            )}
+          >
+            <Icon className={cn("size-[19px]", state === "syncing" && "animate-spin")} />
+            {count > 0 && (
+              <span className="tabular absolute right-1 top-1 flex min-w-[15px] items-center justify-center rounded bg-destructive px-1 text-[9px] font-bold leading-[14px] text-destructive-foreground">
+                {count > 9 ? "9+" : count}
+              </span>
+            )}
+            <span className="sr-only">{label}</span>
+          </button>
+        </DialogTrigger>
+        <SyncSheet />
+      </Dialog>
+    );
+  }
+
   return (
     <Dialog>
       <DialogTrigger asChild>
@@ -76,8 +108,7 @@ export function SyncIndicator({ compact = false }: { compact?: boolean }) {
               <span className={cn("inline-flex size-2 rounded-full", style.dot)} />
             )}
           </span>
-          {!compact && <span className="whitespace-nowrap">{label}</span>}
-          {compact && count > 0 && <span className="tabular">{count}</span>}
+          <span className="whitespace-nowrap">{label}</span>
         </button>
       </DialogTrigger>
       <SyncSheet />

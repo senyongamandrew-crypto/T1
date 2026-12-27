@@ -194,6 +194,20 @@ section("one palette, taken from the app icon");
   // Eight tabs in one row is how `CRM & Marketing` rendered as `CRM & Ma`. The
   // bar is five taps at most, the overflow lives in a sheet, and the grid is
   // computed from the tabs that survived the split.
+  const header = allUi.get("components/shell/app-header.tsx") ?? "";
+  const sheet = allUi.get("components/shell/account-sheet.tsx") ?? "";
+  ok(
+    "the masthead carries the account drawer, not a language button",
+    /<AccountTrigger \/>/.test(header) && !/LanguagePicker/.test(header.slice(0, header.indexOf("DesktopHeader"))),
+  );
+  ok(
+    "…and the drawer is the only way in to sync, language, settings and the drawer actions",
+    /syncNow\(\)/.test(sheet) &&
+      /<LanguagePicker compact \/>/.test(sheet) &&
+      /go\("\/settings"\)/.test(sheet) &&
+      /<SwitchOperatorDialog/.test(sheet) &&
+      /<CashUpDialog/.test(sheet),
+  );
   const navItems = allUi.get("components/shell/nav-items.ts") ?? "";
   ok(
     "the bottom bar is five taps at most",

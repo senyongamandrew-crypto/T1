@@ -83,6 +83,21 @@ export function visibleNav(
 }
 
 /**
+ * The one-line descriptor each `More` card carries.
+ *
+ * Separate from `descKey` on purpose: the sidebar's line is a sentence about the
+ * screen, the card's line is a sentence about what the owner can *do* there, and
+ * the four cards are read side by side rather than one at a time. An entry with
+ * no card line (a service shop's Operations) falls back to its description.
+ */
+export const MORE_CARD_DESC: Partial<Record<NavKey, TranslationKey>> = {
+  growth: "nav.growth.card",
+  marketing: "nav.marketing.card",
+  team: "nav.team.card",
+  audit: "nav.audit.card",
+};
+
+/**
  * How many taps fit in a phone's bottom bar.
  *
  * Eight entries in one row is how `CRM & Marketing` ended up rendered as
