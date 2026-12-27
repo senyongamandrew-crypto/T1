@@ -501,6 +501,28 @@ test("publishing snapshots today's price and shelf, and republishing never doubl
   assert.equal(rows.length, 1, "one published menu per shop");
 });
 
+test("sold out at the kitchen rewrites the guest's page before anyone presses publish", async () => {
+  const { db } = await seedShop();
+  const { publishMenu } = await import("../lib/db/marketing.ts");
+  const { setDishAvailability } = await import("../lib/db/menu.ts");
+
+  const first = await publishMenu(ctx);
+  const target = first.payload.items.find((item) => item.available);
+  assert.ok(target, "the page opens with something to sell");
+  const auditsBefore = await db.audit_logs.count();
+
+  // The kitchen flips one line to sold out. No human presses "publish".
+  await setDishAvailability({ ctx, productId: target!.id, available: false });
+
+  const rows = await db.public_menus.where("business_id").equals(ctx.business_id).toArray();
+  assert.equal(rows.length, 1, "one page, rewritten in place");
+  const after = rows[0].payload.items.find((item) => item.id === target!.id);
+  assert.ok(after, "the line stays on the page so the guest sees why it is gone");
+  assert.equal(after!.available, false, "the badge is real, not stale");
+  assert.equal(rows[0].version, first.version + 1, "the snapshot moved forward");
+  assert.equal(await db.audit_logs.count(), auditsBefore, "a silent republish is not an audit event");
+});
+
 test("a station code is unique per shop, stable and URL-safe", async () => {
   const { nextStationCode } = await import("../lib/marketing/stations.ts");
   assert.equal(nextStationCode("Barber Chair 3", []), "barber-chair-3");

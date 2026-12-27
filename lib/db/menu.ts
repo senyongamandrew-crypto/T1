@@ -20,6 +20,7 @@
 import { newId } from "@/lib/utils";
 import { getDb } from "./index";
 import { saveProduct, type SaveProductResult } from "./catalog";
+import { republishIfAuto } from "./marketing";
 import type { InventoryCtx } from "./inventory";
 import { cleanChoiceGroups, isIngredientProduct, type roleOf } from "@/lib/menu/kitchen";
 import type { ChoiceGroup, ProductRole, ProductUnit } from "@/types/domain";
@@ -45,6 +46,13 @@ export type DishDraft = {
   food_cost_ugx?: number | null;
   emoji?: string | null;
   reorder_level?: number;
+  /** Shown on the guest's phone. Undefined keeps what the row already says. */
+  show_on_qr_menu?: boolean;
+  /** Retail-only fields. A prepared dish has no sticker and no supplier. */
+  barcode?: string | null;
+  supplier_id?: string | null;
+  /** Only typed when the owner disagrees with the generated one. */
+  sku?: string | null;
 };
 
 /** "Posho & Beans" → "DSH-POSHO-BEANS". Readable in a report, never typed. */
@@ -89,7 +97,12 @@ export async function saveDish(args: {
   const existingSkus = (await db.products.where("business_id").equals(ctx.business_id).toArray())
     .filter((row) => row.id !== existing?.id)
     .map((row) => row.sku);
-  const sku = existing?.sku ?? uniqueSku(skuFromName(name, draft.role === "ingredient" ? "RAW" : "DSH"), existingSkus);
+  const typedSku = draft.sku?.trim() ?? "";
+  const sku =
+    existing?.sku ??
+    (typedSku.length >= 2
+      ? uniqueSku(typedSku.toUpperCase(), existingSkus)
+      : uniqueSku(skuFromName(name, draft.role === "ingredient" ? "RAW" : "DSH"), existingSkus));
 
   const prepared = draft.role === "menu" && draft.kind === "prepared";
   // A prepared dish does not hold its own stock: the recipe took the ingredients
@@ -98,7 +111,7 @@ export async function saveDish(args: {
   const trackStock = !prepared;
   const openingQty = Math.max(0, Math.round(draft.opening_qty ?? 0));
 
-  return saveProduct({
+  const result = await saveProduct({
     ctx,
     productId: existing?.id ?? null,
     draft: {
@@ -106,7 +119,7 @@ export async function saveDish(args: {
       // An existing SKU is never rewritten: receipts and supplier sheets quote it.
       sku,
       category_id: draft.category_id,
-      supplier_id: existing?.supplier_id ?? null,
+      supplier_id: draft.supplier_id ?? existing?.supplier_id ?? null,
       unit: draft.unit,
       base_unit: draft.unit,
       track_stock: trackStock,
@@ -116,6 +129,7 @@ export async function saveDish(args: {
       vat_class: existing?.vat_class ?? "standard",
       role: draft.role,
       sold_out: !draft.availability,
+      show_on_qr_menu: draft.show_on_qr_menu,
       choice_groups: draft.role === "menu" ? cleanChoiceGroups(draft.choice_groups) : [],
       food_cost_ugx: draft.role === "menu" ? draft.food_cost_ugx ?? null : null,
       emoji: draft.emoji ?? existing?.emoji ?? null,
@@ -132,7 +146,8 @@ export async function saveDish(args: {
         retail_price: draft.role === "menu" ? Math.max(0, Math.round(draft.price)) : 0,
         wholesale_price: null,
         wholesale_min_qty: null,
-        barcode: null,
+        // Only a packaged item carries a sticker; a plate has nothing to scan.
+        barcode: draft.role === "menu" && draft.kind === "direct" ? draft.barcode?.trim() || null : null,
         is_default_sale_unit: true,
       },
     ],
@@ -145,6 +160,12 @@ export async function saveDish(args: {
           }
         : null,
   });
+
+  // The guest's phone reads a snapshot, and a new dish (or a price, or a side
+  // that just finished) is exactly the change that must not wait for a human to
+  // press "publish". Silent, forgiving, and only when the module is on.
+  await republishIfAuto(ctx).catch(() => undefined);
+  return result;
 }
 
 /**
@@ -168,6 +189,7 @@ export async function setDishAvailability(args: {
     version: product.version + 1,
     sync_status: "pending",
   });
+  await republishIfAuto(args.ctx).catch(() => undefined);
 }
 
 /** The label on the rung is the unit the customer hears. */

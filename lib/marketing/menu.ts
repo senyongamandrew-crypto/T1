@@ -24,7 +24,7 @@ import type {
   StockLevel,
 } from "@/types/domain";
 import { marketingSettingsOf, slugify } from "./gate";
-import { isMenuProduct } from "@/lib/menu/kitchen";
+import { choiceGroupsOf, isMenuProduct } from "@/lib/menu/kitchen";
 import { withBasePath } from "@/lib/base-path";
 
 /** Items per category at publish time: everything visible, in the till's order. */
@@ -69,6 +69,9 @@ export function menuItemFrom(
     photo_url: product.menu_photo_url ?? null,
     available,
     is_service: product.track_stock === false,
+    // The sides travel with the dish, prices and availability included: the
+    // guest's phone cannot ask the shop what is in the kitchen today.
+    choice_groups: choiceGroupsOf(product),
   };
 }
 
@@ -105,6 +108,7 @@ export function buildMenuPayload(input: MenuInputs): PublicMenuPayload {
     logo_emoji: business.logo_emoji ?? null,
     logo_url: business.logo_url ?? null,
     district: business.district ?? null,
+    branch_id: branch?.id ?? null,
     branch_name: branch?.name ?? null,
     currency: "UGX",
     reward_label: settings.reward_label,

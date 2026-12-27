@@ -126,6 +126,10 @@ const auditRow = (args: {
 /** The switch, asked once per write so a hidden screen cannot write anyway. */
 async function assertPassOn(businessId: string): Promise<void> {
   const business = await getDb().businesses.get(businessId);
+  // A kitchen's pass is its kitchen, not an add-on: a bar or restaurant that has
+  // guests ordering from their phones must be able to accept, cook and serve
+  // that order whatever the switch says. Every other category keeps the gate.
+  if (business?.category === "food_beverage") return;
   if (!featureOn(business, "order_slips")) {
     throw new PassError("feature", "Kitchen slips are switched off for this shop — turn them on in Settings.");
   }
@@ -589,7 +593,7 @@ export async function fireTab(args: {
 }
 
 /** Sequential per branch, so slip 0007 is the seventh slip this branch printed. */
-async function nextOrderSeq(branchId: string): Promise<number> {
+export async function nextOrderSeq(branchId: string): Promise<number> {
   const db = getDb();
   const key = `${branchId}:slip_seq`;
   const row = await db.meta.get(key);

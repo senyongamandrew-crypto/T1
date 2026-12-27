@@ -607,6 +607,13 @@ export function StockScreen() {
         data={data}
         productId={dishTarget}
         initialRole={dishRole}
+        onOpenPackSizes={(id) => {
+          // A crate→bottle ladder is the retail form's job; one tap hands the
+          // same row over instead of growing a second pack editor here.
+          setDishOpen(false);
+          setDishTarget(null);
+          openProduct(id);
+        }}
       />
 
       <ScanReceiveFlow

@@ -4,18 +4,28 @@
  * "Add a dish" — the short form a kitchen can finish before the customer at the
  * counter loses patience.
  *
- * Four answers are enough to sell something: what it is called, which part of
- * the menu it belongs to, what unit it is served in, and what it costs the
- * guest. A fifth switch says whether the kitchen has it today.
+ * Two kinds of row are created here, and the top of the form says which:
  *
- * Everything else is a **collapsed section below the fold**, closed by default:
+ *   · **Prepared Dish / Sauce** — cooked to order, its ingredients carry the
+ *     stock, and it asks four questions before anything advanced;
+ *   · **Packaged Drink / Item** — bought in and counted: a sticker, a supplier,
+ *     a buying cost, a shelf count.
  *
- *   · **Sides / choices** — for the plate that comes "with matooke, rice or
- *     chips", each option carrying its own extra.
- *   · **Ingredients / recipe** — the bill of materials, which is what makes the
- *     till take chicken and oil off the shelf when a plate sells. The panel is
- *     the same `RecipeCard` the product form uses, so there is one place that
- *     prices a plate and one place that deducts it.
+ * A prepared dish shows name, category, unit, price, and two switches, and hides
+ * everything retail (barcode, supplier, pack size) because a plate of posho has
+ * no sticker. A packaged drink hides the recipe and the food list, because a
+ * bottle of Nile Special is not served with matooke.
+ *
+ * Everything advanced sits in **collapsed sections below the fold**, closed by
+ * default:
+ *
+ *   · **Attach Food / Accompaniments Group** — the reusable Kampala list
+ *     (matooke, posho, rice, pilao, irish, chips) with the mixed-plate rule and
+ *     an upgrade price per food; any other choice group lives beside it.
+ *   · **Link Raw Ingredients / Recipe** — the bill of materials, which is what
+ *     makes the till take chicken and oil off the shelf when a plate sells. The
+ *     panel is the same `RecipeCard` the product form uses, so there is one place
+ *     that prices a plate and one place that deducts it.
  *
  * A cook who wants none of that never sees it, and a dish with no recipe still
  * sells: the kitchen marks it sold out in one tap when it runs out.
@@ -23,7 +33,7 @@
 
 import * as React from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { ChefHat, ListChecks, Plus, Trash2, TriangleAlert } from "lucide-react";
+import { ChefHat, Eye, EyeOff, ListChecks, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
@@ -47,9 +57,15 @@ import {
   choiceGroupsProblem,
   newChoiceGroup,
   newChoiceOption,
+  optionAvailable,
   roleOf,
+  setOptionAvailability,
 } from "@/lib/menu/kitchen";
-import type { ChoiceGroup, Product, ProductRole, ProductUnit } from "@/types/domain";
+import {
+  attachAccompaniments,
+  isAccompanimentGroup,
+} from "@/lib/menu/accompaniments";
+import type { ChoiceGroup, Product, ProductRole, ProductUnit, StockLevel } from "@/types/domain";
 import type { InventoryData } from "./use-inventory-data";
 
 type Mode = ProductRole;
@@ -60,6 +76,7 @@ export function DishSheet({
   data,
   productId = null,
   initialRole = "menu",
+  onOpenPackSizes,
   onSaved,
 }: {
   open: boolean;
@@ -67,6 +84,8 @@ export function DishSheet({
   data: InventoryData;
   productId?: string | null;
   initialRole?: Mode;
+  /** Hands a packaged item to the full retail form for its pack ladder. */
+  onOpenPackSizes?: (productId: string) => void;
   onSaved?: (productId: string) => void;
 }) {
   const { t } = useI18n();
@@ -80,9 +99,12 @@ export function DishSheet({
   const [price, setPrice] = React.useState("");
   const [foodCost, setFoodCost] = React.useState("");
   const [available, setAvailable] = React.useState(true);
+  const [onQr, setOnQr] = React.useState(true);
   const [buyingPrice, setBuyingPrice] = React.useState("");
   const [openingQty, setOpeningQty] = React.useState("");
   const [reorder, setReorder] = React.useState("");
+  const [barcode, setBarcode] = React.useState("");
+  const [supplierId, setSupplierId] = React.useState("");
   const [groups, setGroups] = React.useState<ChoiceGroup[]>([]);
   /** The saved product, so the recipe panel has something to hang off. */
   const [savedId, setSavedId] = React.useState<string | null>(productId);
@@ -93,6 +115,19 @@ export function DishSheet({
   const existing = useLiveQuery(
     async (): Promise<Product | null> => (productId ? (await getDb().products.get(productId)) ?? null : null),
     [productId],
+  );
+
+  /** The shelf, so a packaged item shows what is actually there. */
+  const level = useLiveQuery(
+    async (): Promise<StockLevel | null> => {
+      if (!productId || !branch) return null;
+      const row = await getDb().stock_levels
+        .where("[branch_id+product_id]")
+        .equals([branch.id, productId])
+        .first();
+      return row ?? null;
+    },
+    [productId, branch?.id],
   );
 
   React.useEffect(() => {
@@ -108,9 +143,12 @@ export function DishSheet({
       setPrice("");
       setFoodCost("");
       setAvailable(true);
+      setOnQr(true);
       setBuyingPrice("");
       setOpeningQty("");
       setReorder("10");
+      setBarcode("");
+      setSupplierId("");
       setGroups([]);
       return;
     }
@@ -125,7 +163,11 @@ export function DishSheet({
         setPrice(String(Math.round(product.sell_price)));
         setFoodCost(product.cost_price > 0 ? String(Math.round(product.cost_price)) : "");
         setAvailable(!product.sold_out);
+        // Absent means visible: a shop that switched the menu on sees its menu.
+        setOnQr(product.show_on_qr_menu !== false);
         setReorder(String(product.reorder_level ?? 0));
+        setBarcode(product.barcode ?? "");
+        setSupplierId(product.supplier_id ?? "");
         setGroups(choiceGroupsOf(product));
         setKind(product.track_stock ? "direct" : "prepared");
       }
@@ -134,11 +176,14 @@ export function DishSheet({
   }, [open, productId, initialRole, data.categories]);
 
   const canWrite = requirePermission("stock.adjust");
-  const priceValue = Number(price.replace(/[^\d]/g, "")) || 0;
-  const costValue = Number(foodCost.replace(/[^\d]/g, "")) || 0;
+  const digits = (value: string) => Number(value.replace(/[^\d]/g, "")) || 0;
+  const priceValue = digits(price);
+  const costValue = digits(foodCost);
   const margin = priceValue > 0 && costValue > 0 ? Math.round(((priceValue - costValue) / priceValue) * 100) : null;
   const units = mode === "ingredient" ? INGREDIENT_UNITS : DISH_UNITS;
   const groupsProblem = choiceGroupsProblem(groups);
+  const foodGroup = groups.find(isAccompanimentGroup) ?? null;
+  const otherGroups = groups.filter((group) => !isAccompanimentGroup(group));
 
   async function save(keepOpen: boolean) {
     if (!business || !branch || !staff || !canWrite) return;
@@ -158,14 +203,17 @@ export function DishSheet({
           category_id: categoryId || null,
           unit,
           price: priceValue,
-          buying_price: Number(buyingPrice.replace(/[^\d]/g, "")) || 0,
-          opening_qty: Number(openingQty.replace(/[^\d]/g, "")) || 0,
+          buying_price: digits(buyingPrice),
+          opening_qty: digits(openingQty),
           role: mode,
           kind,
           availability: available,
+          show_on_qr_menu: mode === "ingredient" ? false : onQr,
           choice_groups: groups,
           food_cost_ugx: costValue || null,
-          reorder_level: Number(reorder.replace(/[^\d]/g, "")) || 0,
+          reorder_level: digits(reorder),
+          barcode: kind === "direct" ? barcode : null,
+          supplier_id: supplierId || null,
         },
       });
       setSavedId(result.productId);
@@ -204,32 +252,34 @@ export function DishSheet({
           </DialogDescription>
         </DialogHeader>
 
-        {/* 1 · what kind of row this is -------------------------------------- */}
-        {!savedId ? (
-          <div className="mt-3 grid grid-cols-2 gap-1.5" role="group" aria-label={t("dish.roleLabel")}>
+        {/* 1 · which of the two catalogues, then which kind of row ------------- */}
+        {!savedId && mode === "menu" ? (
+          <div className="mt-3 grid grid-cols-2 gap-1.5" role="group" aria-label={t("dish.typeLabel")}>
             <Choice
-              active={mode === "menu"}
+              active={kind === "prepared"}
               onClick={() => {
-                setMode("menu");
+                setKind("prepared");
                 setUnit("plate");
               }}
-              title={t("dish.roleMenu")}
-              hint={t("dish.roleMenuHint")}
+              title={t("dish.typePrepared")}
+              hint={t("dish.typePreparedHint")}
+              compact
             />
             <Choice
-              active={mode === "ingredient"}
+              active={kind === "direct"}
               onClick={() => {
-                setMode("ingredient");
-                setUnit("kg");
+                setKind("direct");
+                setUnit("bottle");
               }}
-              title={t("dish.roleIngredient")}
-              hint={t("dish.roleIngredientHint")}
+              title={t("dish.typeDirect")}
+              hint={t("dish.typeDirectHint")}
+              compact
             />
           </div>
         ) : null}
 
         <div className="mt-3 space-y-3">
-          <Field label={t("dish.name")}>
+          <Field label={mode === "ingredient" ? t("dish.name") : kind === "prepared" ? t("dish.name") : t("dish.name")}>
             <Input
               autoFocus
               value={name}
@@ -239,25 +289,6 @@ export function DishSheet({
               className="h-11"
             />
           </Field>
-
-          {mode === "menu" && !savedId ? (
-            <div className="grid grid-cols-2 gap-1.5" role="group" aria-label={t("dish.typeLabel")}>
-              <Choice
-                active={kind === "prepared"}
-                onClick={() => setKind("prepared")}
-                title={t("dish.typePrepared")}
-                hint={t("dish.typePreparedHint")}
-                compact
-              />
-              <Choice
-                active={kind === "direct"}
-                onClick={() => setKind("direct")}
-                title={t("dish.typeDirect")}
-                hint={t("dish.typeDirectHint")}
-                compact
-              />
-            </div>
-          ) : null}
 
           {data.categories.length > 0 ? (
             <Field label={t("dish.category")}>
@@ -315,21 +346,96 @@ export function DishSheet({
                   className="h-11 text-[15px] tabular"
                 />
               </Field>
-              <div className="flex items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2">
-                <div className="min-w-0">
-                  <div className="text-[12.5px] font-semibold">
-                    {available ? t("dish.available") : t("dish.soldOut")}
+              {kind === "direct" ? (
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Field label={t("dish.buyingPrice")}>
+                      <NumericInput
+                        value={buyingPrice === "" ? null : Number(buyingPrice)}
+                        onValueChange={(next) => setBuyingPrice(next == null ? "" : String(next))}
+                        min={0}
+                        placeholder="0"
+                        className="h-10 tabular"
+                      />
+                    </Field>
+                    <Field label={t("dish.openingQty")}>
+                      <NumericInput
+                        value={openingQty === "" ? null : Number(openingQty)}
+                        onValueChange={(next) => setOpeningQty(next == null ? "" : String(next))}
+                        min={0}
+                        placeholder="0"
+                        className="h-10 tabular"
+                      />
+                    </Field>
                   </div>
-                  <div className="text-[10.5px] leading-snug text-muted-foreground">
-                    {available ? t("dish.availableHint") : t("dish.soldOutHint")}
+                  <div className="grid grid-cols-2 gap-2">
+                    <Field label={t("dish.barcode")}>
+                      <Input
+                        value={barcode}
+                        onChange={(e) => setBarcode(e.target.value)}
+                        maxLength={40}
+                        inputMode="numeric"
+                        className="h-10 tabular"
+                        placeholder="—"
+                      />
+                    </Field>
+                    <Field label={t("dish.supplier")}>
+                      <select
+                        value={supplierId}
+                        onChange={(e) => setSupplierId(e.target.value)}
+                        className="h-10 w-full rounded-lg border bg-card px-2 text-[12px]"
+                        aria-label={t("dish.supplier")}
+                      >
+                        <option value="">{t("inv.noSupplier")}</option>
+                        {data.suppliers.map((supplier) => (
+                          <option key={supplier.id} value={supplier.id}>
+                            {supplier.name}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
                   </div>
-                </div>
-                <Switch
-                  checked={available}
-                  onCheckedChange={setAvailable}
-                  aria-label={t("dish.available")}
-                />
-              </div>
+                  <Field label={t("dish.reorder")}>
+                    <NumericInput
+                      value={reorder === "" ? null : Number(reorder)}
+                      onValueChange={(next) => setReorder(next == null ? "" : String(next))}
+                      min={0}
+                      placeholder="0"
+                      className="h-10 tabular"
+                    />
+                  </Field>
+                  {level ? (
+                    <p className="text-[11px] text-muted-foreground tabular">
+                      {t("dish.shelfCount", { count: level.quantity })}
+                    </p>
+                  ) : null}
+                  {savedId && onOpenPackSizes ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenChange(false);
+                        onOpenPackSizes(savedId);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-brand"
+                    >
+                      {t("dish.packSizes")}
+                    </button>
+                  ) : null}
+                </>
+              ) : null}
+
+              <ToggleRow
+                checked={onQr}
+                onChange={setOnQr}
+                label={t("dish.qrMenu")}
+                hint={t("dish.qrMenuHint")}
+              />
+              <ToggleRow
+                checked={available}
+                onChange={setAvailable}
+                label={available ? t("dish.available") : t("dish.soldOut")}
+                hint={available ? t("dish.availableHint") : t("dish.soldOutHint")}
+              />
             </>
           ) : (
             <>
@@ -366,8 +472,8 @@ export function DishSheet({
           )}
         </div>
 
-        {/* 2 · optional: sides and choices ----------------------------------- */}
-        {mode === "menu" ? (
+        {/* 2 · optional: the food list and other choices ---------------------- */}
+        {mode === "menu" && kind === "prepared" ? (
           <Disclosure
             open={openSection === "choices"}
             onToggle={() => setOpenSection(openSection === "choices" ? "none" : "choices")}
@@ -376,12 +482,34 @@ export function DishSheet({
             hint={t("dish.choicesHint")}
             badge={groups.length > 0 ? String(groups.length) : null}
           >
-            <ChoiceEditor groups={groups} onChange={setGroups} />
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => setGroups(attachAccompaniments(groups, `food-${newId("grp").slice(-4)}`))}
+                className="flex w-full items-start gap-2 rounded-lg border border-dashed px-3 py-2 text-left hover:border-foreground/30"
+              >
+                <Plus className="mt-0.5 size-3.5 shrink-0 text-brand" aria-hidden />
+                <span className="min-w-0">
+                  <span className="block text-[12px] font-semibold">
+                    {foodGroup ? t("dish.attachFoodAgain") : t("dish.attachFood")}
+                  </span>
+                  <span className="mt-0.5 block text-[10.5px] leading-snug text-muted-foreground">
+                    {t("dish.attachFoodHint")}
+                  </span>
+                </span>
+              </button>
+
+              {groups.length === 0 ? (
+                <p className="text-[11px] leading-snug text-muted-foreground">{t("dish.choicesEmpty")}</p>
+              ) : null}
+
+              <ChoiceEditor groups={groups} onChange={setGroups} />
+            </div>
           </Disclosure>
         ) : null}
 
         {/* 3 · optional: ingredients and recipe ------------------------------ */}
-        {mode === "menu" ? (
+        {mode === "menu" && kind === "prepared" ? (
           <Disclosure
             open={openSection === "recipe"}
             onToggle={() => setOpenSection(openSection === "recipe" ? "none" : "recipe")}
@@ -465,6 +593,29 @@ function Field({
       {children}
       {hint ? <span className="mt-1 block text-[10px] leading-snug text-muted-foreground">{hint}</span> : null}
     </label>
+  );
+}
+
+/** A switch with its own two lines, because "on" needs to say what it means. */
+function ToggleRow({
+  checked,
+  onChange,
+  label,
+  hint,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+  hint: string;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2">
+      <div className="min-w-0">
+        <div className="text-[12.5px] font-semibold">{label}</div>
+        <div className="text-[10.5px] leading-snug text-muted-foreground">{hint}</div>
+      </div>
+      <Switch checked={checked} onCheckedChange={onChange} aria-label={label} />
+    </div>
   );
 }
 
@@ -610,47 +761,69 @@ function ChoiceEditor({
           </div>
 
           <ul className="mt-2 space-y-1.5">
-            {group.options.map((option) => (
-              <li key={option.id} className="flex items-center gap-1.5">
-                <Input
-                  value={option.name}
-                  onChange={(e) =>
-                    patch(group.id, {
-                      options: group.options.map((row) =>
-                        row.id === option.id ? { ...row, name: e.target.value } : row,
-                      ),
-                    })
-                  }
-                  maxLength={CHOICE_LIMITS.optionNameLength}
-                  placeholder={t("dish.optionPlaceholder")}
-                  className="h-8 flex-1"
-                  aria-label={t("dish.optionName")}
-                />
-                <NumericInput
-                  value={option.price_ugx === 0 ? null : option.price_ugx}
-                  onValueChange={(next) =>
-                    patch(group.id, {
-                      options: group.options.map((row) =>
-                        row.id === option.id ? { ...row, price_ugx: Math.max(0, next ?? 0) } : row,
-                      ),
-                    })
-                  }
-                  min={0}
-                  placeholder="0"
-                  className="h-8 w-24 tabular"
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    patch(group.id, { options: group.options.filter((row) => row.id !== option.id) })
-                  }
-                  aria-label={t("dish.removeOption")}
-                  className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:text-destructive"
-                >
-                  <Trash2 className="size-3.5" />
-                </button>
-              </li>
-            ))}
+            {group.options.map((option) => {
+              const served = optionAvailable(option);
+              return (
+                <li key={option.id} className="flex items-center gap-1.5">
+                  <Input
+                    value={option.name}
+                    onChange={(e) =>
+                      patch(group.id, {
+                        options: group.options.map((row) =>
+                          row.id === option.id ? { ...row, name: e.target.value } : row,
+                        ),
+                      })
+                    }
+                    maxLength={CHOICE_LIMITS.optionNameLength}
+                    placeholder={t("dish.optionPlaceholder")}
+                    className={cn("h-8 flex-1", !served && "text-muted-foreground line-through")}
+                    aria-label={t("dish.optionName")}
+                  />
+                  <NumericInput
+                    value={option.price_ugx === 0 ? null : option.price_ugx}
+                    onValueChange={(next) =>
+                      patch(group.id, {
+                        options: group.options.map((row) =>
+                          row.id === option.id ? { ...row, price_ugx: Math.max(0, next ?? 0) } : row,
+                        ),
+                      })
+                    }
+                    min={0}
+                    placeholder="0"
+                    className="h-8 w-24 tabular"
+                  />
+                  {/* One tap says "we have no matooke today" — and the till and
+                      the guest's phone say the same thing on the next read. */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChange(setOptionAvailability(groups, group.id, option.id, !served))
+                    }
+                    aria-label={served ? t("dish.optionOff") : t("dish.optionOn")}
+                    aria-pressed={!served}
+                    title={served ? t("dish.optionOff") : t("dish.optionOn")}
+                    className={cn(
+                      "flex size-8 shrink-0 items-center justify-center rounded-lg border",
+                      served
+                        ? "text-muted-foreground hover:border-foreground/25 hover:text-foreground"
+                        : "border-warning/50 text-warning",
+                    )}
+                  >
+                    {served ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      patch(group.id, { options: group.options.filter((row) => row.id !== option.id) })
+                    }
+                    aria-label={t("dish.removeOption")}
+                    className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:text-destructive"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </li>
+              );
+            })}
           </ul>
 
           <button
@@ -665,10 +838,6 @@ function ChoiceEditor({
         </div>
       ))}
 
-      {groups.length === 0 ? (
-        <p className="text-[11px] leading-snug text-muted-foreground">{t("dish.choicesEmpty")}</p>
-      ) : null}
-
       {groups.length >= CHOICE_LIMITS.groups ? (
         <p className="flex items-center gap-1 text-[10.5px] text-warning">
           <TriangleAlert className="size-3" />
@@ -682,7 +851,7 @@ function ChoiceEditor({
           className="gap-1.5"
         >
           <Plus className="size-3.5" />
-          {t("dish.addGroup")}
+          {t("dish.otherChoices")}
         </Button>
       )}
     </div>
