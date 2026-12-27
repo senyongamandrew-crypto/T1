@@ -5,7 +5,28 @@ import { getDb, getMeta, setMeta } from "../index";
 import { buildSeed, DEVICE_IDS } from "./build";
 
 /** Bump when the demo dataset changes shape so returning devices re-seed. */
-export const SEED_VERSION = 14;
+export const SEED_VERSION = 15;
+
+/**
+ * Demo mode: open the app on a clean, default shop every time.
+ *
+ * While this is `true` — which is right for showing the build to people — a
+ * full load wipes this device's local data and restores the sample shop, so the
+ * app behaves exactly like a freshly installed one: same catalogue, same staff,
+ * same demo passkeys (`122sss` for the owner), no leftovers from an earlier
+ * build, no half-migrated IndexedDB. Refresh and you are back at the start.
+ *
+ * It is deliberately a one-line switch, because it is also the most destructive
+ * thing in the codebase:
+ *
+ *   · **Turn it off** before anybody keeps real books in the app. With it off,
+ *     boot only re-seeds the *sample* tenant when its dataset changes, and a
+ *     shop the owner created is never touched.
+ *   · **It seeds on a first run too.** A brand-new device opens the sample shop
+ *     instead of the setup wizard while this is on; that is the point of demo
+ *     mode, and it stops being true the moment the flag is false.
+ */
+export const FRESH_START_ON_LOAD = true;
 
 export const SESSION_META_KEY = "session";
 export const SEED_META_KEY = "seed_version";
@@ -48,7 +69,27 @@ export function defaultSession(role: UserRole = "owner"): DemoSession {
  * with sample data" link, or /settings → rebuild) so a demo shop can never
  * masquerade as the user's shop.
  */
+let freshStartDone: Promise<{ seeded: boolean }> | null = null;
+let freshStartRan = false;
+
 export async function seedIfNeeded(force = false): Promise<{ seeded: boolean }> {
+  // Demo mode: one wipe per load, not one per mount. React's StrictMode runs the
+  // bootstrap effect twice in development, and two clears racing each other is
+  // how a table ends up half-seeded.
+  if (FRESH_START_ON_LOAD && !force) {
+    if (freshStartRan) return { seeded: false };
+    freshStartDone ??= seedDatabase(true)
+      .then((result) => {
+        freshStartRan = true;
+        return result;
+      })
+      .catch((err) => {
+        freshStartDone = null;
+        throw err;
+      });
+    return freshStartDone;
+  }
+
   const existing = await getMeta<number>(SEED_META_KEY);
   if (existing === SEED_VERSION && !force) return { seeded: false };
 

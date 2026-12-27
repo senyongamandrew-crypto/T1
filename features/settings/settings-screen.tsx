@@ -10,7 +10,7 @@ import {
 import { toast } from "sonner";
 import { useTheme } from "next-themes";
 import { getDb } from "@/lib/db";
-import { resetDemoData } from "@/lib/db/seed";
+import { FRESH_START_ON_LOAD, resetDemoData } from "@/lib/db/seed";
 import { useSession } from "@/components/providers/session-provider";
 import { useOutdoor } from "@/components/providers/theme-provider";
 import { useI18n } from "@/lib/i18n/provider";
@@ -418,6 +418,11 @@ export function SettingsScreen() {
             <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
               {t("settings.demoDatasetDesc")}
             </p>
+            {FRESH_START_ON_LOAD ? (
+              <p className="mt-1 inline-flex items-center gap-1 rounded-md border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-[10px] font-semibold text-warning">
+                {t("settings.demoModeOn")}
+              </p>
+            ) : null}
           </div>
           <Button
             variant="outline"

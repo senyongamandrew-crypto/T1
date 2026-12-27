@@ -272,3 +272,66 @@ test("the demo owner ships a real passkey, not a PIN with a longer hat", async (
   });
   assert.equal(bad.ok, false);
 });
+
+test("demo mode boots into a clean default shop, once per load", async () => {
+  const seed = await import("../lib/db/seed/index.ts");
+  const { getDb } = await import("../lib/db/index.ts");
+
+  assert.equal(seed.FRESH_START_ON_LOAD, true, "demo mode is the current build's contract");
+  assert.equal(seed.SEED_VERSION, 15, "the owner's passkey change is a dataset bump");
+
+  const db = getDb();
+  await seed.seedDatabase(true);
+
+  // Anything left over from the previous load — a sale, a new shop, a stale
+  // staff row — must be gone after the boot, not merged into the sample data.
+  const at = new Date().toISOString();
+  await db.businesses.put({
+    id: "biz_leftover",
+    name: "Leftover Shop",
+    legal_name: null,
+    tin: null,
+    category: "retail",
+    currency: "UGX",
+    timezone: "Africa/Kampala",
+    district: "Kampala",
+    address: null,
+    phone: null,
+    email: null,
+    owner_user_id: "usr_owner",
+    logo_emoji: "🏪",
+    logo_url: null,
+    efris_enabled: false,
+    efris_device_id: null,
+    closing_time: "20:00",
+    plan: "growth",
+    plan_status: "trial",
+    trial_ends_at: at,
+    settings: {},
+    created_at: at,
+    updated_at: at,
+    deleted_at: null,
+    sync_status: "pending",
+    version: 1,
+    last_device_id: null,
+    synced_at: null,
+  } as never);
+
+  const result = await seed.seedIfNeeded();
+  assert.equal(result.seeded, true, "a load restores the sample shop");
+
+  assert.equal(await db.businesses.get("biz_leftover"), undefined, "the wipe is a real wipe");
+  const sample = await db.businesses.get("biz_kampala_central");
+  assert.ok(sample, "the default shop is there");
+
+  const owner = await db.users_roles.get("usr_owner");
+  assert.equal(owner?.pin_hint, "ss", "the default owner secret is the printed passkey");
+  assert.equal(owner?.pin_algo, "pbkdf2-sha256");
+
+  // A second call in the same load must not seed again: two clears racing is
+  // how a table ends up half-written.
+  const marker = await db.meta.get("seeded_at");
+  const again = await seed.seedIfNeeded();
+  assert.equal(again.seeded, false, "one wipe per load, not one per mount");
+  assert.equal((await db.meta.get("seeded_at"))?.value, marker?.value);
+});
