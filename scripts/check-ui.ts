@@ -191,6 +191,21 @@ section("one palette, taken from the app icon");
     "…and the bar uses them",
     /bg-nav\b/.test(nav) && /text-nav-active/.test(nav) && /text-nav-foreground/.test(nav),
   );
+  // Eight tabs in one row is how `CRM & Marketing` rendered as `CRM & Ma`. The
+  // bar is five taps at most, the overflow lives in a sheet, and the grid is
+  // computed from the tabs that survived the split.
+  const navItems = allUi.get("components/shell/nav-items.ts") ?? "";
+  ok(
+    "the bottom bar is five taps at most",
+    /MOBILE_TABS = 5/.test(navItems) && /export function mobileNav\(/.test(navItems),
+  );
+  ok(
+    "…overflow goes to a More sheet, not into the row",
+    /mobileNav\(/.test(nav) &&
+      /t\("nav\.more"\)/.test(nav) &&
+      /isOverflowActive\(overflow, pathname\)/.test(nav) &&
+      !/repeat\(\$\{Math\.max\(1, items\.length\)/.test(nav),
+  );
   const greens = [...allUi]
     .filter(([, src]) => /emerald|(text|bg|border)-green-/.test(src))
     .map(([file]) => file);
