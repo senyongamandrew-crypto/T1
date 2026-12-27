@@ -178,6 +178,23 @@ export function selectionKey(groups: ChoiceGroup[], selection: ChoiceSelection):
 /** Units offered on the dish form's selling-unit chips. */
 export const DISH_UNITS: readonly ProductUnit[] = MENU_UNITS;
 
+/**
+ * What a cooked plate is counted in.
+ *
+ * The drink units are not offered here for the same reason they exist at all: a
+ * kitchen that can pick "shot" for matooke will print "1 shot" on the receipt,
+ * and the guest who ordered a plate is told nothing. `pcs` stays because a
+ * chapati or a rolex genuinely leaves the counter as one piece.
+ */
+export const PREPARED_UNITS: readonly ProductUnit[] = ["plate", "portion", "dish", "bowl", "platter", "pcs"];
+
+/**
+ * What a sealed drink is counted in: the bottle, the can, the glass poured at
+ * the bar. A crate stays because a bar restocks by the crate and a wholesaler
+ * sells one.
+ */
+export const PACKAGED_UNITS: readonly ProductUnit[] = ["bottle", "can", "glass", "shot", "jug", "crate", "pcs"];
+
 /** Units offered for a raw material — the ones a cook writes in. */
 export const INGREDIENT_UNITS: readonly ProductUnit[] = [
   "kg",

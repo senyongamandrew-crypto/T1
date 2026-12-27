@@ -53,6 +53,8 @@ import {
   CHOICE_LIMITS,
   DISH_UNITS,
   INGREDIENT_UNITS,
+  PACKAGED_UNITS,
+  PREPARED_UNITS,
   choiceGroupsOf,
   choiceGroupsProblem,
   newChoiceGroup,
@@ -180,7 +182,15 @@ export function DishSheet({
   const priceValue = digits(price);
   const costValue = digits(foodCost);
   const margin = priceValue > 0 && costValue > 0 ? Math.round(((priceValue - costValue) / priceValue) * 100) : null;
-  const units = mode === "ingredient" ? INGREDIENT_UNITS : DISH_UNITS;
+  /**
+   * The chips follow the kind of row being written: plates for a cooked dish,
+   * bottles for a sealed drink. A unit the row was already saved with is always
+   * kept on the list, so opening an old row never silently changes its unit.
+   */
+  const units = React.useMemo(() => {
+    const base = mode === "ingredient" ? INGREDIENT_UNITS : kind === "prepared" ? PREPARED_UNITS : PACKAGED_UNITS;
+    return base.includes(unit) ? base : ([unit, ...base] as readonly typeof base[number][]);
+  }, [mode, kind, unit]);
   const groupsProblem = choiceGroupsProblem(groups);
   const foodGroup = groups.find(isAccompanimentGroup) ?? null;
   const otherGroups = groups.filter((group) => !isAccompanimentGroup(group));
@@ -539,7 +549,9 @@ export function DishSheet({
         ) : null}
 
         {/* footer ------------------------------------------------------------ */}
-        <div className="sticky bottom-0 -mx-5 mt-4 flex items-center gap-2 border-t bg-card px-4 py-3">
+        {/* The sheet's own padding sat under the bar as a white sliver; pulling
+            the bar into it makes the footer the bottom edge of the sheet. */}
+        <div className="sticky bottom-0 -mx-5 -mb-5 mt-4 flex items-center gap-2 border-t bg-card px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
           <div className="min-w-0 flex-1">
             {mode === "menu" ? (
               <>
