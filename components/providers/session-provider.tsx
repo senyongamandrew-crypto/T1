@@ -24,7 +24,13 @@ import type { StaffSession } from "@/types/domain";
 import type { Branch, Business, UserRoleRecord } from "@/types/domain";
 import { getDb, getMeta, setMeta } from "@/lib/db";
 import { ensureFeatureConfig } from "@/lib/db/features";
-import { SESSION_META_KEY, defaultSession, seedIfNeeded, type DemoSession } from "@/lib/db/seed";
+import {
+  FRESH_START_ON_LOAD,
+  SESSION_META_KEY,
+  defaultSession,
+  seedIfNeeded,
+  type DemoSession,
+} from "@/lib/db/seed";
 
 /** Why a passkey was refused, in a shape the sign-in screens can render. */
 export type SignInResult =
@@ -219,8 +225,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     (async () => {
       try {
-        await seedIfNeeded();
+        const seeded = await seedIfNeeded();
         if (cancelled) return;
+        // Demo mode wipes on load, so say it out loud. A silent reset looks like
+        // the app losing a day's work; one line of copy makes it a feature.
+        if (seeded.seeded && FRESH_START_ON_LOAD) {
+          toast.success(t("seed.freshStart"), { description: t("seed.freshStartDesc") });
+        }
         await load();
         if (cancelled) return;
         setReady(true);

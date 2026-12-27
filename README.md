@@ -83,6 +83,21 @@ record**: name, logo, phone, district, TIN, collection account, receipt footer.
 A second business in the switcher shows its own logo and its own catalogue, and
 neither can see the other — the app ships no shop name at all.
 
+### Demo mode — a clean install on every reload
+
+While the build is being shown to people, `lib/db/seed/index.ts` exports
+`FRESH_START_ON_LOAD = true`. With it on, every full load wipes this device's
+local IndexedDB and restores the sample shop exactly as a new install would:
+same catalogue, same staff, same demo passkey (`122sss` for the owner). No data
+from an older build survives a refresh.
+
+It is one line to switch off — and it must be off before anybody keeps real books
+in the app, because it also means a shop created in the setup wizard is gone on
+the next reload. With the flag false, boot only re-seeds the *sample* tenant when
+its dataset version changes, and a real shop is never touched. The Settings
+screen shows a **Demo mode** badge while it is on, and every load ends with a
+short toast instead of a silent wipe.
+
 ### The sample shop (opt-in)
 
 Press *Open a sample shop* on `/onboarding` (or rebuild it from `/settings`):
