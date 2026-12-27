@@ -3,6 +3,7 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { getDb } from "@/lib/db";
 import { isToday } from "@/lib/analytics";
+import { isMenuProduct } from "@/lib/menu/kitchen";
 import type {
   Category,
   CoreDepositRule,
@@ -72,7 +73,9 @@ export function usePosData(businessId: string | undefined, branchId: string | un
       unitsByProduct.set(unit.product_id, [...(unitsByProduct.get(unit.product_id) ?? []), unit]);
     }
     const all: PosProduct[] = products
-      .filter((p) => p.is_active && !p.deleted_at)
+      // Raw stock never reaches the till. A kilo of chicken is not a thing a
+      // waiter can sell; it is what the plate took off the shelf.
+      .filter((p) => p.is_active && !p.deleted_at && isMenuProduct(p))
       .map((p) => {
         const productUnits = (unitsByProduct.get(p.id) ?? []).sort(
           (a, b) => a.sort_order - b.sort_order,

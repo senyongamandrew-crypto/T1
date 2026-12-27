@@ -43,6 +43,8 @@ import { StatCard } from "@/components/shared/stat-card";
 import { Section } from "@/components/shared/section";
 import { EmptyState } from "@/components/shared/bits";
 import { useInventoryData, type InventoryRow } from "./use-inventory-data";
+import { profileOf } from "@/lib/categories/registry";
+import { roleOf } from "@/lib/menu/kitchen";
 import { markOrderReceived } from "@/lib/db/inventory";
 import type { PurchaseOrder } from "@/types/domain";
 import { IntakeSheet } from "./intake-sheet";
@@ -51,6 +53,7 @@ import { TesterSheet } from "./tester-sheet";
 import { ShelfBadge } from "./shelf-badge";
 import { ShelfMapSheet } from "./shelf-map-sheet";
 import { ProductSheet } from "./product-sheet";
+import { DishSheet } from "./dish-sheet";
 import { BatchHealth } from "./batch-health";
 import { PurchaseOrderSheet } from "./purchase-order-sheet";
 import { ScanReceiveFlow } from "./scan-receive";
@@ -107,6 +110,19 @@ export function StockScreen() {
   const [productCode, setProductCode] = React.useState<string | null>(null);
 
   /**
+   * A kitchen has two catalogues in one list, and they must never be read as
+   * one. "Menu items" is what the till sells; "raw stock" is what the cook buys.
+   * The split is a filter, not a second screen, so a dish and its chicken are
+   * still one shelf, one search box and one set of numbers.
+   */
+  const hospitality = profileOf(business?.category).code === "food_beverage";
+  const [stockSide, setStockSide] = React.useState<"menu" | "ingredient">("menu");
+  /** The dish sheet — the short form — opened on a dish or a raw material. */
+  const [dishOpen, setDishOpen] = React.useState(false);
+  const [dishTarget, setDishTarget] = React.useState<string | null>(null);
+  const [dishRole, setDishRole] = React.useState<"menu" | "ingredient">("menu");
+
+  /**
    * The till sends an unknown barcode here through sessionStorage — the two
    * screens are separate routes, and a URL query would be lost on a static
    * export. It opens the same scan flow, so the sticker the cashier just read
@@ -126,20 +142,33 @@ export function StockScreen() {
 
   const costVisible = can("product.view_cost");
 
-  const counts = React.useMemo(() => {
+  /** The rows on the side of the kitchen that is showing. */
+  const scoped = React.useMemo(() => {
+    if (!data) return [];
+    return hospitality ? data.rows.filter((row) => roleOf(row.product) === stockSide) : data.rows;
+  }, [data, hospitality, stockSide]);
+
+  /** How many rows sit on each side — the two numbers on the toggle. */
+  const sideCounts = React.useMemo(() => {
     const rows = data?.rows ?? [];
+    const menu = rows.filter((row) => roleOf(row.product) === "menu").length;
+    return { menu, ingredient: rows.length - menu };
+  }, [data?.rows]);
+
+  const counts = React.useMemo(() => {
+    const rows = scoped;
     return {
       all: rows.length,
       low: rows.filter((r) => r.status === "low").length,
       out: rows.filter((r) => r.status === "out").length,
       expiring: rows.filter((r) => r.expiry === "expired" || r.expiry === "soon").length,
     };
-  }, [data?.rows]);
+  }, [scoped]);
 
   const rows = React.useMemo(() => {
     if (!data) return [];
     const q = query.trim().toLowerCase();
-    return data.rows.filter((row) => {
+    return scoped.filter((row) => {
       const matchesQuery =
         !q ||
         row.product.name.toLowerCase().includes(q) ||
@@ -152,7 +181,7 @@ export function StockScreen() {
         (filter === "expiring" && (row.expiry === "expired" || row.expiry === "soon"));
       return matchesQuery && matchesFilter;
     });
-  }, [data, query, filter]);
+  }, [data, scoped, query, filter]);
 
   const openIntake = (row: InventoryRow | null = null) => {
     if (!requirePermission("stock.adjust")) return;
@@ -187,6 +216,13 @@ export function StockScreen() {
   /** `code` opens Add Product with a scanned sticker already in the box. */
   const openProduct = (productId: string | null = null, code: string | null = null) => {
     if (!requirePermission("stock.adjust")) return;
+    // A kitchen gets the four-question dish form; a shop keeps the ladder form.
+    if (hospitality) {
+      setDishTarget(productId);
+      setDishRole(stockSide);
+      setDishOpen(true);
+      return;
+    }
     setProductTarget(productId);
     setProductCode(code);
     setProductOpen(true);
@@ -263,7 +299,13 @@ export function StockScreen() {
           </Button>
           <Button size="sm" variant="outline" onClick={() => openProduct(null)} className="gap-1.5">
             <PencilLine className="size-3.5" />
-            <span className="hidden sm:inline">{t("prod.new")}</span>
+            <span className="hidden sm:inline">
+              {hospitality
+                ? stockSide === "ingredient"
+                  ? t("inv.addRaw")
+                  : t("inv.addDish")
+                : t("prod.new")}
+            </span>
           </Button>
           <Button size="sm" onClick={() => openIntake()} className="gap-1.5">
             <PackagePlus className="size-3.5" />
@@ -327,6 +369,44 @@ export function StockScreen() {
       {/* list -------------------------------------------------------------- */}
       <div className="hax-card overflow-hidden">
         <div className="space-y-2 border-b p-3">
+          {/* Menu or pantry — one toggle, two catalogues, defaulting to what
+              the counter sells. Only a kitchen has both. */}
+          {hospitality ? (
+            <div
+              className="grid grid-cols-2 gap-1 rounded-lg border bg-muted/40 p-1"
+              role="group"
+              aria-label={t("inv.splitLabel")}
+            >
+              {(["menu", "ingredient"] as const).map((side) => (
+                <button
+                  key={side}
+                  type="button"
+                  onClick={() => {
+                    setStockSide(side);
+                    setFilter("all");
+                  }}
+                  aria-pressed={stockSide === side}
+                  className={cn(
+                    "flex h-9 items-center justify-center gap-1.5 rounded-md text-[12px] font-semibold transition-colors",
+                    stockSide === side
+                      ? "bg-foreground text-background shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {side === "menu" ? t("inv.splitMenu") : t("inv.splitIngredient")}
+                  <span
+                    className={cn(
+                      "rounded px-1 text-[9.5px] font-bold tabular",
+                      stockSide === side ? "bg-background/20" : "bg-muted",
+                    )}
+                  >
+                    {side === "menu" ? sideCounts.menu : sideCounts.ingredient}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -518,6 +598,17 @@ export function StockScreen() {
         onExistingBarcode={(productId) => openProduct(productId)}
       />
 
+      <DishSheet
+        open={dishOpen}
+        onOpenChange={(next) => {
+          setDishOpen(next);
+          if (!next) setDishTarget(null);
+        }}
+        data={data}
+        productId={dishTarget}
+        initialRole={dishRole}
+      />
+
       <ScanReceiveFlow
         open={scanOpen}
         onOpenChange={(next) => {
@@ -584,8 +675,16 @@ function StockRow({
         </span>
 
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <span className="truncate text-[12.5px] font-semibold leading-tight">{row.product.name}</span>
+          {/* The name owns the whole width. A status badge in this line is what
+              squeezed "Posho" into "P…" on a phone: the badge never shrank, so
+              the name did. Every badge now sits on the metadata line below. */}
+          <div className="line-clamp-2 text-[12.5px] font-semibold leading-tight">{row.product.name}</div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[10px] text-muted-foreground">
+            {row.product.sold_out ? (
+              <Badge variant="muted" size="sm">
+                {t("inv.soldOut")}
+              </Badge>
+            ) : null}
             {row.status !== "ok" && (
               <Badge variant={row.status === "out" ? "danger" : "warning"} size="sm">
                 {row.status === "out" ? t("inv.outTitle") : t("inv.lowTitle")}
@@ -604,8 +703,6 @@ function StockRow({
             {shelfOn ? (
               <ShelfBadge bin={row.shelf_bin} low={row.shelf_low} title={t("shelf.badgeTitle", { bin: row.shelf_bin ?? "" })} />
             ) : null}
-          </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] text-muted-foreground">
             <span className="font-mono text-[9.5px] uppercase">{row.product.sku}</span>
             <span>·</span>
             <span>

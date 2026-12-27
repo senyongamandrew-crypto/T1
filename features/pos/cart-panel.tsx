@@ -99,6 +99,11 @@ export function CartPanel({
                       {shortUnitLabel(line.unit)}
                     </div>
                   )}
+                  {line.modifiers && line.modifiers.length > 0 ? (
+                    <div className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-muted-foreground">
+                      {line.modifiers.join(" · ")}
+                    </div>
+                  ) : null}
                   {line.job ? (
                     <div className="mt-0.5 text-[10px] leading-snug text-muted-foreground">
                       {line.job.note}

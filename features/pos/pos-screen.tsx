@@ -44,6 +44,9 @@ import {
 } from "@/lib/pos/cart";
 import { usePosData } from "./use-pos-data";
 import { ProductBrowser } from "./product-grid";
+import { ChoiceDialog, type ChoicePick } from "./choice-dialog";
+import { hasChoices } from "@/lib/menu/kitchen";
+import { profileOf } from "@/lib/categories/registry";
 import { CartPanel, cartTotals, type CartLine } from "./cart-panel";
 import { depositPerPiece } from "@/lib/pos/deposits";
 import { VoiceEntryDialog } from "./voice-entry";
@@ -120,6 +123,8 @@ export function PosScreen() {
   const [query, setQuery] = React.useState("");
   const [category, setCategory] = React.useState<string | null>(null);
   const [voiceOpen, setVoiceOpen] = React.useState(false);
+  /** The dish whose sides the waiter is choosing right now. */
+  const [choiceProduct, setChoiceProduct] = React.useState<PosProduct | null>(null);
   const [scanOpen, setScanOpen] = React.useState(false);
   /** What the last good scan put in the cart — the overlay shows it under the lens. */
   const [lastScan, setLastScan] = React.useState<string | null>(null);
@@ -202,6 +207,7 @@ export function PosScreen() {
       quantity = 1,
       unitPrice?: number,
       serving?: ServingCondition | null,
+      choice?: Pick<ChoicePick, "modifiers" | "choices"> | null,
     ) => {
       setLines((prev) => {
         const result = addToCart({
@@ -211,6 +217,8 @@ export function PosScreen() {
           quantity,
           unitPrice,
           serving,
+          modifiers: choice?.modifiers,
+          choices: choice?.choices,
           deposit: depositsOn
             ? depositPerPiece({ product, serving: serving ?? null })
             : 0,
@@ -513,6 +521,7 @@ export function PosScreen() {
               />
             ) : null}
             <ProductBrowser
+              grouped={profileOf(business?.category).code === "food_beverage"}
               products={data.products}
               categories={data.categories}
               query={query}
@@ -520,6 +529,12 @@ export function PosScreen() {
               category={category}
               onCategory={setCategory}
               onPick={(p, unit, serving) => {
+                // A dish with sides asks one question first; one without goes
+                // straight in, which is the tap a busy bar counts in seconds.
+                if (!serving && hasChoices(p)) {
+                  setChoiceProduct(p);
+                  return;
+                }
                 if (serving) {
                   // One base piece, priced by the condition; the shelf count is the
                   // same one every other sale of this bottle draws from.
@@ -669,9 +684,23 @@ export function PosScreen() {
         </DialogContent>
       </Dialog>
 
+      {/* how is it served -------------------------------------------------- */}
+      <ChoiceDialog
+        product={choiceProduct}
+        open={Boolean(choiceProduct)}
+        onOpenChange={(next) => {
+          if (!next) setChoiceProduct(null);
+        }}
+        onConfirm={(pick) => {
+          if (!choiceProduct) return;
+          addProduct(choiceProduct, choiceProduct.sell_unit, 1, pick.unitPrice, null, pick);
+          setChoiceProduct(null);
+        }}
+      />
+
       {/* scan to receipt ---------------------------------------------------- */}
       {scanOn ? (
-        <BarcodeScanner
+      <BarcodeScanner
           open={scanOpen}
           onOpenChange={setScanOpen}
           onScan={(code) => handleScanned(code)}

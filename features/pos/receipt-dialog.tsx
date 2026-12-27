@@ -131,6 +131,11 @@ export function ReceiptDialog({
               {item.metered_note ? (
                 <div className="leading-tight opacity-80">{item.metered_note}</div>
               ) : null}
+              {(item.modifiers ?? []).map((modifier) => (
+                <div key={modifier} className="leading-tight opacity-80">
+                  · {modifier}
+                </div>
+              ))}
               <div className="flex justify-between">
                 <span>
                   {"  "}

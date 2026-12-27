@@ -138,9 +138,14 @@ export const CATEGORY_PROFILES: Record<BusinessCategory, CategoryProfile> = {
     code: "food_beverage",
     emoji: "🍲",
     blurb: "Kitchen and counter: plates, drinks and what got spoiled.",
-    essentials: ["expiry"],
-    addons: ["batches", "prep_waste", "variants", "bulk_to_unit"],
-    units: ["pcs", "pack", "box"],
+    // A kitchen that links a dish to its ingredients gets the deduction without
+    // having to find a switch first: it is the whole point of the split, and a
+    // shop that never opens the recipe panel pays nothing for having it on.
+    essentials: ["expiry", "prep_waste"],
+    addons: ["batches", "variants", "bulk_to_unit"],
+    // Hospitality units, not warehouse units: a plate and a glass, and kilos and
+    // litres for what the kitchen buys.
+    units: ["plate", "portion", "bowl", "glass", "bottle", "kg", "g", "litre", "ml", "pcs"],
   }),
   salon: profile({
     code: "salon",

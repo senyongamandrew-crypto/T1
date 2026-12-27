@@ -24,6 +24,7 @@ import type {
   StockLevel,
 } from "@/types/domain";
 import { marketingSettingsOf, slugify } from "./gate";
+import { isMenuProduct } from "@/lib/menu/kitchen";
 import { withBasePath } from "@/lib/base-path";
 
 /** Items per category at publish time: everything visible, in the till's order. */
@@ -52,6 +53,10 @@ export function menuItemFrom(
   const available =
     product.is_active !== false &&
     product.show_on_qr_menu !== false &&
+    // The kitchen's "sold out" reaches the guest's phone too: the menu is the
+    // one place a customer decides what to order, so it cannot promise a dish
+    // the pass has already run out of.
+    product.sold_out !== true &&
     (!product.track_stock || (onShelf ?? 0) > 0);
   return {
     id: product.id,
@@ -79,6 +84,10 @@ export function buildMenuPayload(input: MenuInputs): PublicMenuPayload {
 
   const items = products
     .filter((product) => product.deleted_at === null && product.is_active !== false)
+    // Raw stock is not a menu. A guest scanning the table must never read
+    // "Chicken (whole) — 5 kg"; the ingredient list is the kitchen's, not the
+    // dining room's.
+    .filter((product) => isMenuProduct(product))
     .filter((product) => product.show_on_qr_menu !== false)
     .map((product) => menuItemFrom(product, levelOf(product.id), categoryName(product.category_id)))
     .sort(
