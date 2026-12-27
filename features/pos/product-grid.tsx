@@ -10,6 +10,7 @@ import type { Category, ProductSellingUnit, ServingCondition } from "@/types/dom
 import { activeServingPrices } from "@/lib/pos/serving";
 import { shortUnitLabel } from "@/lib/pos/cart";
 import { ShelfBadge } from "@/features/inventory/shelf-badge";
+import { hasChoices } from "@/lib/menu/kitchen";
 import type { PosProduct } from "./use-pos-data";
 
 /** The three chips read short at the counter: Shelf / Cold / Bar. */
@@ -29,6 +30,7 @@ export function ProductBrowser({
   onPick,
   onVoice,
   onScan,
+  grouped = false,
 }: {
   products: PosProduct[];
   categories: Category[];
@@ -44,6 +46,8 @@ export function ProductBrowser({
   onPick: (p: PosProduct, unit: ProductSellingUnit | null, serving?: ServingCondition | null) => void;
   onVoice: () => void;
   onScan: () => void;
+  /** Group the tiles under their menu section headings (a kitchen, not a shelf). */
+  grouped?: boolean;
 }) {
   const { t } = useI18n();
   // A shop without a scanner is not shown a scanner, and a shop that sells one
@@ -68,6 +72,29 @@ export function ProductBrowser({
       );
     });
   }, [products, query, category]);
+
+  /**
+   * The menu's own sections. A bar sells "Food", "Drinks", "Combos" and
+   * "Extras", and those headings are how a waiter finds a plate; a retail shelf
+   * keeps its flat grid, because a kiosk has one category and no menu.
+   */
+  const groups = React.useMemo(() => {
+    if (!grouped || category) return [{ key: "all", name: null as string | null, emoji: null as string | null, items: filtered }];
+    const byId = new Map(categories.map((c) => [c.id, c]));
+    const buckets = new Map<string, { key: string; name: string | null; emoji: string | null; items: PosProduct[] }>();
+    for (const product of filtered) {
+      const key = product.category_id ?? "__none";
+      const bucket = buckets.get(key) ?? {
+        key,
+        name: byId.get(key)?.name ?? null,
+        emoji: byId.get(key)?.emoji ?? null,
+        items: [],
+      };
+      bucket.items.push(product);
+      buckets.set(key, bucket);
+    }
+    return [...buckets.values()].sort((a, b) => a.items[0].name.localeCompare(b.items[0].name));
+  }, [filtered, grouped, category, categories]);
 
   return (
     <div className="space-y-2.5">
@@ -126,113 +153,35 @@ export function ProductBrowser({
         ))}
       </div>
 
-      {/* grid -------------------------------------------------------------- */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
-        {filtered.map((p) => {
-          const out = p.track_stock && p.stock <= 0;
-          const low = p.track_stock && p.stock > 0 && p.stock <= p.reorder;
-          // One tap sells the till's default pack; the chips below sell any other
-          // size without opening a dialog — a sack and a half-kilo are two taps.
-          const packs = packOn && p.units.length > 1 ? p.units : [];
-          // Warm / cold / bar chips: only a drink the shop actually priced.
-          const servings = servingOn ? activeServingPrices(p) : [];
-          return (
-            <div
-              key={p.id}
-              className={cn(
-                "flex min-h-[92px] flex-col rounded-md border bg-card p-2.5 transition-colors",
-                out ? "opacity-60" : "hover:border-brand/50",
-              )}
-            >
-              <button
-                type="button"
-                onClick={() => onPick(p, p.sell_unit)}
-                disabled={out}
-                className={cn(
-                  "flex flex-1 flex-col justify-between text-left",
-                  out ? "cursor-not-allowed" : "active:translate-y-px",
-                )}
-              >
-                <div className="flex items-start justify-between gap-1">
-                  <span className="text-[19px] leading-none" aria-hidden>
-                    {p.emoji ?? "📦"}
-                  </span>
-                  {p.track_stock && (
-                    <span
-                      className={cn(
-                        "rounded px-1 py-0.5 text-[9px] font-bold tabular",
-                        out
-                          ? "bg-destructive/12 text-destructive"
-                          : low
-                            ? "bg-warning/15 text-warning"
-                            : "bg-muted text-muted-foreground",
-                      )}
-                    >
-                      {out ? t("pos.outOfStock") : p.stock}
-                    </span>
-                  )}
-                </div>
-                <div className="mt-1">
-                  <div className="line-clamp-2 text-[11.5px] font-semibold leading-tight">{p.name}</div>
-                  {shelvesOn && p.shelf_bin ? (
-                    <ShelfBadge bin={p.shelf_bin} className="mt-0.5" />
-                  ) : null}
-                  <div className="mt-0.5 flex items-baseline gap-1">
-                    <span className="font-display text-[13px] font-bold tabular">
-                      {ugxPlain(p.sell_unit?.retail_price ?? p.sell_price)}
-                    </span>
-                    {p.sell_unit && (
-                      <span className="truncate text-[9px] uppercase tracking-wide text-muted-foreground">
-                        {shortUnitLabel(p.sell_unit)}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </button>
-
-              {servings.length > 0 && (
-                <div className="mt-1.5 flex flex-wrap gap-1 border-t border-dashed pt-1.5">
-                  {servings.map((tier) => (
-                    <button
-                      key={tier.condition}
-                      type="button"
-                      onClick={() => onPick(p, null, tier.condition)}
-                      className="inline-flex h-7 items-center rounded border border-border px-1.5 text-[9.5px] font-bold tabular text-muted-foreground transition-colors hover:border-brand/40 hover:text-foreground"
-                      title={`${t(SERVING_CHIP[tier.condition])} · ${ugxPlain(tier.price_ugx)}`}
-                    >
-                      {t(SERVING_CHIP[tier.condition])}
-                      <span className="ml-1 opacity-70">{ugxPlain(tier.price_ugx)}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {packs.length > 0 && !out && (
-                <div className="mt-1.5 flex flex-wrap gap-1 border-t border-dashed pt-1.5">
-                  {packs.map((unit) => (
-                    <button
-                      key={unit.id}
-                      type="button"
-                      onClick={() => onPick(p, unit)}
-                      className={cn(
-                        "inline-flex h-7 items-center rounded border px-1.5 text-[9.5px] font-bold tabular transition-colors",
-                        unit.is_default_sale_unit
-                          ? "border-brand/40 bg-brand-soft text-brand-ink"
-                          : "border-border text-muted-foreground hover:border-brand/40 hover:text-foreground",
-                      )}
-                      title={`${unit.unit_name} · ${ugxPlain(unit.retail_price)}`}
-                    >
-                      {shortUnitLabel(unit)}
-                      <span className="ml-1 opacity-70">{ugxPlain(unit.retail_price)}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
+      {/* grid — grouped by the menu's own sections when the shop is a kitchen */}
+      <div className="space-y-3">
+        {groups.map((group) => (
+          <section key={group.key} aria-label={group.name ?? undefined}>
+            {group.name ? (
+              <h3 className="mb-1.5 flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wide text-muted-foreground">
+                {group.emoji ? <span aria-hidden>{group.emoji}</span> : null}
+                {group.name}
+                <span className="rounded bg-muted px-1 text-[9.5px] font-bold tabular text-muted-foreground">
+                  {group.items.length}
+                </span>
+              </h3>
+            ) : null}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+              {group.items.map((p) => (
+                <ProductTile
+                  key={p.id}
+                  product={p}
+                  packOn={packOn}
+                  servingOn={servingOn}
+                  shelvesOn={shelvesOn}
+                  onPick={onPick}
+                />
+              ))}
             </div>
-          );
-        })}
+          </section>
+        ))}
         {filtered.length === 0 && (
-          <div className="col-span-full border-y border-border py-8 text-center text-[12px] text-muted-foreground">
+          <div className="border-y border-border py-8 text-center text-[12px] text-muted-foreground">
             {t("common.noResults")}
           </div>
         )}
@@ -263,5 +212,139 @@ function Chip({
     >
       {children}
     </button>
+  );
+}
+
+/**
+ * One tile on the till.
+ *
+ * The rules it encodes are the till's, not the shelf's:
+ *
+ *   · a dish the kitchen marked **sold out** is greyed and refuses the tap,
+ *     even though it has no stock count of its own;
+ *   · a dish with **choices** shows a small "choices" mark, so the waiter knows
+ *     a dialog is coming before they tap it;
+ *   · a plate is sold one at a time — the pack chips are for sacks and crates.
+ */
+function ProductTile({
+  product: p,
+  packOn,
+  servingOn,
+  shelvesOn,
+  onPick,
+}: {
+  product: PosProduct;
+  packOn: boolean;
+  servingOn: boolean;
+  shelvesOn: boolean;
+  onPick: (p: PosProduct, unit: ProductSellingUnit | null, serving?: ServingCondition | null) => void;
+}) {
+  const { t } = useI18n();
+  const soldOut = Boolean(p.sold_out);
+  const out = soldOut || (p.track_stock && p.stock <= 0);
+  const low = !soldOut && p.track_stock && p.stock > 0 && p.stock <= p.reorder;
+  const packs = packOn && p.units.length > 1 ? p.units : [];
+  const servings = servingOn ? activeServingPrices(p) : [];
+  const choices = hasChoices(p);
+
+  return (
+    <div
+      className={cn(
+        "flex min-h-[92px] flex-col rounded-md border bg-card p-2.5 transition-colors",
+        out ? "opacity-60" : "hover:border-brand/50",
+      )}
+    >
+      <button
+        type="button"
+        onClick={() => onPick(p, p.sell_unit)}
+        disabled={out}
+        className={cn(
+          "flex flex-1 flex-col justify-between text-left",
+          out ? "cursor-not-allowed" : "active:translate-y-px",
+        )}
+      >
+        <div className="flex items-start justify-between gap-1">
+          <span className="text-[19px] leading-none" aria-hidden>
+            {p.emoji ?? "🍽️"}
+          </span>
+          {soldOut ? (
+            <span className="rounded bg-destructive/12 px-1 py-0.5 text-[9px] font-bold text-destructive">
+              {t("pos.soldOut")}
+            </span>
+          ) : p.track_stock ? (
+            <span
+              className={cn(
+                "rounded px-1 py-0.5 text-[9px] font-bold tabular",
+                out
+                  ? "bg-destructive/12 text-destructive"
+                  : low
+                    ? "bg-warning/15 text-warning"
+                    : "bg-muted text-muted-foreground",
+              )}
+            >
+              {out ? t("pos.outOfStock") : p.stock}
+            </span>
+          ) : null}
+        </div>
+        <div className="mt-1">
+          <div className="line-clamp-2 text-[11.5px] font-semibold leading-tight">{p.name}</div>
+          {shelvesOn && p.shelf_bin ? <ShelfBadge bin={p.shelf_bin} className="mt-0.5" /> : null}
+          <div className="mt-0.5 flex items-baseline gap-1">
+            <span className="font-display text-[13px] font-bold tabular">
+              {ugxPlain(p.sell_unit?.retail_price ?? p.sell_price)}
+            </span>
+            {p.sell_unit ? (
+              <span className="truncate text-[9px] uppercase tracking-wide text-muted-foreground">
+                {shortUnitLabel(p.sell_unit)}
+              </span>
+            ) : null}
+          </div>
+          {choices ? (
+            <span className="mt-1 inline-flex items-center gap-1 rounded border border-dashed px-1 text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+              {t("pos.hasChoices")}
+            </span>
+          ) : null}
+        </div>
+      </button>
+
+      {servings.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap gap-1 border-t border-dashed pt-1.5">
+          {servings.map((tier) => (
+            <button
+              key={tier.condition}
+              type="button"
+              onClick={() => onPick(p, null, tier.condition)}
+              className="inline-flex h-7 items-center rounded border border-border px-1.5 text-[9.5px] font-bold tabular text-muted-foreground transition-colors hover:border-brand/40 hover:text-foreground"
+              title={`${t(SERVING_CHIP[tier.condition])} · ${ugxPlain(tier.price_ugx)}`}
+            >
+              {t(SERVING_CHIP[tier.condition])}
+              <span className="ml-1 opacity-70">{ugxPlain(tier.price_ugx)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {packs.length > 0 && !out && (
+        <div className="mt-1.5 flex flex-wrap gap-1 border-t border-dashed pt-1.5">
+          {packs.map((unit) => (
+            <button
+              key={unit.id}
+              type="button"
+              onClick={() => onPick(p, unit)}
+              className={cn(
+                "inline-flex h-7 items-center rounded border px-1.5 text-[9.5px] font-bold tabular transition-colors",
+                unit.is_default_sale_unit
+                  ? "border-brand/40 bg-brand-soft text-brand-ink"
+                  : "border-border text-muted-foreground hover:border-brand/40 hover:text-foreground",
+              )}
+              title={`${unit.unit_name} · ${ugxPlain(unit.retail_price)}`}
+            >
+              {shortUnitLabel(unit)}
+              <span className="ml-1 opacity-70">{ugxPlain(unit.retail_price)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

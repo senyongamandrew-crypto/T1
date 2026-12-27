@@ -480,6 +480,14 @@ runs, and the modules decide which panels, fields and screens appear. The whole
 contract — eleven shapes, nine modules, the bench, the float, and how to add a
 twelfth category — is in [`docs/CATEGORIES.md`](./docs/CATEGORIES.md).
 
+A bar, restaurant, café or lounge runs two catalogues, not one: what it sells
+(plates, glasses, bottles) and what it buys (kilos, sacks, crates). Stock Control
+opens on **Menu Items** with a second toggle for **Raw Stock**, the till only ever
+sees the menu, and adding a dish asks four questions before anything advanced —
+sides and a recipe sit behind collapsed toggles, and a dish with neither still
+sells. A sale takes the recipe's ingredients off the shelf in the same local
+transaction as the receipt. See [`docs/KITCHEN.md`](./KITCHEN.md).
+
 The money side — UGX precision rules, the five rails and their references, how
 the offline queue keeps its order and backs off, and how a delivery on account
 becomes a payable with transport in its cost — is in

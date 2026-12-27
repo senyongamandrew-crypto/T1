@@ -84,6 +84,9 @@ export function receiptText(args: {
         ? `${item.product_name} · ${item.unit_name}`
         : item.product_name,
     );
+    // What the guest chose on the dish, under the line it belongs to: the
+    // receipt is what the kitchen and the customer argue from.
+    for (const modifier of item.modifiers ?? []) out.push(`  · ${modifier}`);
     out.push(line(`  ${item.quantity} x ${ugxPlain(item.unit_price)}`, ugxPlain(item.line_total)));
     // An exclusive rule adds its tax at the till. Say so on the line itself,
     // otherwise the customer sees a price and a total that do not match and has

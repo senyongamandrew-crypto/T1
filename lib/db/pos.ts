@@ -131,6 +131,8 @@ export type SaleLineInput = {
    * The stopped timed session this line settles. The session already froze its
    * charge; the till checks the line agrees with it and nothing else.
    */
+  /** The guest's choices on the dish — "Chips (+UGX 2,000)". Already priced in. */
+  modifiers?: string[];
   sessionId?: string | null;
 };
 
@@ -667,6 +669,7 @@ export async function completeSale(input: CheckoutInput): Promise<CompletedSale>
     discount: p.discount,
     line_total: p.lineTotal,
     is_voided: false,
+    modifiers: (p.line.modifiers ?? []).map((word) => word.trim()).filter(Boolean).slice(0, 12),
     // What this line was charged, frozen. A rate change tomorrow must not edit
     // this receipt, and a refund must reverse exactly what was collected.
     tax_class: p.taxed.breakdown.tax_class,

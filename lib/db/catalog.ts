@@ -29,8 +29,10 @@ import { barcodeKey } from "@/lib/inventory/barcode";
 import { normaliseServingPrices } from "@/lib/pos/serving";
 import { normaliseDepositUgx } from "@/lib/pos/deposits";
 import type {
+  ChoiceGroup,
   Product,
   ProductCondition,
+  ProductRole,
   ProductSellingUnit,
   ProductUnit,
   ServingPrice,
@@ -39,6 +41,7 @@ import type {
   StockMovement,
   Supplier,
 } from "@/types/domain";
+import { cleanChoiceGroups } from "@/lib/menu/kitchen";
 import { republishIfAuto } from "./marketing";
 import type { InventoryCtx } from "./inventory";
 
@@ -196,7 +199,14 @@ export type UnitDraft = {
   is_default_sale_unit: boolean;
 };
 
-export function validateLadder(units: UnitDraft[]): void {
+export function validateLadder(
+  units: UnitDraft[],
+  /**
+   * Raw stock has no selling price: a kilo of chicken is bought, not sold at the
+   * till. Every other row must name what one unit sells for.
+   */
+  opts: { allowZeroPrice?: boolean } = {},
+): void {
   if (units.length === 0) {
     throw new CatalogError("invalid", "Add at least one package size.");
   }
@@ -217,7 +227,8 @@ export function validateLadder(units: UnitDraft[]): void {
       );
     }
     multipliers.add(unit.base_unit_multiplier);
-    if (!Number.isFinite(unit.retail_price) || unit.retail_price <= 0) {
+    const priceFloor = opts.allowZeroPrice ? 0 : 1;
+    if (!Number.isFinite(unit.retail_price) || unit.retail_price < priceFloor) {
       throw new CatalogError("price", `${name}: put a selling price above zero.`);
     }
     if (!Number.isInteger(unit.retail_price)) {
@@ -498,6 +509,24 @@ export type ProductDraft = {
    * and the till then asks for no serial.
    */
   warranty_policy_id?: string | null;
+  /**
+   * Menu item or raw material. Absent = menu, so every caller written before the
+   * kitchen split is unchanged: what a shop could sell before, it can still sell.
+   */
+  role?: ProductRole;
+  /** The kitchen's one-tap answer to "we have run out". */
+  sold_out?: boolean;
+  /**
+   * The choices a guest makes on this dish (sides, upgrades). Cleaned here, so a
+   * half-filled group can never reach the till and ask a question with no answers.
+   */
+  choice_groups?: ChoiceGroup[];
+  /**
+   * What the plate costs when the owner does not want to build a recipe: a single
+   * number, held on `cost_price`, so the margin report still has something true
+   * to say. Ignored when a recipe exists — the recipe is the better cost.
+   */
+  food_cost_ugx?: number | null;
 };
 
 export type OpeningStockDraft = {
@@ -546,7 +575,7 @@ export async function saveProduct(input: SaveProductInput): Promise<SaveProductR
   if (!Number.isInteger(draft.reorder_level) || draft.reorder_level < 0) {
     throw new CatalogError("invalid", "The reorder level must be a whole number.");
   }
-  validateLadder(units);
+  validateLadder(units, { allowZeroPrice: draft.role === "ingredient" });
   await assertBarcodesFree(ctx.business_id, input.productId, units);
   const db = getDb();
   const skuClash = await db.products
@@ -577,10 +606,15 @@ export async function saveProduct(input: SaveProductInput): Promise<SaveProductR
     opening && openingBase > 0 ? round4(Math.round(opening.totalCost) / openingBase) : 0;
   const derivedCost =
     openingCostPerBaseUnit > 0 ? openingCostPerBaseUnit : costPerBaseUnit;
+  // A dish's manual food cost is a deliberate number the owner typed, so it wins
+  // over an empty shelf: there is no stock level behind a plate to derive from.
+  const manualFoodCost = Math.max(0, Math.round(draft.food_cost_ugx ?? 0));
   const costPrice =
-    derivedCost > 0
-      ? Math.round(derivedCost * def.base_unit_multiplier)
-      : (existing?.cost_price ?? 0);
+    manualFoodCost > 0
+      ? manualFoodCost
+      : derivedCost > 0
+        ? Math.round(derivedCost * def.base_unit_multiplier)
+        : (existing?.cost_price ?? 0);
 
   // The serving price list: cleaned (known conditions, whole shillings, no
   // duplicates) and refused if an active condition loses money. The shelf cost
@@ -623,6 +657,9 @@ export async function saveProduct(input: SaveProductInput): Promise<SaveProductR
     deposit_ugx: normaliseDepositUgx(draft.deposit_ugx ?? existing?.deposit_ugx ?? 0),
     condition: draft.condition ?? existing?.condition ?? "new",
     warranty_policy_id: draft.warranty_policy_id ?? existing?.warranty_policy_id ?? null,
+    role: draft.role ?? existing?.role ?? "menu",
+    sold_out: draft.sold_out ?? existing?.sold_out ?? false,
+    choice_groups: cleanChoiceGroups(draft.choice_groups ?? existing?.choice_groups ?? []),
     emoji: draft.emoji?.trim() || null,
     is_active: true,
     sync_status: "pending",

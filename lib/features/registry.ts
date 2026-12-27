@@ -382,14 +382,16 @@ export const CATEGORY_PRESETS: CategoryPreset[] = [
   {
     id: "food_beverage",
     name: "Food & beverage",
-    recommendedFeatures: ["prep_waste_logs", "expiry_tracking"],
+    // The recipe book is the reason a bar/restaurant splits its catalogue at
+    // all: a plate deducts its chicken, a bottle does not. It is recommended
+    // rather than optional for that reason.
+    recommendedFeatures: ["prep_waste_logs", "expiry_tracking", "recipe_bom"],
     optionalFeatures: [
       "table_tabs",
       "weight_selling",
       "crate_deposits",
       "multi_pack_units",
       "order_slips",
-      "recipe_bom",
     ],
   },
   {

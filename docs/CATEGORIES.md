@@ -64,7 +64,7 @@ with a float panel it has no money for.
 | `boutique` | Boutique & thrift | variants | grading, batches, expiry | goods |
 | `wholesale` | Wholesale | bulk_to_unit | batches, expiry, contractor_credit | goods |
 | `agro_inputs` | Agro-vet | batches, expiry, bulk_to_unit | variants, contractor_credit | goods |
-| `food_beverage` | Eatery / bakery / butchery | expiry | batches, prep_waste, variants, bulk_to_unit | goods |
+| `food_beverage` | Bar / restaurant / café / lounge | expiry, prep_waste | batches, variants, bulk_to_unit | goods |
 | `salon` | Salon & barbershop | service_tickets | batches, expiry, variants, float_shifts, prep_waste | **mixed** |
 | `workshop` | Repair & technical | service_tickets | batches, variants, contractor_credit, expiry | **mixed** |
 | `momo_agent` | Mobile money & utility agent | float_shifts | service_tickets, batches, variants | **mixed** |

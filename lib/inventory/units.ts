@@ -74,6 +74,21 @@ export const BASE_UNIT: Record<ProductUnit, ProductUnit> = {
   tablet: "tablet",
   roll: "roll",
   bag: "bag",
+  // A plate is one plate: the kitchen counts portions, not grams, and the
+  // recipe is what converts a portion into grams of chicken.
+  plate: "plate",
+  portion: "portion",
+  dish: "dish",
+  bowl: "bowl",
+  platter: "platter",
+  glass: "glass",
+  shot: "shot",
+  bottle: "bottle",
+  jug: "jug",
+  can: "can",
+  bunch: "bunch",
+  tray: "tray",
+  sack: "bag",
 };
 
 /** How many base units sit in one of the product's own packages. */

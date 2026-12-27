@@ -60,6 +60,21 @@ export type CartLine<P extends SellableProduct = SellableProduct> = {
    */
   core?: number;
   /**
+   * What the guest chose on the dish — "Chips (+UGX 2,000)", "No onions".
+   *
+   * The choice **is** the price: a plate with chips costs more than the same
+   * plate with matooke, so the line carries the extras inside `unitPrice` and
+   * these words are what the kitchen and the receipt read. A line with choices
+   * is never repriced from the product, because the product has no "with chips"
+   * price to reprice from.
+   */
+  modifiers?: string[];
+  /**
+   * The chosen option ids, folded into a stable key: two Rolexes with different
+   * sides are two cart lines, not one line of two.
+   */
+  choices?: string;
+  /**
    * A metered job — a print run, a timed session — priced as one line. The work
    * is never merged with the tile's product (two 24-page jobs are two prices,
    * and the second may fall in a different tier), so the line carries its own
@@ -129,7 +144,9 @@ export function repriceLine<P extends SellableProduct>(
   line: CartLine<P>,
   quantity = line.quantity,
 ): CartLine<P> {
-  if (line.job || line.serving) return quantity === line.quantity ? line : { ...line, quantity };
+  if (line.job || line.serving || (line.modifiers && line.modifiers.length > 0)) {
+    return quantity === line.quantity ? line : { ...line, quantity };
+  }
   const unitPrice = priceForQuantity(line.product, line.unit, quantity);
   return unitPrice === line.unitPrice && quantity === line.quantity
     ? line
@@ -183,10 +200,16 @@ export function addToCart<P extends SellableProduct>(args: {
   deposit?: number;
   /** Refundable core deposit per piece, from the product's core rule. */
   core?: number;
+  /** The words the guest's choices print as ("Chips (+UGX 2,000)"). */
+  modifiers?: string[];
+  /** Stable signature of the chosen option ids — part of the line key. */
+  choices?: string;
 }): AddResult<P> {
   const { lines, product, unit } = args;
   const quantity = Math.max(1, Math.round(args.quantity ?? 1));
-  const key = lineKey(product.id, unit?.id ?? null, args.serving ?? null);
+  const key = `${lineKey(product.id, unit?.id ?? null, args.serving ?? null)}${
+    args.choices ? `::${args.choices}` : ""
+  }`;
   const existing = lines.find((line) => line.key === key);
   // Price the package the customer will actually hold: the 12th bottle of a
   // scan-run is a wholesale bottle, so the merge below must not put the shelf
@@ -233,6 +256,8 @@ export function addToCart<P extends SellableProduct>(args: {
         serving: args.serving ?? null,
         deposit: Math.max(0, Math.round(args.deposit ?? 0)),
         core: Math.max(0, Math.round(args.core ?? 0)),
+        modifiers: args.modifiers?.length ? args.modifiers : undefined,
+        choices: args.choices || undefined,
       } as CartLine<P>,
     ],
     status: "added",

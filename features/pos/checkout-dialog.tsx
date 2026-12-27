@@ -291,6 +291,9 @@ export function CheckoutDialog({
           serving: l.serving ?? null,
           // The empties the cart already showed, at the price it showed.
           deposit: l.deposit ?? 0,
+          // What the guest chose on the dish, frozen on the line for the kitchen
+          // and the receipt. The extras are already inside `unitPrice`.
+          modifiers: l.modifiers ?? [],
           unitPrice: l.unitPrice,
           // Spread by `allocateDiscount`, so the lines add back up to the bill.
           discount: shares[i] ?? 0,

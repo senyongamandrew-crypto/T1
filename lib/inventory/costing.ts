@@ -163,6 +163,21 @@ export const UNIT_LABELS: Record<ProductUnit, string> = {
   tablet: "tab",
   roll: "roll",
   bag: "bag",
+  // Hospitality. The label is the word the customer says at the counter, so a
+  // receipt that says "1 plate" reads like the order, not like a warehouse.
+  plate: "plate",
+  portion: "portion",
+  dish: "dish",
+  bowl: "bowl",
+  platter: "platter",
+  glass: "glass",
+  shot: "shot",
+  bottle: "bottle",
+  jug: "jug",
+  can: "can",
+  bunch: "bunch",
+  tray: "tray",
+  sack: "sack",
 };
 
 /** "3 box", "12 pcs" — never "3 boxs". */

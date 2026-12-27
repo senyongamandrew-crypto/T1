@@ -431,7 +431,108 @@ export type Category = SyncColumns & {
   sort_order: number;
 };
 
-export type ProductUnit = "pcs" | "kg" | "g" | "litre" | "ml" | "box" | "crate" | "pack" | "tablet" | "roll" | "bag";
+export type ProductUnit =
+  | "pcs"
+  | "kg"
+  | "g"
+  | "litre"
+  | "ml"
+  | "box"
+  | "crate"
+  | "pack"
+  | "tablet"
+  | "roll"
+  | "bag"
+  /**
+   * Hospitality selling units. A plate is not a "pcs": the word on the tile, the
+   * receipt and the menu is what the customer ordered, and a bar that prints
+   * "1 pcs" for a shot has told the counter nothing about the drink.
+   */
+  | "plate"
+  | "portion"
+  | "dish"
+  | "bowl"
+  | "platter"
+  | "glass"
+  | "shot"
+  | "bottle"
+  | "jug"
+  | "can"
+  /** Kitchen units — what a cook buys, weighs and ladles. */
+  | "bunch"
+  | "tray"
+  | "sack";
+
+/** The units a finished dish or drink is sold in. */
+export const MENU_UNITS = [
+  "plate",
+  "portion",
+  "dish",
+  "bowl",
+  "platter",
+  "glass",
+  "shot",
+  "bottle",
+  "jug",
+  "can",
+  "pcs",
+] as const;
+export type MenuUnit = (typeof MENU_UNITS)[number];
+
+/** The units a raw material is bought, stored and written into a recipe in. */
+export const KITCHEN_UNITS = [
+  "kg",
+  "g",
+  "litre",
+  "ml",
+  "pcs",
+  "crate",
+  "sack",
+  "bunch",
+  "tray",
+  "bag",
+] as const;
+export type KitchenUnit = (typeof KITCHEN_UNITS)[number];
+
+/**
+ * What a row is *for* in a kitchen shop.
+ *
+ * `menu` is what the till sells (a plate, a bottle). `ingredient` is raw stock
+ * that is never sold on its own: 5 kg of chicken goes into a grilled chicken,
+ * and if it appeared on the till a waiter would charge a customer for a kilo of
+ * raw meat. Absent means `menu`, so every product written before this field
+ * existed keeps selling exactly as it did.
+ */
+export const PRODUCT_ROLES = ["menu", "ingredient"] as const;
+export type ProductRole = (typeof PRODUCT_ROLES)[number];
+
+/**
+ * One choice a guest may make on a dish — the side, the drink, the upgrade.
+ *
+ * `price_ugx` is an **extra**, not a price: Matooke at 0 changes nothing, Chips
+ * at 2 000 adds two thousand to the plate. The till adds the chosen extras to
+ * the dish's own price, so a price rise on the plate moves the whole combination.
+ */
+export type ChoiceOption = {
+  id: string;
+  name: string;
+  price_ugx: number;
+};
+
+/**
+ * A group of choices on one dish — "Choose your side", "Choose up to 2".
+ *
+ * `min_select`/`max_select` are what makes the group a rule rather than a menu:
+ * 0 means the guest may skip it, 1 means exactly one is required, 2 caps a
+ * "pick two" plate. A group with no options is not saved.
+ */
+export type ChoiceGroup = {
+  id: string;
+  title: string;
+  min_select: number;
+  max_select: number;
+  options: ChoiceOption[];
+};
 
 /** Uganda VAT treatment: standard 18%, zero-rated (exports), or exempt. */
 export type VatClass = "standard" | "zero_rated" | "exempt";
@@ -532,6 +633,22 @@ export type Product = SyncColumns & {
    * owner hides what should not be public.
    */
   show_on_qr_menu?: boolean;
+  /**
+   * Menu item or raw material. Absent = `menu`, because everything that existed
+   * before the kitchen split was something the till had to be able to sell.
+   */
+  role?: ProductRole;
+  /**
+   * The kitchen has run out of it — one tap on the dish, no recipe required.
+   * A sold-out dish stays in the catalogue and on the menu, greyed, until the
+   * owner turns it back on; deleting it would take its sales history with it.
+   */
+  sold_out?: boolean;
+  /**
+   * The choices a guest makes on this dish. Empty or absent = tapping the tile
+   * adds it straight to the cart, which is the fast path a bar needs.
+   */
+  choice_groups?: ChoiceGroup[];
   /** One line under the name on the menu — "served with chapati". */
   menu_description?: string | null;
   /** Optional photo for the public menu; falls back to the product's emoji. */
@@ -697,6 +814,12 @@ export type SaleItem = SyncColumns & {
   base_unit_multiplier: number;
   /** quantity × multiplier: the shelf movement, in base units. */
   base_qty: number;
+  /**
+   * What the guest chose on the dish — "Chips (+UGX 2,000)", "No onions". Frozen
+   * on the line, not read back from the product: the kitchen must still see what
+   * was ordered after the menu changes on Monday.
+   */
+  modifiers?: string[];
   unit_price: number;
   unit_cost: number;
   discount: number;
