@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
+import { Banknote, Building2, Minus, Plus, ShoppingBag, Smartphone, Trash2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n/provider";
 import { ugx, ugxPlain } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,7 @@ import {
   shortUnitLabel,
   type CartLine,
 } from "@/lib/pos/cart";
+import type { PaymentMethod } from "@/lib/domain";
 import type { PosProduct } from "./use-pos-data";
 
 export type { CartLine } from "@/lib/pos/cart";
@@ -25,6 +26,24 @@ const SERVING_CHIP = {
   CHILLED_COUNTER: "serving.shortCold",
   DINE_IN_BAR: "serving.shortBar",
 } as const;
+
+/**
+ * The four rails the invoice offers.
+ *
+ * `credit` is deliberately absent: ebanja is a ledger decision with a customer,
+ * a limit and a signature, not a button beside "cash". It is still reachable in
+ * the checkout sheet, where the customer is named.
+ */
+const TENDER_CHIPS: {
+  method: PaymentMethod;
+  icon: React.ElementType;
+  label: "pay.cashShort" | "pay.mtnShort" | "pay.airtelShort" | "pos.methodCard";
+}[] = [
+  { method: "cash", icon: Banknote, label: "pay.cashShort" },
+  { method: "mtn_momo", icon: Smartphone, label: "pay.mtnShort" },
+  { method: "airtel_money", icon: Smartphone, label: "pay.airtelShort" },
+  { method: "bank_transfer", icon: Building2, label: "pos.methodCard" },
+];
 
 export function CartPanel({
   lines,
@@ -39,6 +58,8 @@ export function CartPanel({
   discount = 0,
   onDiscount,
   onRemoveDiscount,
+  method = null,
+  onMethod,
 }: {
   lines: CartLine<PosProduct>[];
   onInc: (key: string) => void;
@@ -55,6 +76,13 @@ export function CartPanel({
   /** Opens the discount sheet. Absent when the role cannot discount at all. */
   onDiscount?: () => void;
   onRemoveDiscount?: () => void;
+  /**
+   * The tender the cashier is about to take. Chosen on the invoice so the
+   * checkout sheet opens on that rail instead of asking again — and null on a
+   * retail till, which has no method chips until the checkout sheet.
+   */
+  method?: PaymentMethod | null;
+  onMethod?: (method: PaymentMethod) => void;
 }) {
   const { t } = useI18n();
   const totals = cartTotals(lines, discount);
@@ -87,9 +115,18 @@ export function CartPanel({
             const overStock = line.product.track_stock && lineBaseQty(line) > line.product.base_stock;
             return (
               <li key={line.key} className="flex items-center gap-2 py-2 first:pt-0">
-                <span className="text-[17px] leading-none" aria-hidden>
-                  {line.product.emoji ?? "📦"}
-                </span>
+                {line.product.menu_photo_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={line.product.menu_photo_url}
+                    alt=""
+                    className="size-9 shrink-0 rounded-md object-cover"
+                  />
+                ) : (
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-[16px] leading-none" aria-hidden>
+                    {line.product.emoji ?? "📦"}
+                  </span>
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[12.5px] font-semibold leading-tight">
                     {line.product.name}
@@ -181,10 +218,16 @@ export function CartPanel({
       )}
 
       <div className={cn("space-y-2", !footerOnly && "border-t pt-2.5")}>
-        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-          <span>
-            {t("common.subtotal")} · {t("pos.cartLines", { count: totals.count })}
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+            {t("pos.paymentSummary")}
           </span>
+          <span className="text-[10px] font-semibold text-muted-foreground">
+            {t("pos.cartLines", { count: totals.count })}
+          </span>
+        </div>
+        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+          <span>{t("common.subtotal")}</span>
           <span className="tabular">{ugx(totals.subtotal)}</span>
         </div>
         {onDiscount && (
@@ -233,13 +276,43 @@ export function CartPanel({
         </div>
         <div className="flex items-baseline justify-between border-t pt-2">
           <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-            {t("common.total")}
+            {t("pos.totalPayment")}
           </span>
           <span className="font-display text-[20px] font-bold leading-none tabular">{ugx(totals.total)}</span>
         </div>
 
+        {/* The four rails a counter actually takes. Picking one here means the
+            checkout sheet opens on it with the exact amount already filled in. */}
+        {onMethod ? (
+          <div>
+            <p className="mb-1 text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
+              {t("pos.method")}
+            </p>
+            <div className="grid grid-cols-4 gap-1" role="group" aria-label={t("pos.method")}>
+              {TENDER_CHIPS.map(({ method: rail, icon: Icon, label }) => (
+                <button
+                  key={rail}
+                  type="button"
+                  onClick={() => onMethod(rail)}
+                  aria-pressed={method === rail}
+                  title={t(label)}
+                  className={cn(
+                    "flex h-10 flex-col items-center justify-center gap-0.5 rounded-md border text-[8.5px] font-bold uppercase tracking-wide transition-colors",
+                    method === rail
+                      ? "border-brand bg-brand-soft text-brand-ink"
+                      : "border-border bg-card text-muted-foreground hover:border-brand/40 hover:text-foreground",
+                  )}
+                >
+                  <Icon className="size-3.5" aria-hidden />
+                  <span className="truncate px-0.5">{t(label)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
         <Button onClick={onCharge} size="lg" className="w-full" disabled={lines.length === 0}>
-          {t("pos.charge", { amount: ugx(totals.total) })}
+          {onMethod ? t("pos.completeSale") : t("pos.charge", { amount: ugx(totals.total) })}
         </Button>
         <button
           type="button"

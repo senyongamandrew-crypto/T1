@@ -373,9 +373,12 @@ function MenuView({
   const { t } = useI18n();
 
   const categories = React.useMemo(() => {
-    const seen = new Map<string, string>();
-    payload.items.forEach((item) => seen.set(item.category_id ?? "menu", item.category_name));
-    return [...seen].map(([id, name]) => ({ id, name }));
+    const seen = new Map<string, { name: string; emoji: string | null }>();
+    payload.items.forEach((item) => {
+      const key = item.category_id ?? "menu";
+      if (!seen.has(key)) seen.set(key, { name: item.category_name, emoji: item.emoji });
+    });
+    return [...seen].map(([id, row]) => ({ id, name: row.name, emoji: row.emoji }));
   }, [payload.items]);
 
   const needle = query.trim().toLowerCase();
@@ -463,24 +466,37 @@ function MenuView({
         </div>
         {categories.length > 1 && (
           <div className="mt-2 flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
-            {categories.map((category) => (
-              <button
-                key={category.id}
-                type="button"
-                onClick={() => {
-                  setActiveCategory(category.id);
-                  document.getElementById(`cat-${category.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-                }}
-                className={cn(
-                  "shrink-0 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition-colors",
-                  activeCategory === category.id
-                    ? "border-brand bg-brand/10 text-brand"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {category.name}
-              </button>
-            ))}
+            {categories.map((category) => {
+              const active = activeCategory === category.id;
+              return (
+                <button
+                  key={category.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveCategory(category.id);
+                    document.getElementById(`cat-${category.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }}
+                  aria-pressed={active}
+                  className={cn(
+                    "flex h-9 shrink-0 items-center gap-1.5 rounded-lg border pl-1 pr-2.5 text-[11.5px] font-semibold transition-colors",
+                    active
+                      ? "border-brand bg-brand text-brand-foreground shadow-sm"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "flex size-6 items-center justify-center rounded-md text-[13px]",
+                      active ? "bg-white/20" : "bg-muted",
+                    )}
+                  >
+                    {category.emoji ?? "🍴"}
+                  </span>
+                  {category.name}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
@@ -494,48 +510,16 @@ function MenuView({
         <div className="px-4">
           {groups.map((group) => (
             <section key={group.id} id={`cat-${group.id}`} className="scroll-mt-28 pt-4">
-              <h2 className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">{group.name}</h2>
-              <ul className="mt-1.5 divide-y">
-                {group.items.map((item) => {
-                  const asks = choiceGroupsOf(item).length > 0;
-                  return (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        disabled={!item.available}
-                        onClick={() => onPick(item)}
-                        className={cn(
-                          "flex w-full items-start gap-3 py-2.5 text-left",
-                          !item.available && "opacity-60",
-                        )}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[13px] font-semibold">{item.name}</span>
-                            {!item.available && (
-                              <Badge variant="muted" size="sm">{t("pub.menu.out")}</Badge>
-                            )}
-                            {item.is_service && (
-                              <Badge variant="info" size="sm">{t("pub.menu.service")}</Badge>
-                            )}
-                            {asks && item.available && (
-                              <span className="rounded bg-brand/10 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide text-brand">
-                                {t("pub.order.choose")}
-                              </span>
-                            )}
-                          </div>
-                          {item.description && (
-                            <p className="mt-0.5 text-[11.5px] leading-snug text-muted-foreground">{item.description}</p>
-                          )}
-                        </div>
-                        <div className="shrink-0 text-right text-[12.5px] font-bold tabular-nums">
-                          {ugxPlain(item.price)}
-                        </div>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+              <h2 className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+                {group.items[0]?.emoji ? <span aria-hidden>{group.items[0].emoji}</span> : null}
+                {group.name}
+                <span className="rounded bg-muted px-1 text-[9px] font-bold tabular">{group.items.length}</span>
+              </h2>
+              <div className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+                {group.items.map((item) => (
+                  <DishCard key={item.id} item={item} onPick={onPick} />
+                ))}
+              </div>
             </section>
           ))}
         </div>
@@ -564,6 +548,72 @@ function MenuView({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * One dish on the guest's menu.
+ *
+ * Photo first, because that is how people order on a phone: the picture, the
+ * name over two lines, the price, one button. A dish that has finished keeps its
+ * place and says so — hiding it would make the menu flicker under a guest's
+ * thumb, and a sold-out badge is information, not an embarrassment.
+ */
+function DishCard({ item, onPick }: { item: PublicMenuItem; onPick: (item: PublicMenuItem) => void }) {
+  const { t } = useI18n();
+  const asks = choiceGroupsOf(item).length > 0;
+
+  return (
+    <article className="flex flex-col overflow-hidden rounded-xl border bg-card shadow-sm">
+      <div className="relative aspect-[4/3] w-full overflow-hidden bg-muted">
+        {item.photo_url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={item.photo_url}
+            alt=""
+            loading="lazy"
+            className={cn("size-full object-cover", !item.available && "grayscale")}
+          />
+        ) : (
+          <span className="flex size-full items-center justify-center text-[32px] leading-none" aria-hidden>
+            {item.emoji ?? "🍽️"}
+          </span>
+        )}
+        {!item.available ? (
+          <span className="absolute left-2 top-2 rounded-md bg-card/95 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-destructive shadow-sm">
+            {t("pub.menu.out")}
+          </span>
+        ) : item.is_service ? (
+          <span className="absolute left-2 top-2 rounded-md bg-card/95 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-brand shadow-sm">
+            {t("pub.menu.service")}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="flex flex-1 flex-col gap-1 p-2.5">
+        <h3 className="line-clamp-2 min-h-[2.5em] text-[12.5px] font-semibold leading-tight">{item.name}</h3>
+        {item.description ? (
+          <p className="line-clamp-1 text-[10px] leading-snug text-muted-foreground">{item.description}</p>
+        ) : null}
+        <div className="mt-auto pt-0.5 font-display text-[15px] font-bold tabular">{ugxPlain(item.price)}</div>
+        <Button
+          size="sm"
+          variant={item.available ? "default" : "outline"}
+          disabled={!item.available}
+          onClick={() => onPick(item)}
+          className="mt-1.5 w-full gap-1.5"
+        >
+          {!item.available ? (
+            t("pub.menu.out")
+          ) : (
+            <>
+              <Plus className="size-3.5" aria-hidden />
+              {asks ? t("pub.order.choose") : t("pub.order.add")}
+            </>
+          )}
+        </Button>
+      </div>
+    </article>
   );
 }
 

@@ -109,12 +109,39 @@ per raw material, with `reference_type: "sale"` and the sale id. Consequences:
   and the dish stays available until the kitchen marks it **Sold Out** in one
   tap. A `sold_out` dish is unavailable at the till *and* on the guest menu.
 
+## 4a. The menu is a card grid, not a list
+
+The till (`features/pos/product-grid.tsx`, `MenuCard`) and the guest's page
+(`features/marketing/public-menu-screen.tsx`, `DishCard`) render the same four
+things in the same order: **picture** (`menu_photo_url` / `photo_url`, or the
+dish's own emoji when nobody has uploaded one), the **full name over two lines**,
+the price in UGX with a `Sold out` badge when the kitchen has finished, and a
+single full-width **Add / Order** button. Two columns on a phone, three or four
+on a tablet. A dish with accompaniments opens the picker from that button; a dish
+without one goes straight into the invoice.
+
+Category chips carry the section's own emoji, so the strip is scannable before
+anybody reads a word. Buying cost, margin and the SKU never appear on this
+screen — they belong to Stock Control, not to the person taking an order.
+
+## 4b. The invoice, on both widths
+
+Wide: a sticky right-hand **Invoice** (`cart-panel.tsx`) with the lines, the
+payment summary (subtotal, discount, total) and the four tender chips; choosing
+one opens the checkout sheet on that rail with the amount already filled.
+Narrow: the same component inside a sheet, opened by the sticky
+`View order · N items · UGX total` bar.
+
 ## 5. Why the badges moved
 
 `LOW STOCK` and `SOLD OUT` used to sit beside the name and squeeze it to one
-letter on a narrow phone. They now sit on the secondary line with the SKU and
-the quantity, so the name owns the full width — a dish called "Grilled Chicken
-with Matooke and Groundnut Sauce" is readable in the list it is managed from.
+letter on a narrow phone. A stock card is now three horizontal rows: **name over
+the full width** with one state badge at its end (`Sold out`, `Out of stock`,
+`Low stock`, `Available`), a **metadata line** (SKU, on hand, buying, selling,
+margin, reorder, expiry, bin) and an **action row** of evenly spaced buttons
+(`Sold out / Back on`, `Edit`, `Receive stock`, `Open as tester`, `Write off`) —
+so the buttons can never squeeze a dish called "Grilled Chicken with Matooke and
+Groundnut Sauce" into three initials.
 
 ## 6. Front door vs back door: the profit statement
 

@@ -1,11 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { Mic, Search, ScanLine, X } from "lucide-react";
+import { LayoutGrid, Mic, Plus, Search, ScanLine, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n/provider";
 import { useFeature } from "@/lib/hooks/use-features";
 import { ugxPlain } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import type { Category, ProductSellingUnit, ServingCondition } from "@/types/domain";
 import { activeServingPrices } from "@/lib/pos/serving";
 import { shortUnitLabel } from "@/lib/pos/cart";
@@ -105,8 +106,8 @@ export function ProductBrowser({
           <input
             value={query}
             onChange={(e) => onQuery(e.target.value)}
-            placeholder={t("pos.search")}
-            aria-label={t("pos.search")}
+            placeholder={grouped ? t("pos.searchMenu") : t("pos.search")}
+            aria-label={grouped ? t("pos.searchMenu") : t("pos.search")}
             className="h-12 w-full rounded-md border border-input bg-card pl-8 pr-9 text-[14px] font-medium tabular placeholder:font-normal placeholder:text-muted-foreground/70 focus-visible:border-foreground/50 focus-visible:outline-none"
           />
           {query && (
@@ -142,12 +143,11 @@ export function ProductBrowser({
 
       {/* categories ------------------------------------------------------- */}
       <div className="-mx-0.5 flex gap-1.5 overflow-x-auto px-0.5 pb-0.5 no-scrollbar">
-        <Chip active={category === null} onClick={() => onCategory(null)}>
+        <Chip active={category === null} onClick={() => onCategory(null)} thumb={null}>
           {t("pos.all")}
         </Chip>
         {categories.map((c) => (
-          <Chip key={c.id} active={category === c.id} onClick={() => onCategory(c.id)}>
-            <span className="mr-1">{c.emoji}</span>
+          <Chip key={c.id} active={category === c.id} onClick={() => onCategory(c.id)} thumb={c.emoji ?? "🍴"}>
             {c.name}
           </Chip>
         ))}
@@ -166,17 +166,26 @@ export function ProductBrowser({
                 </span>
               </h3>
             ) : null}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
-              {group.items.map((p) => (
-                <ProductTile
-                  key={p.id}
-                  product={p}
-                  packOn={packOn}
-                  servingOn={servingOn}
-                  shelvesOn={shelvesOn}
-                  onPick={onPick}
-                />
-              ))}
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+              {group.items.map((p) =>
+                grouped ? (
+                  <MenuCard
+                    key={p.id}
+                    product={p}
+                    servingOn={servingOn}
+                    onPick={onPick}
+                  />
+                ) : (
+                  <ProductTile
+                    key={p.id}
+                    product={p}
+                    packOn={packOn}
+                    servingOn={servingOn}
+                    shelvesOn={shelvesOn}
+                    onPick={onPick}
+                  />
+                ),
+              )}
             </div>
           </section>
         ))}
@@ -190,28 +199,173 @@ export function ProductBrowser({
   );
 }
 
+/** A category chip: the section's own emoji in a small frame, then its name. */
 function Chip({
   active,
   onClick,
+  thumb,
   children,
 }: {
   active: boolean;
   onClick: () => void;
+  /**
+   * The category's own emoji. `null` asks for the neutral grid mark instead —
+   * "All" is not a dish, and a plate emoji on a duka's chip would be a lie.
+   */
+  thumb?: string | null;
   children: React.ReactNode;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       className={cn(
-        "inline-flex h-9 shrink-0 items-center rounded-md border px-3 text-[11.5px] font-semibold transition-colors",
+        "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border pl-1 pr-3 text-[11.5px] font-semibold transition-colors",
         active
-          ? "border-brand bg-brand text-brand-foreground"
-          : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
+          ? "border-brand bg-brand text-brand-foreground shadow-sm"
+          : "border-border bg-card text-muted-foreground hover:border-brand/40 hover:text-foreground",
       )}
     >
+      {thumb === null ? (
+        <span
+          aria-hidden
+          className={cn(
+            "flex size-7 items-center justify-center rounded-md",
+            active ? "bg-white/20" : "bg-muted",
+          )}
+        >
+          <LayoutGrid className="size-3.5" />
+        </span>
+      ) : (
+        <span
+          aria-hidden
+          className={cn(
+            "flex size-7 items-center justify-center rounded-md text-[14px]",
+            active ? "bg-white/20" : "bg-muted",
+          )}
+        >
+          {thumb}
+        </span>
+      )}
       {children}
     </button>
+  );
+}
+
+/**
+ * One dish on a menu grid.
+ *
+ * The card is the menu, so it carries exactly what a guest or a waiter looks for
+ * and nothing the shop keeps to itself: a picture, the **full name over two
+ * lines**, the price the customer pays, whether it can be ordered, and one
+ * button. Buying cost, margin and the SKU stay in Stock Control — a waiter
+ * holding the phone to a table is not the person the shop buys from.
+ *
+ * A dish with accompaniments opens the side picker from that button; a dish
+ * without one goes straight into the invoice.
+ */
+function MenuCard({
+  product: p,
+  servingOn,
+  onPick,
+}: {
+  product: PosProduct;
+  servingOn: boolean;
+  onPick: (p: PosProduct, unit: ProductSellingUnit | null, serving?: ServingCondition | null) => void;
+}) {
+  const { t } = useI18n();
+  const soldOut = Boolean(p.sold_out);
+  const out = soldOut || (p.track_stock && p.stock <= 0);
+  const servings = servingOn ? activeServingPrices(p) : [];
+  const asks = hasChoices(p);
+  const price = p.sell_unit?.retail_price ?? p.sell_price;
+
+  return (
+    <article
+      className={cn(
+        "group flex flex-col overflow-hidden rounded-xl border bg-card transition-shadow",
+        out ? "opacity-70" : "hover:border-brand/40 hover:shadow-raised",
+      )}
+    >
+      {/* the picture: a photo when the owner uploaded one, the dish's own emoji
+          when they did not — never an empty grey box */}
+      <div className="relative aspect-[4/3] w-full overflow-hidden bg-muted">
+        {p.menu_photo_url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={p.menu_photo_url}
+            alt=""
+            loading="lazy"
+            className={cn("size-full object-cover transition-transform duration-300", out ? "grayscale" : "group-hover:scale-[1.03]")}
+          />
+        ) : (
+          <span className="flex size-full items-center justify-center text-[34px] leading-none" aria-hidden>
+            {p.emoji ?? "🍽️"}
+          </span>
+        )}
+        {soldOut ? (
+          <span className="absolute left-2 top-2 rounded-md bg-card/95 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-destructive shadow-sm">
+            {t("pos.soldOut")}
+          </span>
+        ) : p.track_stock && p.stock <= 0 ? (
+          <span className="absolute left-2 top-2 rounded-md bg-card/95 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-destructive shadow-sm">
+            {t("pos.outOfStock")}
+          </span>
+        ) : p.track_stock && p.stock <= p.reorder ? (
+          <span className="absolute left-2 top-2 rounded-md bg-card/95 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-warning shadow-sm">
+            {t("pos.lowStock")}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="flex flex-1 flex-col gap-1 p-2.5">
+        <h3 className="line-clamp-2 min-h-[2.5em] text-[12.5px] font-semibold leading-tight">{p.name}</h3>
+        {p.menu_description ? (
+          <p className="line-clamp-1 text-[10px] leading-snug text-muted-foreground">{p.menu_description}</p>
+        ) : null}
+        <div className="mt-auto flex items-baseline gap-1 pt-0.5">
+          <span className="font-display text-[15px] font-bold tabular">{ugxPlain(price)}</span>
+          <span className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
+            {p.sell_unit ? shortUnitLabel(p.sell_unit) : t("pos.each")}
+          </span>
+        </div>
+
+        {servings.length > 0 && !out ? (
+          <div className="flex flex-wrap gap-1">
+            {servings.map((tier) => (
+              <button
+                key={tier.condition}
+                type="button"
+                onClick={() => onPick(p, null, tier.condition)}
+                title={`${t(SERVING_CHIP[tier.condition])} · ${ugxPlain(tier.price_ugx)}`}
+                className="inline-flex h-6 items-center rounded border border-border px-1.5 text-[9px] font-bold tabular text-muted-foreground transition-colors hover:border-brand/40 hover:text-foreground"
+              >
+                {t(SERVING_CHIP[tier.condition])}
+                <span className="ml-1 opacity-70">{ugxPlain(tier.price_ugx)}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        <Button
+          size="sm"
+          variant={out ? "outline" : "default"}
+          disabled={out}
+          onClick={() => onPick(p, p.sell_unit)}
+          className="mt-1.5 w-full gap-1.5"
+        >
+          {out ? (
+            t("pos.unavailable")
+          ) : (
+            <>
+              <Plus className="size-3.5" aria-hidden />
+              {asks ? t("pos.order") : t("pos.add")}
+            </>
+          )}
+        </Button>
+      </div>
+    </article>
   );
 }
 

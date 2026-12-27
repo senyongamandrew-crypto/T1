@@ -702,7 +702,7 @@ function StockRow({
   /** The shelf badge is drawn only for a shop running the shelf map. */
   shelfOn: boolean;
   onEdit: () => void;
-  /** Front-door rows get a one-press "sold out / back on" beside edit. */
+  /** Front-door rows get a one-press "sold out / back on". */
   onToggleAvailable: (() => void) | null;
 }) {
   const { t } = useI18n();
@@ -711,107 +711,100 @@ function StockRow({
   const tone = row.status === "out" ? "danger" : row.status === "low" ? "warning" : "success";
   const expiry = expiringLabel(row, t);
 
+  /**
+   * One badge, the worst true thing.
+   *
+   * A dish the kitchen finished is **Sold out** whatever its shelf says; a
+   * tracked row that is empty is **Out of stock**; below its reorder point it is
+   * **Low stock**; otherwise it is simply available. The badge sits at the end of
+   * the name row so it can never push the name into a two-letter column.
+   */
+  const state = row.product.sold_out
+    ? { label: t("inv.soldOut"), className: "bg-destructive/10 text-destructive" }
+    : row.status === "out"
+      ? { label: t("inv.outTitle"), className: "bg-destructive/10 text-destructive" }
+      : row.status === "low"
+        ? { label: t("inv.lowTitle"), className: "bg-warning/15 text-warning" }
+        : { label: t("dish.available"), className: "bg-success/12 text-success" };
+
   return (
-    <li className="px-3 py-2.5 transition-colors hover:bg-muted/40">
-      <div className="flex items-center gap-2">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-base">
-          {row.product.emoji ?? "📦"}
-        </span>
+    <li className="px-3 py-3">
+      {/* 1 · the name owns the line; the state badge sits at its end ---------- */}
+      <div className="flex items-start gap-2.5">
+        {row.product.menu_photo_url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={row.product.menu_photo_url} alt="" className="size-10 shrink-0 rounded-lg object-cover" />
+        ) : (
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-[18px]" aria-hidden>
+            {row.product.emoji ?? "📦"}
+          </span>
+        )}
 
         <div className="min-w-0 flex-1">
-          {/* The name owns the whole width. A status badge in this line is what
-              squeezed "Posho" into "P…" on a phone: the badge never shrank, so
-              the name did. Every badge now sits on the metadata line below. */}
-          <div className="line-clamp-2 text-[12.5px] font-semibold leading-tight">{row.product.name}</div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[10px] text-muted-foreground">
-            {row.product.sold_out ? (
-              <Badge variant="muted" size="sm">
-                {t("inv.soldOut")}
-              </Badge>
-            ) : null}
-            {row.status !== "ok" && (
-              <Badge variant={row.status === "out" ? "danger" : "warning"} size="sm">
-                {row.status === "out" ? t("inv.outTitle") : t("inv.lowTitle")}
-              </Badge>
-            )}
-            {row.expiry === "expired" && (
-              <Badge variant="danger" size="sm">
-                {t("inv.expired")}
-              </Badge>
-            )}
-            {row.expiry === "soon" && expiry && (
-              <Badge variant="warning" size="sm">
-                {expiry}
-              </Badge>
-            )}
-            {shelfOn ? (
-              <ShelfBadge bin={row.shelf_bin} low={row.shelf_low} title={t("shelf.badgeTitle", { bin: row.shelf_bin ?? "" })} />
-            ) : null}
-            <span className="font-mono text-[9.5px] uppercase">{row.product.sku}</span>
-            <span>·</span>
-            <span>
-              {t("inv.reorderAtPacks", { count: row.reorder_packs, unit: row.display_unit })}
-            </span>
-            {row.cover_days !== null && (
-              <>
-                <span className="hidden sm:inline">·</span>
-                <span className="hidden sm:inline">
-                  {t("inv.daysCover")} {row.cover_days}d
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* desktop money columns */}
-        <div className="hidden items-center gap-2 lg:flex">
-          <div className="w-24 text-right">
-            <p
-              className="text-[11.5px] font-semibold tabular"
-              title={ugxPerUnit(row.avg_cost, row.product.base_unit)}
-            >
-              {costVisible ? ugxPlain(row.avg_cost_pack) : "•••"}
-            </p>
-          </div>
-          <div className="w-24 text-right">
-            <p className="text-[11.5px] font-semibold tabular">{ugxPlain(row.avg_sell_pack)}</p>
-          </div>
-          <div className="w-16 text-right">
-            <p
+          <div className="flex items-start justify-between gap-2">
+            <p className="min-w-0 flex-1 text-[13px] font-semibold leading-snug">{row.product.name}</p>
+            <span
               className={cn(
-                "text-[11.5px] font-bold tabular",
-                !costVisible
-                  ? "text-muted-foreground"
-                  : row.margin >= 20
-                    ? "text-success"
-                    : row.margin >= 10
-                      ? "text-foreground"
-                      : "text-destructive",
+                "shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide",
+                state.className,
               )}
             >
-              {costVisible ? `${row.margin.toFixed(0)}%` : "•••"}
-            </p>
-          </div>
-          <div className="w-28 text-right">
-            {row.expiry_date ? (
-              <>
-                <p className="text-[11px] font-semibold tabular">{fmt.dayShort(row.expiry_date)}</p>
-                <p className="text-[9px] text-muted-foreground">{expiry ?? ""}</p>
-              </>
-            ) : (
-              <p className="text-[10px] text-muted-foreground">{t("inv.noExpiry")}</p>
-            )}
-          </div>
-        </div>
-
-        <div className="w-16 shrink-0 text-right lg:w-20">
-          <div className="flex items-baseline justify-end gap-1">
-            <span className="text-[13px] font-bold tabular">{row.display_qty}</span>
-            <span className="ml-1 text-[9px] uppercase text-muted-foreground">
-              {row.display_unit}
+              {state.label}
             </span>
           </div>
-          <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted">
+
+          {/* 2 · metadata: SKU, what is on hand, what it costs and what it makes */}
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-muted-foreground">
+            <span className="font-mono text-[9.5px] uppercase">{row.product.sku}</span>
+            <span aria-hidden>·</span>
+            <span className="tabular">
+              {row.display_qty} {row.display_unit}
+            </span>
+            <span aria-hidden>·</span>
+            <span title={ugxPerUnit(row.avg_cost, row.product.base_unit)}>
+              {t("inv.buying")}{" "}
+              <b className="tabular text-foreground">{costVisible ? ugxPlain(row.avg_cost_pack) : "•••"}</b>
+            </span>
+            <span aria-hidden>·</span>
+            <span>
+              {t("inv.selling")} <b className="tabular text-foreground">{ugxPlain(row.avg_sell_pack)}</b>
+            </span>
+            <span aria-hidden>·</span>
+            <span>
+              {t("inv.margin")}{" "}
+              <b
+                className={cn(
+                  "tabular",
+                  !costVisible ? "text-muted-foreground" : row.margin >= 20 ? "text-success" : "text-foreground",
+                )}
+              >
+                {costVisible ? `${row.margin.toFixed(0)}%` : "•••"}
+              </b>
+            </span>
+            {row.product.track_stock ? (
+              <>
+                <span className="hidden sm:inline" aria-hidden>·</span>
+                <span className="hidden sm:inline">
+                  {t("inv.reorderAtPacks", { count: row.reorder_packs, unit: row.display_unit })}
+                </span>
+              </>
+            ) : null}
+            {shelfOn ? <ShelfBadge bin={row.shelf_bin} low={row.shelf_low} title={t("shelf.badgeTitle", { bin: row.shelf_bin ?? "" })} /> : null}
+            {row.expiry_date ? (
+              <span className="rounded bg-muted px-1 py-px text-[9.5px] font-semibold">{fmt.dayShort(row.expiry_date)}</span>
+            ) : null}
+            {row.expiry === "expired" ? (
+              <Badge variant="danger" size="sm">{t("inv.expired")}</Badge>
+            ) : null}
+            {row.cover_days !== null ? (
+              <span className="hidden md:inline text-[9.5px]">
+                {t("inv.daysCover")} {row.cover_days}d
+              </span>
+            ) : null}
+          </div>
+
+          {/* how far the shelf is from its reorder point, read at a glance */}
+          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted">
             <div
               className={cn(
                 "h-full rounded-full",
@@ -821,96 +814,63 @@ function StockRow({
             />
           </div>
         </div>
-
-        <div className="flex shrink-0 gap-1">
-          {onToggleAvailable ? (
-            <button
-              type="button"
-              onClick={onToggleAvailable}
-              aria-label={row.product.sold_out ? t("inv.markAvailable") : t("inv.markSoldOut")}
-              title={row.product.sold_out ? t("inv.markAvailable") : t("inv.markSoldOut")}
-              aria-pressed={!row.product.sold_out}
-              className={cn(
-                "flex size-11 items-center justify-center rounded-lg border bg-card transition-colors",
-                row.product.sold_out
-                  ? "border-warning/50 text-warning hover:border-warning"
-                  : "text-muted-foreground hover:border-foreground/30 hover:text-foreground",
-              )}
-            >
-              {row.product.sold_out ? <CircleOff className="size-4" /> : <CircleCheck className="size-4" />}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={onEdit}
-            aria-label={t("prod.editTitle")}
-            title={t("prod.editTitle")}
-            className="flex size-11 items-center justify-center rounded-lg border bg-card text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
-          >
-            <PencilLine className="size-4" />
-          </button>
-          <button
-            type="button"
-            onClick={onRestock}
-            aria-label={t("inv.receive")}
-            title={t("inv.receive")}
-            className="flex size-11 items-center justify-center rounded-lg border bg-card text-muted-foreground transition-colors hover:border-success/40 hover:bg-success/10 hover:text-success"
-          >
-            <PackagePlus className="size-4" />
-          </button>
-          {onTester ? (
-            <button
-              type="button"
-              onClick={onTester}
-              aria-label={t("tester.open")}
-              title={t("tester.open")}
-              className="flex size-11 items-center justify-center rounded-lg border bg-card text-muted-foreground transition-colors hover:border-brand/40 hover:bg-brand-soft hover:text-brand-ink"
-            >
-              <FlaskConical className="size-4" />
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={onWastage}
-            aria-label={t("inv.wastage")}
-            title={t("inv.wastage")}
-            className="flex size-11 items-center justify-center rounded-lg border bg-card text-muted-foreground transition-colors hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
-          >
-            <PackageMinus className="size-4" />
-          </button>
-        </div>
       </div>
 
-      {/* phone: the three numbers the brief asks for, on their own line */}
-      <div className="mt-1.5 flex items-center gap-3 pl-11 text-[10.5px] lg:hidden">
-        <span className="text-muted-foreground">
-          {t("inv.buying")}{" "}
-          <b
-            className="tabular text-foreground"
-            title={ugxPerUnit(row.avg_cost, row.product.base_unit)}
-          >
-            {costVisible ? ugxPlain(row.avg_cost_pack) : "•••"}
-          </b>
-        </span>
-        <span className="text-muted-foreground">
-          {t("inv.selling")} <b className="tabular text-foreground">{ugxPlain(row.avg_sell_pack)}</b>
-        </span>
-        <span className="text-muted-foreground">
-          {t("inv.margin")}{" "}
-          <b
-            className={cn(
-              "tabular",
-              !costVisible ? "text-muted-foreground" : row.margin >= 20 ? "text-success" : "text-foreground",
-            )}
-          >
-            {costVisible ? `${row.margin.toFixed(0)}%` : "•••"}
-          </b>
-        </span>
-        {row.expiry_date && (
-          <span className="ml-auto text-muted-foreground">{fmt.dayShort(row.expiry_date)}</span>
-        )}
+      {/* 3 · actions, evenly spaced under the row — they never squeeze the name */}
+      <div className={cn("mt-2 grid gap-1.5", onTester ? "grid-cols-5" : "grid-cols-4")}>
+        {onToggleAvailable ? (
+          <RowAction
+            onClick={onToggleAvailable}
+            icon={row.product.sold_out ? CircleOff : CircleCheck}
+            label={row.product.sold_out ? t("inv.markAvailable") : t("inv.markSoldOut")}
+            tone={row.product.sold_out ? "warning" : "muted"}
+          />
+        ) : null}
+        <RowAction onClick={onEdit} icon={PencilLine} label={t("prod.editTitle")} />
+        <RowAction onClick={onRestock} icon={PackagePlus} label={t("inv.receive")} tone="success" />
+        {onTester ? (
+          <RowAction onClick={onTester} icon={FlaskConical} label={t("tester.open")} tone="brand" />
+        ) : null}
+        <RowAction onClick={onWastage} icon={PackageMinus} label={t("inv.wastage")} tone="danger" />
       </div>
     </li>
+  );
+}
+
+/** One action under a stock card: a 40px target with the word under the icon. */
+function RowAction({
+  onClick,
+  icon: Icon,
+  label,
+  tone = "muted",
+}: {
+  onClick: () => void;
+  icon: React.ElementType;
+  label: string;
+  tone?: "muted" | "success" | "danger" | "warning" | "brand";
+}) {
+  const toneClass = {
+    muted: "text-muted-foreground hover:border-foreground/30 hover:text-foreground",
+    success: "text-success hover:border-success/40 hover:bg-success/10",
+    danger: "text-destructive hover:border-destructive/40 hover:bg-destructive/10",
+    warning: "text-warning hover:border-warning/50 hover:bg-warning/10",
+    brand: "text-brand-ink hover:border-brand/40 hover:bg-brand-soft",
+  }[tone];
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      className={cn(
+        "flex h-9 min-w-0 items-center justify-center gap-1 rounded-lg border bg-card px-1 text-[10px] font-semibold transition-colors",
+        toneClass,
+      )}
+    >
+      <Icon className="size-3.5 shrink-0" aria-hidden />
+      <span className="truncate">{label}</span>
+    </button>
   );
 }
 
