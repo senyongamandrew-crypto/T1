@@ -600,10 +600,12 @@ test("a print job deducts paper and a session settles on the bill", async () => 
 });
 
 test("metered stores are offline, additive and mirrored in Postgres", async () => {
-  const { SCHEMA_VERSION, STORES, STORES_V19, STORES_V20 } = await import("../lib/db/schema.ts");
-  // v20 added the pass, the recipe book, the bays and the pumps; the metered
-  // stores arrived in v19 and every phone that already has them keeps them.
-  assert.equal(SCHEMA_VERSION, 20);
+  const { SCHEMA_VERSION, STORES, STORES_V19, STORES_V20, STORES_V21 } = await import("../lib/db/schema.ts");
+  // v20 added the pass, the recipe book, the bays and the pumps; v21 added the
+  // marketing module. The metered stores arrived in v19 and every phone that
+  // already has them keeps them through both.
+  assert.equal(SCHEMA_VERSION, 21);
+  assert.equal(STORES_V21.metered_services, STORES.metered_services);
   assert.ok(STORES.metered_services.includes("branch_id"));
   assert.ok(STORES.timed_sessions.includes("status"));
   assert.equal(STORES_V20.metered_services, STORES.metered_services);

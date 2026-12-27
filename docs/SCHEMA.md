@@ -303,6 +303,37 @@ The policy behind the schema — why a stock clerk exists, how the lockout is
 counted, and which permissions a manager may approve with a PIN — is in
 [`RBAC.md`](./RBAC.md).
 
+### Marketing — QR menu, rewards and SMS (Dexie v21)
+
+The online add-on. Five stores, all additive, none of them on the till's path:
+
+| Store | Holds | Key indexes |
+| --- | --- | --- |
+| `qr_stations` | a code per counter, table, chair, bay or room — `code`, `kind`, `scan_count` | `[business_id+code]`, `[branch_id+is_active]` |
+| `reward_redemptions` | one welcome reward: `code` (`HAX4K9`), `status` (`ACTIVE / REDEEMED / EXPIRED`), `issued_at`, `expires_at`, `redeemed_by`, `shift_id`, `station_code` | `[business_id+code]`, `[business_id+status]`, `[customer_id+issued_at]` |
+| `sms_campaigns` | the copy, the audience, `status` (`DRAFT / SCHEDULED / SENT / BLOCKED`), `recipients`, `segments`, `credits`, `blocked_reason` | `[business_id+status]` |
+| `sms_messages` | one row per handset: phone, body, `status`, provider reference or error | `[campaign_id]`, `[business_id+status]` |
+| `public_menus` | the published snapshot: `slug`, `payload` (`PublicMenuPayload`, version 1), `published_at`, `item_count` | `[slug]` |
+
+`customers` gains six optional columns — `email`, `dob_month_day` (`MM-DD`, no
+year), `source` (`QR_SCAN / TILL_CREDIT / MANUAL_ENTRY`), `sms_opt_in`,
+`opt_out_at`, `visit_count`, `total_spent`, `tags` — and `products` gains three:
+`show_on_qr_menu`, `menu_description`, `menu_photo_url`. Absent is the same as
+visible, so a shop that turns the module on sees its real menu rather than a
+blank one.
+
+`businesses.settings.marketing` holds `enabled`, `slug`, `reward_label`,
+`reward_expiry_days`, `sms_sender_id`, `sms_credits_balance`, `quiet_hours` and
+`auto_publish`.
+
+Mirrored into IndexedDB as Dexie **v21**; `STORES_V20` is frozen so a phone on
+v20 upgrades exactly once and never sees the marketing stores a version early.
+Rewards, customers and sent messages survive a drop back to Starter: a code the
+shop promised a customer is not the plan's to withdraw.
+
+The behaviour — the gate, the one-reward-per-phone rule, the segment arithmetic
+and the opt-out — is in [`CRM.md`](./CRM.md).
+
 ### Platform governance — `0010_platform.sql`
 
 The second half of the product. No merchant table is altered; these five are

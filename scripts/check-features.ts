@@ -1097,8 +1097,10 @@ section("The pass, the recipe book, the bays and the pumps are engines");
     ),
   );
   ok(
-    "the schema is at v20 and the upgrade names it",
-    /SCHEMA_VERSION = 20/.test(schema) && /this\.version\(20\)\.stores\(STORES_V20\)/.test(index),
+    "the schema is at v21 and the upgrade names it",
+    /SCHEMA_VERSION = 21/.test(schema) &&
+      /this\.version\(20\)\.stores\(STORES_V20\)/.test(index) &&
+      /this\.version\(21\)\.stores\(STORES_V21\)/.test(index),
   );
   ok(
     "they all sync",
@@ -1377,7 +1379,8 @@ section("A page and a minute are priced by a list, and the clock is derived");
       /metered_services!: Table/.test(index) &&
       /timed_sessions!: Table/.test(index) &&
       /export const STORES_V19: Record<string, string \| null> = Object\.fromEntries\(/.test(schema) &&
-      /export const STORES_V20 = \{ \.\.\.STORES \} as Record<string, string \| null>/.test(schema) &&
+      /export const STORES_V20: Record<string, string \| null> = Object\.fromEntries\(/.test(schema) &&
+      /export const STORES_V21 = \{ \.\.\.STORES \} as Record<string, string \| null>/.test(schema) &&
       /store !== "metered_services"/.test(schema),
   );
   ok(

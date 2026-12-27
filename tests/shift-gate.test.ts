@@ -278,7 +278,7 @@ test("demo mode boots into a clean default shop, once per load", async () => {
   const { getDb } = await import("../lib/db/index.ts");
 
   assert.equal(seed.FRESH_START_ON_LOAD, true, "demo mode is the current build's contract");
-  assert.equal(seed.SEED_VERSION, 15, "the owner's passkey change is a dataset bump");
+  assert.equal(seed.SEED_VERSION, 16, "the marketing dataset is the current bump");
 
   const db = getDb();
   await seed.seedDatabase(true);

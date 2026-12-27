@@ -39,6 +39,7 @@ import type {
   StockMovement,
   Supplier,
 } from "@/types/domain";
+import { republishIfAuto } from "./marketing";
 import type { InventoryCtx } from "./inventory";
 
 export type CatalogErrorCode =
@@ -755,6 +756,11 @@ export async function saveProduct(input: SaveProductInput): Promise<SaveProductR
       }
     },
   );
+
+  // A price, a name or a "Show on QR menu" tick that changed here must reach the
+  // customer's phone, or the menu is a lie the next scan discovers. Silent and
+  // forgiving on purpose: a shop without the marketing module never notices.
+  void republishIfAuto(ctx);
 
   return { productId, units: rows, openingBatchId: openingBatch?.id ?? null };
 }

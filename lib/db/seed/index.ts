@@ -5,7 +5,7 @@ import { getDb, getMeta, setMeta } from "../index";
 import { buildSeed, DEVICE_IDS } from "./build";
 
 /** Bump when the demo dataset changes shape so returning devices re-seed. */
-export const SEED_VERSION = 15;
+export const SEED_VERSION = 16;
 
 /**
  * Demo mode: open the app on a clean, default shop every time.
@@ -160,6 +160,13 @@ export async function seedDatabase(force = false): Promise<{ seeded: boolean }> 
       await db.business_subscriptions.bulkPut(bundle.business_subscriptions);
       await db.subscription_payments.bulkPut(bundle.subscription_payments);
       await db.system_health_logs.bulkPut(bundle.system_health_logs);
+      // v21 — the marketing module's demo rows, written in the same transaction so
+      // a half-seeded shop cannot show a QR code with no menu behind it.
+      await db.qr_stations.bulkPut(bundle.qr_stations);
+      await db.reward_redemptions.bulkPut(bundle.reward_redemptions);
+      await db.sms_campaigns.bulkPut(bundle.sms_campaigns);
+      await db.sms_messages.bulkPut(bundle.sms_messages);
+      await db.public_menus.bulkPut(bundle.public_menus);
     },
   );
 

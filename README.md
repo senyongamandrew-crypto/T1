@@ -470,6 +470,17 @@ button; the approval names both people. The trail is append-only on the phone an
 in Postgres. The matrix, the lockout maths, the optional shared-device switch and
 the demo PINs are in [`docs/RBAC.md`](./docs/RBAC.md).
 
+**CRM & Marketing** is the online half, and the only part of Hax a customer
+touches: a QR code per table, chair, bay or counter that opens a live menu on the
+customer's own phone; a welcome card that trades a name and a number for a
+one-per-phone reward code; a directory that merges those leads with the credit
+book; and an SMS builder that counts its audience, its segments and its credits
+before it spends anything. It is sold on Growth and Pro, only an owner and a
+manager can open it, and it is fenced so the till, stock, ledgers and shift work
+exactly the same with it switched off and the radio down. The gate, the code
+alphabet, the 160/153 segment maths, the quiet hours and the STOP rule are in
+[`docs/CRM.md`](./CRM.md).
+
 The founder's room is `/control-center` — noindex, unlinked, its own database
 (`hax_control`), its own session, and a gate re-checked on every query: platform
 overview, tenant directory with an audited owner drawer, health feed, the

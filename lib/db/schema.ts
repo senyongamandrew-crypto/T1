@@ -34,7 +34,7 @@ export const DB_NAME = "hax_v1";
  * upgrades one version at a time. The shelf and loyalty columns that ride on
  * `products` and `sales` are optional fields, so no existing store changes shape.
  */
-export const SCHEMA_VERSION = 20;
+export const SCHEMA_VERSION = 21;
 
 /** Dexie store definitions: "primaryKey,index1,index2,[compound+index]" */
 export const STORES = {
@@ -216,6 +216,25 @@ export const STORES = {
     "id, business_id, subscription_id, status, created_at, [business_id+created_at]",
   system_health_logs:
     "log_id, business_id, severity, created_at, resolved_at, [business_id+created_at]",
+  /**
+   * v21: the QR menu, the CRM and the SMS wallet.
+   *
+   * Four stores because they answer four different questions: which codes exist
+   * and where they point (`qr_stations`), which welcome reward is still unspent
+   * (`reward_redemptions`), what was sent and to whom (`sms_campaigns`,
+   * `sms_messages`), and what the public page should show (`public_menus`).
+   *
+   * The reward table is indexed by code — the till types six characters and must
+   * find the row without scanning a shop's history — and by status, because the
+   * campaign guardrail asks "how many unspent rewards are out there?".
+   */
+  qr_stations:
+    "id, business_id, branch_id, code, is_active, [business_id+code], [branch_id+is_active]",
+  reward_redemptions:
+    "id, business_id, branch_id, code, customer_id, status, issued_at, expires_at, [business_id+code], [business_id+status], [customer_id+issued_at]",
+  sms_campaigns: "id, business_id, status, scheduled_at, [business_id+status]",
+  sms_messages: "id, business_id, campaign_id, phone, status, [campaign_id], [business_id+status]",
+  public_menus: "id, business_id, slug, published_at, [business_id], [slug]",
   /** Client-only: seed version, session prefs, last pull cursor. */
   meta: "key",
 } satisfies Record<string, string>;
@@ -450,12 +469,33 @@ export const STORES_V19: Record<string, string | null> = Object.fromEntries(
   Object.entries(STORES).filter(([store]) => !STORES_V20_ONLY.has(store)),
 );
 
+/** The five stores v21 adds, named once so v20 can exclude them. */
+const STORES_V21_ONLY = new Set([
+  "qr_stations",
+  "reward_redemptions",
+  "sms_campaigns",
+  "sms_messages",
+  "public_menus",
+]);
+
 /**
  * v20: the kitchen pass, the recipe book, the service bays and the fuel pumps.
  * Additive — a duka keeps thirteen empty tables, and every switch off hides its
  * screens without touching a slip, a recipe, a bay or a meter already written.
+ *
+ * Frozen once v21 arrived: a v20 phone must not be handed the marketing stores
+ * a version early.
  */
-export const STORES_V20 = { ...STORES } as Record<string, string | null>;
+export const STORES_V20: Record<string, string | null> = Object.fromEntries(
+  Object.entries(STORES).filter(([store]) => !STORES_V21_ONLY.has(store)),
+);
+
+/**
+ * v21: the marketing module. Additive — a shop that never opens it has five
+ * empty tables, and switching it off (or dropping back to the base plan) hides
+ * the screens without deleting a code, a reward or a sent message.
+ */
+export const STORES_V21 = { ...STORES } as Record<string, string | null>;
 
 export function buildStores(db: Dexie) {
   return STORES;

@@ -176,6 +176,12 @@ export const AUDIT_ACTIONS = [
   "approval",
   "staff_change",
   "permission_override",
+  /* Marketing: the menu published, a reward issued and spent, a blast sent. */
+  "menu_published",
+  "reward_issued",
+  "reward_redeemed",
+  "campaign_sent",
+  "sms_opt_out",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -342,6 +348,8 @@ export const PERMISSIONS = [
   "staff.manage",
   "settings.manage",
   "audit.view",
+  /** The QR menu, the customer directory, rewards and SMS campaigns. */
+  "marketing.manage",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -388,6 +396,7 @@ export const PERMISSION_LABELS: Record<Permission, TranslationKey> = {
   "staff.manage": "perm.staff.manage",
   "settings.manage": "perm.settings.manage",
   "audit.view": "perm.audit.view",
+  "marketing.manage": "perm.marketing.manage",
 };
 
 /**
@@ -448,6 +457,11 @@ export const PERMISSION_GROUPS: { key: string; labelKey: TranslationKey; permiss
     labelKey: "perm.group.people",
     permissions: ["customer.create", "staff.manage", "settings.manage", "audit.view"],
   },
+  {
+    key: "marketing",
+    labelKey: "perm.group.marketing",
+    permissions: ["marketing.manage"],
+  },
 ];
 
 /**
@@ -477,6 +491,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     "sale.discount",
     "sale.void",
     "sale.view_history",
+    "marketing.manage",
     "product.create",
     "product.edit",
     "product.price_edit",

@@ -65,6 +65,12 @@ import type {
   SupplierInvoice,
   TaxPosting,
   TaxRule,
+  MarketingSettings,
+  PublicMenu,
+  QrStation,
+  RewardRedemption,
+  SmsCampaign,
+  SmsMessage,
 } from "@/types/domain";
 import {
   DB_NAME,
@@ -86,6 +92,7 @@ import {
   STORES_V18,
   STORES_V19,
   STORES_V20,
+  STORES_V21,
 } from "./schema";
 
 export class HaxDatabase extends Dexie {
@@ -136,6 +143,12 @@ export class HaxDatabase extends Dexie {
   staff_commissions!: Table<StaffCommission, string>;
   payments!: Table<Payment, string>;
   customers!: Table<Customer, string>;
+  /** v21: the marketing module — codes, rewards, blasts, the published menu. */
+  qr_stations!: Table<QrStation, string>;
+  reward_redemptions!: Table<RewardRedemption, string>;
+  sms_campaigns!: Table<SmsCampaign, string>;
+  sms_messages!: Table<SmsMessage, string>;
+  public_menus!: Table<PublicMenu, string>;
   customers_credit_ledger!: Table<CreditEntry, string>;
   expenses!: Table<Expense, string>;
   momo_parsed_messages!: Table<MomoMessage, string>;
@@ -252,6 +265,11 @@ export class HaxDatabase extends Dexie {
     // the fuel pumps. A shop that runs none of them has thirteen empty tables,
     // and switching one off never touches a slip, a recipe, a bay or a meter.
     this.version(20).stores(STORES_V20);
+    // v21 is additive: QR stations, welcome rewards, SMS campaigns and messages,
+    // and the published menu snapshot. A shop on the free plan never writes a
+    // row; a shop that drops back to it keeps every code it already issued,
+    // because a reward a customer was promised is not the plan's to withdraw.
+    this.version(21).stores(STORES_V21);
   }
 }
 
