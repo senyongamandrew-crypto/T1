@@ -21,6 +21,7 @@
  */
 import { getDb } from "./index";
 import { receiveStock, type InventoryCtx, type RestockLine } from "./inventory";
+import { openShiftId } from "./shift";
 import { recordInputTax } from "./tax";
 import { assertCanWrite } from "@/lib/platform/state";
 import { newId } from "@/lib/utils";
@@ -342,6 +343,9 @@ export async function recordSupplierPayment(input: SupplierPaymentInput): Promis
   const at = nowIso();
   const reference = input.reference?.trim().toUpperCase() || null;
   const description = `Supplier payment${invoice.invoice_no ? ` ${invoice.invoice_no}` : ""} — ${invoice.supplier_name}`;
+  // Paying a supplier is money out of a drawer like any other — and a kitchen
+  // supplier invoice is COGS, so it must land in the shift that paid it.
+  const shiftId = await openShiftId(ctx.business_id, ctx.branch_id);
 
   const expense: Expense = {
     id: newId("exp"),
@@ -357,6 +361,7 @@ export async function recordSupplierPayment(input: SupplierPaymentInput): Promis
     spent_at: at,
     receipt_ref: reference,
     is_recurring: false,
+    shift_id: shiftId,
     sync_status: "pending",
     version: 1,
     created_at: at,

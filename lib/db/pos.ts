@@ -13,6 +13,7 @@
  * even on the slowest phone we target.
  */
 import { getDb } from "./index";
+import { openShiftId } from "./shift";
 import { buildTaxPostings, loadTaxRules } from "./tax";
 import { basketPostings, lineTax } from "@/lib/tax/apply";
 import { newId } from "@/lib/utils";
@@ -264,13 +265,6 @@ async function nextReceiptNo(seqKey: string, branchCode: string, branchId: strin
  * ones rung from the till, and a screen that forgets to pass the id must not be
  * able to produce a sale the drawer cannot explain.
  */
-async function openShiftId(businessId: string, branchId: string): Promise<string | null> {
-  const rows = await getDb().shifts.where("branch_id").equals(branchId).toArray();
-  const open = rows
-    .filter((s) => s.business_id === businessId && s.status === "open")
-    .sort((a, b) => b.opened_at.localeCompare(a.opened_at))[0];
-  return open?.id ?? null;
-}
 
 export async function completeSale(input: CheckoutInput): Promise<CompletedSale> {
   const started = typeof performance !== "undefined" ? performance.now() : Date.now();

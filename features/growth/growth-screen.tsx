@@ -23,6 +23,7 @@ import { useGrowthData } from "./use-growth-data";
 import { CapitalTab } from "./capital-tab";
 import { TaxTab } from "./tax-tab";
 import { UssdTab } from "./ussd-tab";
+import { ProfitPanel } from "@/components/shared/profit-panel";
 
 export function GrowthScreen() {
   const { t } = useI18n();
@@ -42,6 +43,8 @@ export function GrowthScreen() {
           {branch?.name} · {t("growth.subtitle")}
         </p>
       </div>
+
+      {data ? <ProfitPanel pnl={data.pnl} /> : null}
 
       {!data ? (
         <div className="space-y-3">

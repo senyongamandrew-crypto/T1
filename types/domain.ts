@@ -521,6 +521,30 @@ export const PRODUCT_ROLES = ["menu", "ingredient"] as const;
 export type ProductRole = (typeof PRODUCT_ROLES)[number];
 
 /**
+ * Which door a row belongs to.
+ *
+ * A restaurant has three kinds of row in one catalogue and they are not
+ * interchangeable — this is the line the whole app reasons about:
+ *
+ *   · `MENU_ITEM` — a prepared dish, a main sauce, a combo. **Front door only.**
+ *     The till sells it, the guest's phone shows it, and its ingredients were
+ *     bought behind the scenes. It is never "received" as a delivery, because a
+ *     plate of grilled chicken does not arrive on a lorry.
+ *   · `BAR_RETAIL_ITEM` — a sealed drink. **Both doors.** The till sells it, the
+ *     guest's phone shows it, and it *is* received, by the crate or the bottle,
+ *     so its shelf count is real.
+ *   · `RAW_INGREDIENT` — meat, rice, oil, charcoal. **Back door only.** It is
+ *     bought, recorded as kitchen COGS and cooked; it can never be rung up or
+ *     shown to a customer, in any state, by any screen.
+ *
+ * Absent on a row means "derive it": `lib/menu/kitchen.ts#itemRoleOf` reads the
+ * legacy `role` plus the unit and stock flags, so every row written before this
+ * field existed lands on the right side of the wall.
+ */
+export const ITEM_ROLES = ["MENU_ITEM", "BAR_RETAIL_ITEM", "RAW_INGREDIENT"] as const;
+export type ItemRole = (typeof ITEM_ROLES)[number];
+
+/**
  * One choice a guest may make on a dish — the side, the drink, the upgrade.
  *
  * `price_ugx` is an **extra**, not a price: Matooke at 0 changes nothing, Chips
@@ -662,6 +686,11 @@ export type Product = SyncColumns & {
    * before the kitchen split was something the till had to be able to sell.
    */
   role?: ProductRole;
+  /**
+   * Which door this row belongs to — see `ItemRole`. Written explicitly by the
+   * item form; absent means "derive from `role` and the selling unit".
+   */
+  item_role?: ItemRole;
   /**
    * The kitchen has run out of it — one tap on the dish, no recipe required.
    * A sold-out dish stays in the catalogue and on the menu, greyed, until the
@@ -967,6 +996,12 @@ export type Expense = SyncColumns & {
   spent_at: string;
   receipt_ref: string | null;
   is_recurring: boolean;
+  /**
+   * The drawer this money left. A kitchen purchase typed in at the store door
+   * and a bill rung at the till meet in the same cash-up — without this, "the
+   * drawer is short" has no kitchen receipts in the list behind it.
+   */
+  shift_id?: string | null;
 };
 
 export type MomoMessage = SyncColumns & {

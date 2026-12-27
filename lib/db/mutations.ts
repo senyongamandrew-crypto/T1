@@ -9,6 +9,7 @@
  * offline ledger stays trustworthy.
  */
 import { getDb } from "./index";
+import { openShiftId } from "./shift";
 import { enqueue } from "./sync";
 import { newId } from "@/lib/utils";
 import { assertCanWrite } from "@/lib/platform/state";
@@ -131,6 +132,8 @@ export async function recordExpense(args: Ctx & {
     spent_at: at,
     receipt_ref: null,
     is_recurring: false,
+    // The drawer this money left, so the cash-up can list it beside the sales.
+    shift_id: await openShiftId(args.business_id, args.branch_id),
     sync_status: "pending",
     version: 1,
     created_at: at,

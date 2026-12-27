@@ -26,6 +26,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { StatCard } from "@/components/shared/stat-card";
+import { ProfitPanel } from "@/components/shared/profit-panel";
 import {
   Dialog,
   DialogContent,
@@ -41,7 +42,7 @@ const QUICK: { category: ExpenseCategory; icon: React.ElementType; en: string; l
   { category: "utilities", icon: Zap, en: "Electricity / Yaka", lg: "Amasannyalaze / Yaka" },
   { category: "airtime_data", icon: Lightbulb, en: "Airtime / Data", lg: "Airtime / Data" },
   { category: "salaries", icon: Users, en: "Staff wages", lg: "Empeera z'abakozi" },
-  { category: "stock_purchase", icon: Package, en: "Stock purchase", lg: "Okugula ebintu" },
+  { category: "stock_purchase", icon: Package, en: "Kitchen / market purchase", lg: "Okugula ebya ffumbiro" },
 ];
 
 const METHODS: PaymentMethod[] = ["cash", "mtn_momo", "airtel_money"];
@@ -77,6 +78,10 @@ export function ExpensesTab({ data }: { data: LedgersData }) {
 
   return (
     <div className="space-y-3">
+      {/* What the front door took and what the back door spent, before the
+          owner starts typing another receipt. */}
+      <ProfitPanel pnl={data.pnl} />
+
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-3">
         <StatCard
           label={t("led.expMonth")}

@@ -8,18 +8,47 @@ a guest for a kilo of chicken or refuses to sell a plate because the shelf count
 of plates is zero. Hax keeps them apart at the top and hides the complicated
 half until the owner asks for it.
 
-## 1. Two sides of Stock Control
+## 1. Three doors, two sides of Stock Control
 
-`/stock` opens on **Menu Items**. A second toggle — **Raw Stock / Ingredients** —
-shows what the kitchen buys, in kitchen units (`kg`, `g`, `L`, `ml`, `sack`,
-`bunch`, `tray`, `crate`). The toggle carries both counts.
+Every row belongs to exactly one class, written on the product as `item_role`
+(`types/domain.ts`) and read through `itemRoleOf()` in `lib/menu/kitchen.ts`:
 
-The rule that matters: **raw stock never reaches the till.** `roleOf()` in
-`lib/menu/kitchen.ts` treats an absent `role` as `"menu"`, so every product
-written before the split still sells; `isMenuProduct()` is the filter used by
-the till (`features/pos/use-pos-data.ts`) and by the published QR menu
-(`lib/marketing/menu.ts`). An ingredient has no selling price at all —
-`validateLadder` accepts a zero price only for `role: "ingredient"`.
+| `item_role` | What it is | Till | QR menu | Receive Stock |
+| --- | --- | --- | --- | --- |
+| `MENU_ITEM` | A prepared dish, a main sauce, a combo | yes | yes | **never** |
+| `BAR_RETAIL_ITEM` | A sealed drink: soda, beer, water | yes | yes | yes, by crate |
+| `RAW_INGREDIENT` | Meat, rice, oil, gas, charcoal | **never** | **never** | yes, in kg/L |
+
+An absent `item_role` is derived: `role: "ingredient"` is raw stock; a stocked
+menu row sold in `bottle`/`can`/`glass`/`shot`/`jug`/`crate` (or one carrying a
+bar price list) is a drink; anything else the till sells is a dish. That is why
+every product written before the split still lands on the right side.
+
+`/stock` opens on **Menu & drinks** — both front-door classes in one list, with
+their selling units and a one-press **Available / Sold out** toggle on every row.
+The second toggle, **Kitchen purchases**, is `RAW_INGREDIENT` only, in kitchen
+units (`kg`, `g`, `L`, `ml`, `sack`, `bunch`, `tray`).
+
+The rule that matters: **raw stock never reaches a customer.** `isFrontDoorItem()`
+is the filter used by the till (`features/pos/use-pos-data.ts`), by the guest
+price path (`lib/orders/guest.ts`) and by the published QR menu
+(`lib/marketing/menu.ts`, which additionally requires `show_on_qr_menu !== false`).
+An ingredient has no selling price at all — `validateLadder` accepts a zero price
+only for `role: "ingredient"`.
+
+## 1a. Receive Stock is a back-door screen
+
+`features/inventory/intake-sheet.tsx` offers only `isReceivableItem()` rows:
+drinks and raw stock. A prepared dish is not a delivery — there is no carton of
+"Chicken plate × 24" on any invoice — so searching a dish name shows
+*"Prepared dish — record its raw ingredients under Kitchen purchases instead, or
+toggle its availability in Menu & drinks"*, and scanning one says the same.
+
+Raw stock skips the package/pieces editor entirely (`receivesInPacks()` is false
+for `RAW_INGREDIENT`): the line is **name, quantity in the unit, and the total
+cost**. A crate of 24 bottles keeps the ladder, because that is how it arrives.
+Either way the money posts as one `stock_purchase` expense — COGS, never
+overhead.
 
 Selling units are words a waiter uses: `Plate`, `Portion`, `Dish`, `Bowl`,
 `Platter`, `Glass`, `Shot`, `Bottle`, `Jug`, `Can`. Buying units are the words a
@@ -87,9 +116,32 @@ letter on a narrow phone. They now sit on the secondary line with the SKU and
 the quantity, so the name owns the full width — a dish called "Grilled Chicken
 with Matooke and Groundnut Sauce" is readable in the list it is managed from.
 
+## 6. Front door vs back door: the profit statement
+
+`lib/ledgers/pnl.ts` computes one statement for a period, from rows in hand:
+
+- **revenue** — completed sales in the window (voided and deleted rows excluded);
+- **COGS** — expenses in the `stock_purchase` category, i.e. raw ingredients and
+  restocked drinks;
+- **gross profit** = revenue − COGS;
+- **running costs** — every other expense category (rent, wages, power,
+  transport, licences, tax);
+- **net profit** = gross profit − running costs.
+
+`components/shared/profit-panel.tsx` draws it with a Today / This week / This
+month switch, in **Ledgers → Expenses** and at the top of **Growth**. Nothing is
+stored or estimated, and nothing divides by a missing recipe cost: a dish with no
+recipe still counts in revenue, so an owner who never builds a BOM sees an honest
+number instead of `0.0000`.
+
 ## Tests
 
-`tests/kitchen.test.ts` pins the four promises: purity of the role filter and
+`tests/front-door.test.ts` pins the doors themselves: the three-way
+classification and its derivation, raw stock refused by every customer-facing
+predicate and by the published page even with the QR switch on, a prepared dish
+refused by Receive Stock, a crate of beer landing as 48 bottles, and the
+acceptance sum — 750,000 sold against 300,000 bought is 450,000 gross, with
+overhead taken off after. `tests/kitchen.test.ts` pins the four other promises: purity of the role filter and
 the choice rules, two combinations staying two cart lines, a sale deducting two
 eggs and one chapati through `completeSale` with the movement pointing at the
 sale, and a recipe-less dish selling while a sold-out one disappears from the

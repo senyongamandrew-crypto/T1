@@ -7,6 +7,7 @@ import { getDb } from "@/lib/db";
 import { computeCapitalScore, offerFor, nextSteps, type CapitalScore, type CreditOffer } from "@/lib/growth/score";
 import { splitSalesByVat, summariseEfris, taxPosition, type EfrisSummary, type TaxPosition, type VatSplit } from "@/lib/growth/tax";
 import { summarisePostings, type TaxSummary } from "@/lib/tax/engine";
+import { computePnl, PNL_PERIODS, type PnlPeriod, type PnlSummary } from "@/lib/ledgers/pnl";
 import type { UssdWorld } from "@/lib/growth/ussd";
 import { buildUssdWorld } from "@/lib/growth/ussd-world";
 import type {
@@ -80,6 +81,8 @@ export type GrowthData = {
   orders: PurchaseOrder[];
   window: GrowthWindow;
   taxWindow: GrowthWindow;
+  /** The same front-door/back-door statement Ledgers shows. */
+  pnl: Record<PnlPeriod, PnlSummary>;
 };
 
 export function useGrowthData(
@@ -195,6 +198,12 @@ export function useGrowthData(
       orders: botOrders,
       window,
       taxWindow: tWindow,
+      pnl: Object.fromEntries(
+        PNL_PERIODS.map((period) => [
+          period,
+          computePnl({ sales: sales as Sale[], expenses: expenses as Expense[], period, now }),
+        ]),
+      ) as Record<PnlPeriod, PnlSummary>,
     };
   }, [branchId, businessId, intlLocale]) ?? null;
 }
