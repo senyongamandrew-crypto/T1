@@ -10,7 +10,7 @@ import {
 import { toast } from "sonner";
 import { useTheme } from "next-themes";
 import { getDb } from "@/lib/db";
-import { FRESH_START_ON_LOAD, resetDemoData } from "@/lib/db/seed";
+import { FRESH_START_ON_LOAD, resetDemoData, SAMPLE_BUSINESS_ID } from "@/lib/db/seed";
 import { useSession } from "@/components/providers/session-provider";
 import { useOutdoor } from "@/components/providers/theme-provider";
 import { useI18n } from "@/lib/i18n/provider";
@@ -410,7 +410,10 @@ export function SettingsScreen() {
         </div>
       </section>
 
-      {/* Demo data -------------------------------------------------------- */}
+      {/* Sample data ------------------------------------------------------
+          Only on the showroom shop. On a real business this card would be a
+          button that deletes the books, which is not a card worth having. */}
+      {FRESH_START_ON_LOAD || business?.id === SAMPLE_BUSINESS_ID ? (
       <section className="hax-card overflow-hidden">
         <div className="flex flex-col gap-2 p-3.5 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -422,7 +425,11 @@ export function SettingsScreen() {
               <p className="mt-1 inline-flex items-center gap-1 rounded-md border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-[10px] font-semibold text-warning">
                 {t("settings.demoModeOn")}
               </p>
-            ) : null}
+            ) : (
+              <p className="mt-1 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                {t("settings.sampleOnly")}
+              </p>
+            )}
           </div>
           <Button
             variant="outline"
@@ -442,6 +449,7 @@ export function SettingsScreen() {
           </Button>
         </div>
       </section>
+      ) : null}
 
       <div className="flex items-center justify-center gap-2 pb-2 text-[10px] text-muted-foreground">
         <Check className="size-3" />

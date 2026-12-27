@@ -19,7 +19,7 @@ import { useOutdoor } from "@/components/providers/theme-provider";
 import { useI18n } from "@/lib/i18n/provider";
 import { ROLE_META, USER_ROLES, type UserRole } from "@/lib/domain";
 import { initialsOf } from "@/lib/utils";
-import { resetDemoData } from "@/lib/db/seed";
+import { resetDemoData, SAMPLE_BUSINESS_ID } from "@/lib/db/seed";
 import { RoleBadge } from "./role-badge";
 
 const ROLE_ICON: Record<UserRole, typeof ShieldCheck> = {
@@ -31,7 +31,10 @@ const ROLE_ICON: Record<UserRole, typeof ShieldCheck> = {
 };
 
 export function UserMenu() {
-  const { staff, role, setRole, ready } = useSession();
+  const { staff, role, setRole, ready, business } = useSession();
+  // The showroom shop's rebuild is only offered while the showroom shop is the
+  // one open. On a real shop it would be a button that deletes the books.
+  const onSampleShop = business?.id === SAMPLE_BUSINESS_ID;
   const { t } = useI18n();
   const { theme, setTheme } = useTheme();
   const { outdoor, setOutdoor } = useOutdoor();
@@ -135,21 +138,26 @@ export function UserMenu() {
             <span className="flex-1">{t("settings.title")}</span>
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={async (e) => {
-            e.preventDefault();
-            setResetting(true);
-            await resetDemoData();
-            setResetting(false);
-            toast.success(t("demo.rebuilt"), {
-              description: t("demo.rebuildDesc"),
-            });
-          }}
-          disabled={resetting}
-        >
-          <RotateCcw />
-          <span className="flex-1">{t("demo.rebuild")}</span>
-        </DropdownMenuItem>
+        {onSampleShop ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={async (e) => {
+                e.preventDefault();
+                setResetting(true);
+                await resetDemoData();
+                setResetting(false);
+                toast.success(t("demo.rebuilt"), {
+                  description: t("demo.rebuildDesc"),
+                });
+              }}
+              disabled={resetting}
+            >
+              <RotateCcw />
+              <span className="flex-1">{t("demo.rebuild")}</span>
+            </DropdownMenuItem>
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

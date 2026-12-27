@@ -29,6 +29,7 @@ import {
   SESSION_META_KEY,
   defaultSession,
   seedIfNeeded,
+  retireSampleShopOnce,
   type DemoSession,
 } from "@/lib/db/seed";
 
@@ -225,6 +226,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     (async () => {
       try {
+        // A demo phone wipes on load and says so. A real install says nothing on
+        // a normal open, and says one line the single time the showroom shop is
+        // removed from a device that had nothing else — that is a change a person
+        // should not have to discover from a missing screen.
+        const retired = await retireSampleShopOnce();
+        if (cancelled) return;
+        if (retired) {
+          toast.success(t("seed.demoRetired"), { description: t("seed.demoRetiredDesc") });
+        }
         const seeded = await seedIfNeeded();
         if (cancelled) return;
         // Demo mode wipes on load, so say it out loud. A silent reset looks like
