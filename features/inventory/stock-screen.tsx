@@ -13,6 +13,8 @@ import * as React from "react";
 import {
   ArrowDownUp,
   Boxes,
+  CircleOff,
+  CircleCheck,
   PackageCheck,
   CalendarClock,
   ClipboardList,
@@ -44,7 +46,8 @@ import { Section } from "@/components/shared/section";
 import { EmptyState } from "@/components/shared/bits";
 import { useInventoryData, type InventoryRow } from "./use-inventory-data";
 import { profileOf } from "@/lib/categories/registry";
-import { roleOf } from "@/lib/menu/kitchen";
+import { isFrontDoorItem, isRawIngredient } from "@/lib/menu/kitchen";
+import { setDishAvailability } from "@/lib/db/menu";
 import { markOrderReceived } from "@/lib/db/inventory";
 import type { PurchaseOrder } from "@/types/domain";
 import { IntakeSheet } from "./intake-sheet";
@@ -145,13 +148,18 @@ export function StockScreen() {
   /** The rows on the side of the kitchen that is showing. */
   const scoped = React.useMemo(() => {
     if (!data) return [];
-    return hospitality ? data.rows.filter((row) => roleOf(row.product) === stockSide) : data.rows;
+    if (!hospitality) return data.rows;
+    // The front door is dishes *and* drinks together — that is the list the
+    // counter works from. The back door is only what the kitchen buys.
+    return stockSide === "menu"
+      ? data.rows.filter((row) => isFrontDoorItem(row.product))
+      : data.rows.filter((row) => isRawIngredient(row.product));
   }, [data, hospitality, stockSide]);
 
   /** How many rows sit on each side — the two numbers on the toggle. */
   const sideCounts = React.useMemo(() => {
     const rows = data?.rows ?? [];
-    const menu = rows.filter((row) => roleOf(row.product) === "menu").length;
+    const menu = rows.filter((row) => isFrontDoorItem(row.product)).length;
     return { menu, ingredient: rows.length - menu };
   }, [data?.rows]);
 
@@ -214,6 +222,27 @@ export function StockScreen() {
   };
 
   /** `code` opens Add Product with a scanned sticker already in the box. */
+  /**
+   * "We have it / we have run out" — one press from the list, because that is
+   * how a kitchen actually finds out: a waiter says the matooke is finished and
+   * the owner is already walking past the screen. The write republishes the
+   * guest page silently, so the QR menu and the till say the same thing.
+   */
+  const toggleAvailability = async (row: InventoryRow) => {
+    if (!business || !branch || !staff || !requirePermission("stock.adjust")) return;
+    const next = Boolean(row.product.sold_out);
+    try {
+      await setDishAvailability({
+        ctx: { business_id: business.id, branch_id: branch.id, staff, role },
+        productId: row.product.id,
+        available: next,
+      });
+      toast.success(next ? t("inv.markedAvailable", { name: row.product.name }) : t("inv.markedSoldOut", { name: row.product.name }));
+    } catch (error) {
+      toast.error(t("err.save"), { description: error instanceof Error ? error.message : undefined });
+    }
+  };
+
   const openProduct = (productId: string | null = null, code: string | null = null) => {
     if (!requirePermission("stock.adjust")) return;
     // A kitchen gets the four-question dish form; a shop keeps the ladder form.
@@ -507,6 +536,11 @@ export function StockScreen() {
                   onTester={testersOn ? () => openTester(row) : null}
                   shelfOn={shelvesOn}
                   onEdit={() => openProduct(row.product.id)}
+                  onToggleAvailable={
+                    hospitality && isFrontDoorItem(row.product)
+                      ? () => void toggleAvailability(row)
+                      : null
+                  }
                 />
               ))}
             </ul>
@@ -657,6 +691,7 @@ function StockRow({
   onTester,
   shelfOn,
   onEdit,
+  onToggleAvailable,
 }: {
   row: InventoryRow;
   costVisible: boolean;
@@ -667,6 +702,8 @@ function StockRow({
   /** The shelf badge is drawn only for a shop running the shelf map. */
   shelfOn: boolean;
   onEdit: () => void;
+  /** Front-door rows get a one-press "sold out / back on" beside edit. */
+  onToggleAvailable: (() => void) | null;
 }) {
   const { t } = useI18n();
   const fmt = useFormat();
@@ -786,6 +823,23 @@ function StockRow({
         </div>
 
         <div className="flex shrink-0 gap-1">
+          {onToggleAvailable ? (
+            <button
+              type="button"
+              onClick={onToggleAvailable}
+              aria-label={row.product.sold_out ? t("inv.markAvailable") : t("inv.markSoldOut")}
+              title={row.product.sold_out ? t("inv.markAvailable") : t("inv.markSoldOut")}
+              aria-pressed={!row.product.sold_out}
+              className={cn(
+                "flex size-11 items-center justify-center rounded-lg border bg-card transition-colors",
+                row.product.sold_out
+                  ? "border-warning/50 text-warning hover:border-warning"
+                  : "text-muted-foreground hover:border-foreground/30 hover:text-foreground",
+              )}
+            >
+              {row.product.sold_out ? <CircleOff className="size-4" /> : <CircleCheck className="size-4" />}
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={onEdit}

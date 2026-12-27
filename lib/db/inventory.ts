@@ -17,6 +17,7 @@
  *    like any other cash leaving the drawer.
  */
 import { getDb } from "./index";
+import { openShiftId } from "./shift";
 import { newId } from "@/lib/utils";
 import { assertCanWrite } from "@/lib/platform/state";
 import { can } from "@/lib/rbac";
@@ -428,6 +429,8 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
 
   if (input.paid && totalCost > 0) {
     const method = input.method ?? "cash";
+    // The delivery and the drawer it was paid from belong to the same shift.
+    const shiftId = await openShiftId(ctx.business_id, ctx.branch_id);
     expense = {
       id: newId("exp"),
       business_id: ctx.business_id,
@@ -442,6 +445,7 @@ export async function receiveStock(input: ReceiveStockInput): Promise<ReceiveSto
       spent_at: at,
       receipt_ref: input.invoiceRef ?? null,
       is_recurring: false,
+      shift_id: shiftId,
       sync_status: "pending",
       version: 1,
       created_at: at,

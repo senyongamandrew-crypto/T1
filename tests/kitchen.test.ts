@@ -262,6 +262,7 @@ test("a dish is four answers, and chooses whether it holds stock", async () => {
   assert.equal(dish.sell_price, 4000);
   assert.equal(dish.base_unit, "plate");
   assert.equal(dish.role, "menu");
+  assert.equal(dish.item_role, "MENU_ITEM", "the front door, written on the row");
   assert.equal(dish.track_stock, false, "a cooked plate does not count itself as stock");
   assert.equal(dish.sold_out, false);
   assert.match(dish.sku, /^DSH-POSHO-BEANS/);
@@ -313,6 +314,7 @@ test("a dish is four answers, and chooses whether it holds stock", async () => {
   });
   const raw = await db.products.get(chicken.productId);
   assert.equal(raw?.role, "ingredient");
+  assert.equal(raw?.item_role, "RAW_INGREDIENT", "the back door, written on the row");
   assert.equal(raw?.track_stock, true);
   assert.match(raw!.sku, /^RAW-/);
 

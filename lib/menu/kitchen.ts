@@ -15,6 +15,7 @@ import {
   MENU_UNITS,
   type ChoiceGroup,
   type ChoiceOption,
+  type ItemRole,
   type Product,
   type ProductRole,
   type ProductUnit,
@@ -25,14 +26,96 @@ export function roleOf(product: Pick<Product, "role">): ProductRole {
   return product.role === "ingredient" ? "ingredient" : "menu";
 }
 
-/** Something the till is allowed to sell. */
-export function isMenuProduct(product: Pick<Product, "role">): boolean {
-  return roleOf(product) === "menu";
+/** The units a sealed drink is counted in — a crate, a bottle, a can. */
+export const DRINK_UNITS: readonly ProductUnit[] = ["bottle", "can", "glass", "shot", "jug", "crate"];
+
+/**
+ * Everything `itemRoleOf` may read off the row. Only `role` is required, so a
+ * caller holding a narrow slice (the till's sellability check) still classifies
+ * the row the same way the stock screen does.
+ */
+type ItemRoleFacts = Pick<Product, "role"> &
+  Partial<Pick<Product, "item_role" | "track_stock" | "unit" | "serving_prices">>;
+
+/**
+ * Which door this row belongs to.
+ *
+ * An explicit `item_role` is the answer — the item form writes it and nothing
+ * second-guesses it. Absent (every row written before the three-way split) is
+ * derived:
+ *
+ *   · `role: "ingredient"` ⇒ raw stock, the back door;
+ *   · a stocked menu row sold in drink units, or one with bar prices, ⇒ a
+ *     packaged drink, which both doors touch;
+ *   · anything else the till can sell ⇒ a prepared dish, front door only.
+ */
+export function itemRoleOf(product: ItemRoleFacts): ItemRole {
+  if (product.item_role) return product.item_role;
+  if (product.role === "ingredient") return "RAW_INGREDIENT";
+  const stocked = product.track_stock !== false;
+  const soldByDrinkUnit =
+    (product.unit ? DRINK_UNITS.includes(product.unit) : false) || (product.serving_prices?.length ?? 0) > 0;
+  return stocked && soldByDrinkUnit ? "BAR_RETAIL_ITEM" : "MENU_ITEM";
+}
+
+/** The legacy two-way flag a role implies, so old readers keep agreeing. */
+export function legacyRoleOf(role: ItemRole): ProductRole {
+  return role === "RAW_INGREDIENT" ? "ingredient" : "menu";
+}
+
+/** A prepared dish, a sauce or a combo: front door, never received. */
+export function isPreparedDish(product: ItemRoleFacts): boolean {
+  return itemRoleOf(product) === "MENU_ITEM";
+}
+
+/** A sealed drink: sold at the till *and* restocked by the crate. */
+export function isBarRetailItem(product: ItemRoleFacts): boolean {
+  return itemRoleOf(product) === "BAR_RETAIL_ITEM";
+}
+
+/**
+ * Raw kitchen stock. It has a buying price and a shelf count, and it must never
+ * be sold, published, or offered to a guest — that is the hard visibility block.
+ */
+export function isRawIngredient(product: ItemRoleFacts): boolean {
+  return itemRoleOf(product) === "RAW_INGREDIENT";
+}
+
+/** Anything a customer may see: the till, the QR menu, the board. */
+export function isFrontDoorItem(product: ItemRoleFacts): boolean {
+  return !isRawIngredient(product);
+}
+
+/** Something the till is allowed to sell — the same front-door rule. */
+export function isMenuProduct(product: ItemRoleFacts): boolean {
+  return isFrontDoorItem(product);
 }
 
 /** Raw stock. It has a buying price and a shelf count, never a till tile. */
-export function isIngredientProduct(product: Pick<Product, "role">): boolean {
-  return roleOf(product) === "ingredient";
+export function isIngredientProduct(product: ItemRoleFacts): boolean {
+  return isRawIngredient(product);
+}
+
+/**
+ * Can this arrive as a delivery?
+ *
+ * A drink can (a crate of soda is a real delivery), and raw stock obviously can.
+ * A prepared dish cannot: nothing about "24 × Dish" on a supplier invoice is
+ * true, so the receiving screen never offers one.
+ */
+export function isReceivableItem(product: ItemRoleFacts): boolean {
+  return itemRoleOf(product) !== "MENU_ITEM";
+}
+
+/**
+ * Does receiving this ask for a package ladder?
+ *
+ * A crate of 24 bottles is one pack of 24 and a market purchase of 5 kg of beef
+ * is simply 5 kg. Only raw stock skips the package/pieces editor — the rest of
+ * the shop still counts cartons.
+ */
+export function receivesInPacks(product: ItemRoleFacts): boolean {
+  return itemRoleOf(product) !== "RAW_INGREDIENT";
 }
 
 /**

@@ -120,6 +120,9 @@ export async function saveDish(args: {
       sku,
       category_id: draft.category_id,
       supplier_id: draft.supplier_id ?? existing?.supplier_id ?? null,
+      // A sealed drink carries the sticker the crate carries. A plate does not,
+      // and writing a barcode onto one would put a scanner at the pass.
+      barcode: draft.role === "menu" && draft.kind === "direct" ? draft.barcode?.trim() || null : null,
       unit: draft.unit,
       base_unit: draft.unit,
       track_stock: trackStock,
@@ -128,6 +131,10 @@ export async function saveDish(args: {
       tax_rate: existing?.tax_rate ?? 0,
       vat_class: existing?.vat_class ?? "standard",
       role: draft.role,
+      // The three-way split, written once, here: a cooked plate is front-door
+      // only, a sealed drink is both doors, raw stock is back-of-house only.
+      item_role:
+        draft.role === "ingredient" ? "RAW_INGREDIENT" : draft.kind === "prepared" ? "MENU_ITEM" : "BAR_RETAIL_ITEM",
       sold_out: !draft.availability,
       show_on_qr_menu: draft.show_on_qr_menu,
       choice_groups: draft.role === "menu" ? cleanChoiceGroups(draft.choice_groups) : [],

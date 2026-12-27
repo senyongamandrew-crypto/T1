@@ -43,6 +43,7 @@ import { Input, Label } from "@/components/ui/input";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { BarcodeScanButton } from "@/components/shared/barcode-scanner";
 import { findSaleMatch } from "@/lib/inventory/barcode";
+import { isPreparedDish, isReceivableItem, receivesInPacks } from "@/lib/menu/kitchen";
 import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
@@ -225,18 +226,48 @@ export function IntakeSheet({
     [data.rows],
   );
 
+  /**
+   * What may arrive on a lorry.
+   *
+   * A prepared dish never can: there is no carton of "Chicken plate × 24" on any
+   * supplier invoice, and offering one is how a kitchen ends up tracking plates
+   * as if they were tins. Raw stock and sealed drinks are the two things that do
+   * arrive, so those are the only two the search offers.
+   */
+  const receivable = React.useMemo(
+    () => data.rows.filter((row) => isReceivableItem(row.product)),
+    [data.rows],
+  );
+
   const matches = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = q
-      ? data.rows.filter(
+      ? receivable.filter(
           (r) =>
             r.product.name.toLowerCase().includes(q) ||
             r.product.sku.toLowerCase().includes(q) ||
             (r.product.barcode ?? "").toLowerCase().includes(q),
         )
-      : data.rows;
+      : receivable;
     return list.filter((r) => !lines.some((l) => l.product.id === r.product.id)).slice(0, 30);
-  }, [data.rows, query, lines]);
+  }, [receivable, query, lines]);
+
+  /**
+   * A dish typed into Receive Stock is not a mistake to hide behind "no results".
+   * The owner is asking the right question in the wrong room, so the sheet says
+   * where the answer lives — and how to take the dish off the menu instead.
+   */
+  const dishHit = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (q.length < 2) return null;
+    return (
+      data.rows.find(
+        (row) =>
+          isPreparedDish(row.product) &&
+          (row.product.name.toLowerCase().includes(q) || row.product.sku.toLowerCase().includes(q)),
+      ) ?? null
+    );
+  }, [data.rows, query]);
 
   const addLine = (row: InventoryRow) => {
     setLines((prev) => [...prev, lineFor(row.product, 1)]);
@@ -261,6 +292,13 @@ export function IntakeSheet({
         sell_unit: units.find((u) => u.is_default_sale_unit) ?? units[0] ?? null,
       };
     });
+    const dish = data.rows.find(
+      (row) => isPreparedDish(row.product) && (row.product.barcode ?? "").toLowerCase() === code.trim().toLowerCase(),
+    );
+    if (dish) {
+      toast.error(t("inv.receiveDishTitle"), { description: t("inv.receiveDishNote") });
+      return false;
+    }
     const hit = findSaleMatch<
       Product & { units: ProductSellingUnit[]; sell_unit: ProductSellingUnit | null },
       ProductSellingUnit
@@ -580,6 +618,19 @@ export function IntakeSheet({
                 onScan={scanIntoDelivery}
               />
             </div>
+            {/* A dish belongs to the other door — say so instead of "no results". */}
+            {dishHit ? (
+              <div className="mt-2 rounded-lg border border-warning/40 bg-warning/5 px-3 py-2">
+                <p className="flex items-center gap-1.5 text-[11.5px] font-semibold">
+                  <TriangleAlert className="size-3.5 shrink-0 text-warning" aria-hidden />
+                  {t("inv.receiveDishTitle")} · {dishHit.product.name}
+                </p>
+                <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
+                  {t("inv.receiveDishNote")}
+                </p>
+              </div>
+            ) : null}
+
             <div className="mt-2 max-h-[150px] overflow-y-auto rounded-lg border">
               {matches.length === 0 ? (
                 <p className="px-3 py-4 text-center text-[12px] text-muted-foreground">
@@ -619,6 +670,11 @@ export function IntakeSheet({
                 const math = maths.find((m) => m.line.key === line.key)?.math;
                 const pieces = Math.max(1, packPieces(line.pack) || 1);
                 const level = rowsByProduct.get(line.product.id);
+                // A pantry kilo and a single bottle have one way to be counted, so
+                // the package / pieces / pack label row would only ask a question
+                // with one answer. It is drawn only where the ladder is real.
+                const ladder = unitsFor(line.product.id).filter((u) => u.base_unit_multiplier > 1);
+                const showPackLadder = receivesInPacks(line.product) && ladder.length > 0;
                 return (
                   <li key={line.key} className="px-2.5 py-2">
                     <div className="flex items-start gap-2">
@@ -641,19 +697,32 @@ export function IntakeSheet({
                     </div>
 
                     <div className="mt-1.5 space-y-1.5">
-                      {/* Preset dropdown, or the pack this delivery actually came in. */}
-                      <PackEditor
-                        id={`pack-${line.key}`}
-                        value={line.pack}
-                        onChange={(pack) => setPack(line.key, pack)}
-                        packageCost={line.quantity > 0 ? line.lineCost / line.quantity : line.lineCost}
-                        productPacks={productPacksOf(unitsFor(line.product.id))}
-                      />
+                      {/* Preset dropdown, or the pack this delivery actually came
+                          in. Raw stock skips it entirely: five kilos of beef and
+                          a sack of posho are counted, never cartoned, and asking
+                          for a pack label is what made kitchens give up. */}
+                      {showPackLadder ? (
+                        <PackEditor
+                          id={`pack-${line.key}`}
+                          value={line.pack}
+                          onChange={(pack) => setPack(line.key, pack)}
+                          packageCost={line.quantity > 0 ? line.lineCost / line.quantity : line.lineCost}
+                          productPacks={productPacksOf(unitsFor(line.product.id))}
+                        />
+                      ) : (
+                        <p className="rounded-md bg-muted/60 px-2 py-1 text-[10px] leading-snug text-muted-foreground">
+                          {receivesInPacks(line.product)
+                            ? t("inv.singleUnitNote", { unit: line.product.base_unit })
+                            : t("inv.bulkNote", { unit: line.product.base_unit })}
+                        </p>
+                      )}
 
                       <div className="grid grid-cols-12 gap-1.5">
                       <label className="col-span-4">
                         <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
-                          {t("inv.quantity")}
+                          {showPackLadder
+                            ? t("inv.quantity")
+                            : `${t("inv.quantity")} (${line.product.base_unit})`}
                         </span>
                         <NumericInput
                           value={line.quantity}

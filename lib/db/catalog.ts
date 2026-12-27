@@ -30,6 +30,7 @@ import { normaliseServingPrices } from "@/lib/pos/serving";
 import { normaliseDepositUgx } from "@/lib/pos/deposits";
 import type {
   ChoiceGroup,
+  ItemRole,
   Product,
   ProductCondition,
   ProductRole,
@@ -515,6 +516,12 @@ export type ProductDraft = {
    */
   role?: ProductRole;
   /**
+   * Which door the row belongs to. Written by the item form (front door dish,
+   * bar drink, back door raw stock); left absent, `itemRoleOf` derives it from
+   * `role` and the selling unit, so no caller has to state it twice.
+   */
+  item_role?: ItemRole;
+  /**
    * Shown on the public QR menu. Undefined keeps whatever the row already says
    * (and a brand-new row starts visible), so saving a price never quietly takes
    * a dish off the guest's phone — or puts one there.
@@ -664,6 +671,7 @@ export async function saveProduct(input: SaveProductInput): Promise<SaveProductR
     condition: draft.condition ?? existing?.condition ?? "new",
     warranty_policy_id: draft.warranty_policy_id ?? existing?.warranty_policy_id ?? null,
     role: draft.role ?? existing?.role ?? "menu",
+    item_role: draft.item_role ?? existing?.item_role,
     sold_out: draft.sold_out ?? existing?.sold_out ?? false,
     // Publishing is a decision the owner made, not a side effect of an edit.
     // Absent = keep the row's answer; a new row is visible, because a shop that

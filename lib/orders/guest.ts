@@ -21,6 +21,7 @@ import {
   choiceExtra,
   choiceGroupsOf,
   describeSelection,
+  isFrontDoorItem,
   optionAvailable,
   selectionProblem,
 } from "@/lib/menu/kitchen";
@@ -70,12 +71,16 @@ export type GuestPickPricing =
  * side that has since finished, is refused with a reason the page can explain.
  */
 export function priceGuestPick(
-  product: Pick<Product, "name" | "sell_price" | "sold_out" | "role" | "track_stock" | "choice_groups"> | null,
+  product:
+    | Pick<Product, "name" | "sell_price" | "sold_out" | "role" | "item_role" | "track_stock" | "choice_groups">
+    | null,
   pick: Pick<GuestPick, "choices">,
   formatMoney: (amount: number) => string = (amount) => String(amount),
 ): GuestPickPricing {
   if (!product) return { ok: false, problem: "missing" };
-  if (product.role === "ingredient") return { ok: false, problem: "missing" };
+  // Only the front door exists to a guest: a raw ingredient is refused as if it
+  // were not there at all, because to the customer it is not.
+  if (!isFrontDoorItem(product)) return { ok: false, problem: "missing" };
   if (product.sold_out) return { ok: false, problem: "sold_out" };
 
   const groups = choiceGroupsOf(product);

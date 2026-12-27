@@ -6,6 +6,7 @@ import { getDb } from "@/lib/db";
 import { creditState, isToday } from "@/lib/analytics";
 import { buildDebtors, summariseDebtors, type Debtor } from "@/lib/ledgers/debtors";
 import { summariseCores } from "@/lib/core-exchange/ledger";
+import { computePnl, PNL_PERIODS, type PnlPeriod, type PnlSummary } from "@/lib/ledgers/pnl";
 import type { CoreLedgerEntry, Customer, Expense, MomoMessage, Payment, Sale } from "@/types/domain";
 
 export type LedgersData = {
@@ -21,6 +22,11 @@ export type LedgersData = {
   expenseMonth: number;
   expenseToday: number;
   expenseByCategory: { category: Expense["category"]; total: number }[];
+  /**
+   * Front door vs back door, for today / this week / this month. Computed from
+   * the same rows the rest of this tab reads, so the numbers cannot disagree.
+   */
+  pnl: Record<PnlPeriod, PnlSummary>;
   /** Everything the matcher needs. */
   openSales: Sale[];
   customers: Customer[];
@@ -101,6 +107,12 @@ export function useLedgersData(
       expenses: [...expenses].sort((a, b) => b.spent_at.localeCompare(a.spent_at)),
       expenseMonth: monthExpenses.reduce((s, e) => s + e.amount, 0),
       expenseToday: expenses.filter((e) => isToday(e.spent_at, now)).reduce((s, e) => s + e.amount, 0),
+      pnl: Object.fromEntries(
+        PNL_PERIODS.map((period) => [
+          period,
+          computePnl({ sales: sales as Sale[], expenses: expenses as Expense[], period, now }),
+        ]),
+      ) as Record<PnlPeriod, PnlSummary>,
       expenseByCategory: [...byCategory.entries()]
         .map(([category, total]) => ({ category, total }))
         .sort((a, b) => b.total - a.total),

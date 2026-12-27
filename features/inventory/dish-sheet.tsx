@@ -249,13 +249,17 @@ export function DishSheet({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <ChefHat className="size-4" aria-hidden />
-            {savedId
-              ? mode === "ingredient"
+            {mode === "ingredient"
+              ? savedId
                 ? t("dish.editIngredient")
-                : t("dish.edit")
-              : mode === "ingredient"
-                ? t("dish.newIngredient")
-                : t("dish.new")}
+                : t("dish.newIngredient")
+              : kind === "direct"
+                ? savedId
+                  ? t("dish.editDrink")
+                  : t("dish.newDrink")
+                : savedId
+                  ? t("dish.edit")
+                  : t("dish.new")}
           </DialogTitle>
           <DialogDescription>
             {mode === "ingredient" ? t("dish.blurbIngredient") : t("dish.blurb")}
@@ -772,7 +776,17 @@ function ChoiceEditor({
             </label>
           </div>
 
-          <ul className="mt-2 space-y-1.5">
+          {/* Two headers, because the two numbers mean different things: a name
+              and an *extra*. A blank extra reads as "included in the sauce", and
+              the label says so before a price of 0 is mistaken for free food. */}
+          <div className="mt-2 flex items-center gap-1.5 text-[8.5px] font-bold uppercase tracking-wide text-muted-foreground">
+            <span className="flex-1">{t("dish.colFood")}</span>
+            <span className="w-24 text-center">{t("dish.colExtra")}</span>
+            <span className="size-8 shrink-0" aria-hidden />
+            <span className="size-8 shrink-0" aria-hidden />
+          </div>
+
+          <ul className="mt-1 space-y-1.5">
             {group.options.map((option) => {
               const served = optionAvailable(option);
               return (
