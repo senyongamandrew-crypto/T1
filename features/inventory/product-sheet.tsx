@@ -200,6 +200,8 @@ export function ProductSheet({
   const [reorder, setReorder] = React.useState(10);
   const [expiryTracked, setExpiryTracked] = React.useState(false);
   const [isService, setIsService] = React.useState(false);
+  /** Shown on the guest's phone. Only a food & beverage shop has that phone. */
+  const [onQr, setOnQr] = React.useState(true);
   const [openingQty, setOpeningQty] = React.useState("");
   const [openingCost, setOpeningCost] = React.useState("");
   const [openingRung, setOpeningRung] = React.useState(1);
@@ -397,6 +399,7 @@ export function ProductSheet({
       setReorder(product.reorder_level);
       setExpiryTracked(product.expiry_tracked);
       setIsService(product.track_stock === false);
+      setOnQr(product.show_on_qr_menu !== false);
       setCondition(product.condition ?? "new");
       setPolicyId(product.warranty_policy_id ?? "");
       savedServing.current = normaliseServingPrices(product.serving_prices);
@@ -743,6 +746,7 @@ export function ProductSheet({
           // Same rule again: with the switch off, the stored value is untouched.
           condition: tradeInOn ? condition : undefined,
           warranty_policy_id: warrantyOn ? policyId || null : undefined,
+          show_on_qr_menu: business?.category === "food_beverage" ? onQr : undefined,
           tax_rate: 18,
           vat_class: "standard",
         },
@@ -1457,6 +1461,23 @@ export function ProductSheet({
                   />
                 </label>
               )}
+              {business?.category === "food_beverage" ? (
+                <label className="mt-2 flex items-start justify-between gap-3 border-t pt-2">
+                  <span className="min-w-0">
+                    <span className="block text-[12px] font-medium">{t("dish.qrMenu")}</span>
+                    <span className="mt-0.5 block text-[10.5px] leading-snug text-muted-foreground">
+                      {t("dish.qrMenuHint")}
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={onQr}
+                    onChange={(e) => setOnQr(e.target.checked)}
+                    className="mt-0.5 size-5 shrink-0 accent-[var(--primary)]"
+                    aria-label={t("dish.qrMenu")}
+                  />
+                </label>
+              ) : null}
               {expiryOn ? (
               <label className="mt-2 flex items-center justify-between gap-3 border-t pt-2">
                 <span className="text-[12px] font-medium">{t("prod.tracksExpiry")}</span>

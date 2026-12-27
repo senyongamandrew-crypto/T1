@@ -63,10 +63,31 @@ export function hasChoices(product: Pick<Product, "choice_groups">): boolean {
   return choiceGroupsOf(product).length > 0;
 }
 
-/** What a group demands of the guest: nothing, one, or up to `max`. */
+/** Is this option being served today? Absent means yes. */
+export function optionAvailable(option: Pick<ChoiceOption, "available">): boolean {
+  return option.available !== false;
+}
+
+/** The options a guest can actually tap — the ones the kitchen still has. */
+export function availableOptions(group: ChoiceGroup): ChoiceOption[] {
+  return group.options.filter(optionAvailable);
+}
+
+/**
+ * What a group demands of the guest: nothing, one, or up to `max`.
+ *
+ * The cap counts only what is **available**: a group of six sides with three
+ * finished is a group of three, and a "pick two" that still believed in six
+ * would keep the Add button disabled after the guest had picked everything the
+ * kitchen has.
+ */
 export function groupRule(group: ChoiceGroup): { min: number; max: number } {
-  const max = Math.max(1, Math.min(group.max_select || 1, group.options.length));
-  const min = Math.max(0, Math.min(group.min_select ?? 0, max));
+  const open = availableOptions(group).length;
+  const max = Math.max(1, Math.min(group.max_select || 1, Math.max(1, open)));
+  // A group with nothing available cannot demand anything: min collapses to 0 so
+  // a dish whose sides have all run out still sells (the till greys the group,
+  // it does not refuse the plate).
+  const min = open === 0 ? 0 : Math.max(0, Math.min(group.min_select ?? 0, max));
   return { min, max };
 }
 
@@ -88,6 +109,10 @@ export function toggleChoice(
 ): ChoiceSelection {
   const group = groups.find((g) => g.id === groupId);
   if (!group) return selection;
+  // A finished side cannot be tapped on, whichever screen is asking.
+  if (!group.options.some((option) => option.id === optionId && optionAvailable(option))) {
+    return selection;
+  }
   const { max } = groupRule(group);
   const current = selection[groupId] ?? [];
   const next = current.includes(optionId)
@@ -101,7 +126,9 @@ export function choiceExtra(groups: ChoiceGroup[], selection: ChoiceSelection): 
   let extra = 0;
   for (const group of groups) {
     const chosen = new Set(selection[group.id] ?? []);
-    for (const option of group.options) if (chosen.has(option.id)) extra += Math.round(option.price_ugx);
+    for (const option of group.options) {
+      if (chosen.has(option.id) && optionAvailable(option)) extra += Math.round(option.price_ugx);
+    }
   }
   return extra;
 }
@@ -234,4 +261,34 @@ export function newChoiceGroup(id: string, title = ""): ChoiceGroup {
 
 export function newChoiceOption(id: string): ChoiceOption {
   return { id, name: "", price_ugx: 0 };
+}
+
+/**
+ * Flip one option on or off without touching the group.
+ *
+ * The dish form and the stock screen both call this, so "Matooke is finished"
+ * is one write to `product.choice_groups` — the same row the till reads and the
+ * publisher copies. Nothing is deleted; the option stays on the menu, greyed.
+ */
+export function setOptionAvailability(
+  groups: ChoiceGroup[],
+  groupId: string,
+  optionId: string,
+  available: boolean,
+): ChoiceGroup[] {
+  return groups.map((group) =>
+    group.id !== groupId
+      ? group
+      : {
+          ...group,
+          options: group.options.map((option) =>
+            option.id === optionId ? { ...option, available } : option,
+          ),
+        },
+  );
+}
+
+/** True when every option in every group can be served right now. */
+export function allOptionsAvailable(groups: ChoiceGroup[]): boolean {
+  return groups.every((group) => group.options.every(optionAvailable));
 }

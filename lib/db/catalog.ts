@@ -514,6 +514,12 @@ export type ProductDraft = {
    * kitchen split is unchanged: what a shop could sell before, it can still sell.
    */
   role?: ProductRole;
+  /**
+   * Shown on the public QR menu. Undefined keeps whatever the row already says
+   * (and a brand-new row starts visible), so saving a price never quietly takes
+   * a dish off the guest's phone — or puts one there.
+   */
+  show_on_qr_menu?: boolean;
   /** The kitchen's one-tap answer to "we have run out". */
   sold_out?: boolean;
   /**
@@ -659,6 +665,12 @@ export async function saveProduct(input: SaveProductInput): Promise<SaveProductR
     warranty_policy_id: draft.warranty_policy_id ?? existing?.warranty_policy_id ?? null,
     role: draft.role ?? existing?.role ?? "menu",
     sold_out: draft.sold_out ?? existing?.sold_out ?? false,
+    // Publishing is a decision the owner made, not a side effect of an edit.
+    // Absent = keep the row's answer; a new row is visible, because a shop that
+    // has just switched the QR menu on should see its real menu.
+    show_on_qr_menu: draft.show_on_qr_menu ?? existing?.show_on_qr_menu ?? true,
+    menu_description: existing?.menu_description ?? null,
+    menu_photo_url: existing?.menu_photo_url ?? null,
     choice_groups: cleanChoiceGroups(draft.choice_groups ?? existing?.choice_groups ?? []),
     emoji: draft.emoji?.trim() || null,
     is_active: true,

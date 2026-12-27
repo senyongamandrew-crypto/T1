@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeftRight,
+  Bell,
   Calculator,
   PackageOpen,
   RotateCcw,
@@ -20,6 +21,7 @@ import { usePlatform } from "@/components/providers/platform-provider";
 import { useFeature } from "@/lib/hooks/use-features";
 import { useI18n } from "@/lib/i18n/provider";
 import { ugx } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -37,6 +39,7 @@ import {
   addJobToCart,
   addToCart,
   cartBaseQty,
+  lineKey,
   multiplierOf,
   removeLine,
   setLineQuantity,
@@ -74,6 +77,9 @@ import { ShiftGate, ShiftBanner } from "./shift-gate";
 import { useBranchShift } from "@/lib/hooks/use-branch-shift";
 import { planAllowsMarketing } from "@/lib/marketing/gate";
 import { RedeemRewardButton } from "@/features/pos/redeem-reward";
+import { LiveOrdersPanel, useLiveOrderBadge } from "./live-orders-panel";
+import { orderLinesForTill, settleOrderOnSale } from "@/lib/db/orders";
+import type { LiveOrderCard } from "@/lib/orders/live";
 import type { PosProduct } from "./use-pos-data";
 import type { CoreDepositRule } from "@/types/domain";
 
@@ -159,6 +165,19 @@ export function PosScreen() {
   const [sessionsOpen, setSessionsOpen] = React.useState(false);
   /** The customer the phone lookup found, with their live ledger balance. */
   const [loyaltyCustomer, setLoyaltyCustomer] = React.useState<LoyaltyCustomer | null>(null);
+  /**
+   * Till or board. The two halves of a service are one screen apart, never a
+   * separate tab: a waiter carrying a plate does not go hunting through a menu.
+   */
+  const [sellView, setSellView] = React.useState<"till" | "orders">("till");
+  /** The guest order loaded into this cart, so paying it closes the table. */
+  const [handoff, setHandoff] = React.useState<{ tabId: string; tabCode: string; orderNumber: string } | null>(null);
+  /**
+   * A board of guest orders belongs to a kitchen. A duka has no plates coming
+   * out of a pass, so the toggle never appears there and Sell stays a till.
+   */
+  const ordersBoardOn = profileOf(business?.category).code === "food_beverage";
+  const liveBadge = useLiveOrderBadge(ordersBoardOn ? branch?.id : undefined);
 
   const totals = cartTotals(lines, discount);
   const discountLimit =
@@ -365,7 +384,83 @@ export function PosScreen() {
   );
 
   /* Post-sale ------------------------------------------------------------- */
+  /**
+   * A guest's order, loaded into the till exactly as it was ordered.
+   *
+   * The lines are put in **without** the shelf guard on purpose: the kitchen is
+   * already cooking this plate, so a shelf count that went to zero after the
+   * order cannot be allowed to silently drop it. The stock rule still holds where
+   * it belongs — `completeSale` refuses a sale the shelf cannot cover, and the
+   * cashier sees that at the moment the money is taken, not a missing line now.
+   */
+  const loadOrderIntoCart = React.useCallback(
+    async (card: LiveOrderCard) => {
+      const rows = await orderLinesForTill(card.slip.tab_id);
+      if (rows.length === 0) {
+        toast.error(t("live.empty"));
+        return;
+      }
+      const missing: string[] = [];
+      setLines((prev) => {
+        let next = prev;
+        for (const row of rows) {
+          const product = data?.products.find((item) => item.id === row.product_id);
+          if (!product) {
+            missing.push(row.product_name);
+            continue;
+          }
+          const quantity = Math.max(0, Math.round(row.qty) - Math.round(row.void_qty));
+          if (quantity === 0) continue;
+          const unit = product.sell_unit ?? null;
+          const signature = row.modifiers.join("|");
+          const key = `${lineKey(product.id, unit?.id ?? null, null)}${signature ? `::${signature}` : ""}`;
+          const found = next.find((line) => line.key === key);
+          next = found
+            ? next.map((line) =>
+                line.key === key
+                  ? { ...line, quantity: line.quantity + quantity, unitPrice: row.unit_price }
+                  : line,
+              )
+            : [
+                ...next,
+                {
+                  key,
+                  product,
+                  unit,
+                  quantity,
+                  unitPrice: Math.round(row.unit_price),
+                  modifiers: row.modifiers,
+                  choices: signature || undefined,
+                },
+              ];
+        }
+        return next;
+      });
+      setHandoff({ tabId: card.slip.tab_id, tabCode: card.slip.tab_code, orderNumber: card.slip.order_number });
+      setSellView("till");
+      if (missing.length > 0) {
+        toast.warning(t("live.empty"), { description: missing.join(" · ") });
+      } else {
+        toast.success(t("live.loaded"), { description: t("live.loadedBody") });
+      }
+    },
+    [data?.products, t],
+  );
+
   function handleComplete(result: CompletedSale, meta?: { pin: string; orderRef: string }) {
+    // Paying a table closes it: the sale and the order point at each other.
+    if (handoff && business && branch && staff) {
+      const tab = handoff;
+      setHandoff(null);
+      void settleOrderOnSale({
+        ctx: { business_id: business.id, branch_id: branch.id, staff, role },
+        tabId: tab.tabId,
+        saleId: result.sale.id,
+      }).catch(() => {
+        // The money moved; a closed-tab failure must never fail the sale.
+        toast.error(t("live.loadedElsewhere"));
+      });
+    }
     setLines([]);
     // The points were spent on that bill; the next customer starts at zero.
     setLoyaltyCustomer(null);
@@ -489,10 +584,79 @@ export function PosScreen() {
           through that person's passkey, so there is no second, unauthenticated
           way to become somebody else on this till. */}
 
-      {/* The drawer's own session — who is on it, since when, with what float. */}
-      {shiftState?.shift ? <ShiftBanner state={shiftState} /> : null}
+      {/* Till or board. Two halves of one service, one tap apart: a waiter
+          carrying a plate must never have to hunt through a menu to find the
+          order they are carrying it for. */}
+      {ordersBoardOn ? (
+      <div
+        className="grid grid-cols-2 gap-1 rounded-lg border bg-muted/40 p-1"
+        role="group"
+        aria-label={t("live.title")}
+      >
+        <button
+          type="button"
+          onClick={() => setSellView("till")}
+          aria-pressed={sellView === "till"}
+          className={cn(
+            "flex h-9 items-center justify-center gap-1.5 rounded-md text-[12px] font-semibold transition-colors",
+            sellView === "till" ? "bg-foreground text-background shadow-sm" : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <ShoppingCart className="size-3.5" aria-hidden />
+          {t("live.till")}
+        </button>
+        <button
+          type="button"
+          onClick={() => setSellView("orders")}
+          aria-pressed={sellView === "orders"}
+          className={cn(
+            "flex h-9 items-center justify-center gap-1.5 rounded-md text-[12px] font-semibold transition-colors",
+            sellView === "orders" ? "bg-foreground text-background shadow-sm" : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <Bell className="size-3.5" aria-hidden />
+          {t("live.orders")}
+          {liveBadge > 0 ? (
+            <span
+              role="status"
+              aria-label={liveBadge === 1 ? t("live.badgeOne") : t("live.badgeMany", { count: liveBadge })}
+              className={cn(
+                "rounded px-1 text-[9.5px] font-bold tabular",
+                sellView === "orders" ? "bg-background/20" : "bg-brand/15 text-brand",
+              )}
+            >
+              {liveBadge}
+            </span>
+          ) : null}
+        </button>
+      </div>
+      ) : null}
 
-      {shiftState?.shift ? (
+      {/* What this cart is for: the table whose order was loaded into it. */}
+      {handoff ? (
+        <div className="flex items-center justify-between gap-2 rounded-lg border bg-brand/5 px-3 py-2">
+          <div className="min-w-0">
+            <p className="truncate text-[11.5px] font-semibold">
+              {handoff.tabCode} · {t("live.order")} #{handoff.orderNumber}
+            </p>
+            <p className="truncate text-[10px] text-muted-foreground">{t("live.loadedBody")}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setHandoff(null)}
+            className="shrink-0 rounded-md border px-2 py-1 text-[10.5px] font-semibold text-muted-foreground hover:text-foreground"
+          >
+            {t("common.cancel")}
+          </button>
+        </div>
+      ) : null}
+
+      {/* The drawer's own session — who is on it, since when, with what float. */}
+      {sellView === "till" && shiftState?.shift ? <ShiftBanner state={shiftState} /> : null}
+
+      {ordersBoardOn && sellView === "orders" ? (
+        <LiveOrdersPanel onSendToTill={(card) => void loadOrderIntoCart(card)} />
+      ) : shiftState?.shift ? (
         <>
         {/* A reward code is spent from the till, inside a shift, so the redemption
             carries the operator and the drawer it was honoured from. The button is

@@ -284,6 +284,14 @@ export type PublicMenuItem = {
   available: boolean;
   /** A service (haircut, wash) rather than a packet off the shelf. */
   is_service: boolean;
+  /**
+   * The sides and upgrades this dish asks about, frozen at publish time.
+   *
+   * Frozen like the price: the guest's phone cannot read the shop's catalogue,
+   * and a group edited mid-service must not change what a guest is looking at
+   * while they tap it. Empty means the dish goes straight into the order.
+   */
+  choice_groups: ChoiceGroup[];
 };
 
 /** Everything the public menu needs, in one object — one read, no N+1. */
@@ -295,6 +303,12 @@ export type PublicMenuPayload = {
   logo_emoji: string | null;
   logo_url: string | null;
   district: string | null;
+  /**
+   * The branch the QR code belongs to, so a guest's order lands in the right
+   * kitchen. Null only for a shop published before branches were carried on the
+   * menu — ordering is then closed rather than guessed at.
+   */
+  branch_id: string | null;
   branch_name: string | null;
   currency: "UGX";
   /** The welcome offer, and how long a claim lasts. */
@@ -517,6 +531,16 @@ export type ChoiceOption = {
   id: string;
   name: string;
   price_ugx: number;
+  /**
+   * Is there any of it left today? Absent = yes, because every option written
+   * before this field existed is one the shop still serves.
+   *
+   * This is the kitchen's answer, not a stock count: "Matooke is finished" is
+   * said at the pass, and it must reach the till tile and the guest's phone in
+   * the same breath. A disabled option is shown, greyed and unsellable — deleting
+   * it would lose the fact that it is on the menu at all.
+   */
+  available?: boolean;
 };
 
 /**
@@ -1864,6 +1888,15 @@ export type TableTab = SyncColumns & {
   /** The bill that settled it, once the customer has paid. */
   sale_id: string | null;
   note: string | null;
+  /**
+   * Who ordered from their own phone, when the QR page asked and they answered.
+   * All three are optional: a table is a table whether or not the guest typed a
+   * name, and a phone number that did not parse is never stored as a guess.
+   */
+  guest_name?: string | null;
+  guest_phone?: string | null;
+  /** The CRM row the phone matched or created, for a visit count that follows. */
+  customer_id?: string | null;
 };
 
 /** How a line is cooked: first, main, or poured at the bar. */
@@ -1937,6 +1970,18 @@ export type OrderSlip = SyncColumns & {
   /** The table this belongs to, for the screen and the printed header. */
   tab_code: string;
   notes: string | null;
+  /**
+   * Why the shop refused the order — the guest's phone shows this sentence, so a
+   * rejection is never a silent disappearance. Null on every slip that was not
+   * refused, including one voided at the pass for a kitchen reason.
+   */
+  void_reason?: string | null;
+  /**
+   * Who fired it: the till, the pass, or the guest's own phone. The live board
+   * marks the last kind, because an order nobody rang up needs a human to look
+   * at it.
+   */
+  source?: "till" | "pass" | "qr";
 };
 
 /** One line of a fired slip. */
