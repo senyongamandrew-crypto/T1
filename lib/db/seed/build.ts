@@ -11,8 +11,15 @@
  */
 import { hashPin, saltFor } from "@/lib/auth/pin";
 import { PASSWORD_ALGO } from "@/lib/auth/password";
+import { buildMenuPayload } from "@/lib/marketing/menu";
+import { rewardExpiry } from "@/lib/marketing/rewards";
 import type {
-  AuditLog, Branch, StaffSession, Business, Category, CreditEntry, Customer, Device,
+  AuditLog,
+  PublicMenu,
+  QrStation,
+  RewardRedemption,
+  SmsCampaign,
+  SmsMessage, Branch, StaffSession, Business, Category, CreditEntry, Customer, Device,
   EfrisRecord, EscrowTransaction, Expense, MomoMessage, OutboxOp, Payment,
   Product, ProductSellingUnit, PurchaseOrder, Sale, SaleItem, Shift,
   StockBatch, StockLevel, StockMovement, Supplier, TaxObligation, TaxPosting,
@@ -126,6 +133,12 @@ export type SeedBundle = {
   business_subscriptions: BusinessSubscription[];
   subscription_payments: SubscriptionPayment[];
   system_health_logs: SystemHealthLog[];
+  /* v21 — the marketing module's demo data. */
+  qr_stations: QrStation[];
+  reward_redemptions: RewardRedemption[];
+  sms_campaigns: SmsCampaign[];
+  sms_messages: SmsMessage[];
+  public_menus: PublicMenu[];
 };
 
 type StaffRef = { id: string; name: string; phone: string };
@@ -156,6 +169,18 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
       // The shop's default UI language; each staff row can override it.
       locale: "en",
       default_reorder_window_days: 7,
+      // The marketing add-on, on: the demo shop is on Growth, and a visitor
+      // should land in a working module rather than a paywall.
+      marketing: {
+        enabled: true,
+        slug: "sample-shop",
+        reward_label: "a free 500ml soda on your next visit",
+        reward_expiry_days: 7,
+        sms_sender_id: "HAX",
+        sms_credits_balance: 480,
+        quiet_hours: { start: 21, end: 7 },
+        auto_publish: true,
+      },
     },
     created_at: iso(at(now, 420, 9)),
     updated_at: iso(at(now, 1, 18)),
@@ -302,12 +327,28 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     expiry_tracked: p.expiry_tracked,
     emoji: p.emoji,
     is_active: true,
+    // The QR menu's own copy. A few lines, because "Sugar 1kg" is a shelf label
+    // and a menu needs a sentence — and one item stays off the public menu so the
+    // "Show on QR menu" switch has a visible example of both states.
+    show_on_qr_menu: !MENU_HIDDEN.has(p.id),
+    menu_description: MENU_COPY[p.id] ?? null,
     ...syncCols(iso(at(now, 380, 9))),
   }));
 
   const customers: Customer[] = CUSTOMERS.map((c, i) => ({
     ...c,
     business_id: BUSINESS_ID,
+    // The CRM columns the marketing module reads. Two of the seven are QR leads
+    // who opted in, one has stopped, and the rest are till customers — which is
+    // exactly what a shop's list looks like after a month with the module on.
+    email: CRM_PROFILES[c.id]?.email ?? null,
+    dob_month_day: CRM_PROFILES[c.id]?.dob ?? null,
+    source: CRM_PROFILES[c.id]?.source ?? "TILL_CREDIT",
+    sms_opt_in: CRM_PROFILES[c.id]?.opt_in ?? true,
+    opt_out_at: CRM_PROFILES[c.id]?.opt_out ? iso(at(now, 9, 16)) : null,
+    visit_count: CRM_PROFILES[c.id]?.visits ?? 2,
+    total_spent: CRM_PROFILES[c.id]?.spent ?? 0,
+    tags: CRM_PROFILES[c.id]?.tags ?? ["Regular"],
     last_activity_at: iso(at(now, 24 - i, 12)),
     ...syncCols(iso(at(now, 200 - i * 7, 10))),
   }));
@@ -1482,6 +1523,160 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     },
   ];
 
+
+  /* ---------------------------------------------------------------- marketing */
+
+  /**
+   * The marketing module's demo data.
+   *
+   * One counter code and two tables — the smallest set that makes the "which
+   * station did this come from?" question answerable. Scan counts are seeded so a
+   * freshly opened module shows that the codes have been used rather than a row
+   * of zeroes.
+   */
+  const qr_stations: QrStation[] = [
+    { name: "Counter", kind: "counter", code: "counter", scans: 34 },
+    { name: "Table 1", kind: "table", code: "table-1", scans: 21 },
+    { name: "Table 2", kind: "table", code: "table-2", scans: 12 },
+  ].map((station, index) => ({
+    id: `qr_${station.code}`,
+    business_id: BUSINESS_ID,
+    branch_id: "br_kikuubo",
+    name: station.name,
+    kind: station.kind as QrStation["kind"],
+    code: station.code,
+    is_active: true,
+    scan_count: station.scans,
+    ...syncCols(iso(at(now, 21 - index, 9))),
+  }));
+
+  const rewardIssuedAt = iso(at(now, 3, 11));
+  const rewardRedeemedAt = iso(at(now, 2, 15));
+
+  const reward_redemptions: RewardRedemption[] = [
+    {
+      id: "rwd_demo_active",
+      business_id: BUSINESS_ID,
+      branch_id: "br_kikuubo",
+      customer_id: "cus_nakato",
+      customer_name: "Nakato Sarah",
+      code: "HAX4K9",
+      reward_label: "a free 500ml soda on your next visit",
+      status: "ACTIVE",
+      issued_at: rewardIssuedAt,
+      expires_at: rewardExpiry(rewardIssuedAt, 7),
+      redeemed_at: null,
+      redeemed_by: null,
+      redeemed_by_name: null,
+      shift_id: null,
+      station_code: "table-1",
+      ...syncCols(rewardIssuedAt),
+    },
+    {
+      id: "rwd_demo_used",
+      business_id: BUSINESS_ID,
+      branch_id: "br_kikuubo",
+      customer_id: "cus_mukasa",
+      customer_name: "Mukasa John",
+      code: "HAXR2T",
+      reward_label: "a free 500ml soda on your next visit",
+      status: "REDEEMED",
+      issued_at: iso(at(now, 6, 10)),
+      expires_at: rewardExpiry(iso(at(now, 6, 10)), 7),
+      redeemed_at: rewardRedeemedAt,
+      redeemed_by: "usr_cashier_brian",
+      redeemed_by_name: "Okello Brian",
+      shift_id: shifts[0]?.id ?? null,
+      station_code: "counter",
+      ...syncCols(rewardRedeemedAt),
+    },
+  ];
+
+  const sms_campaigns: SmsCampaign[] = [
+    {
+      id: "cmp_demo_weekly",
+      business_id: BUSINESS_ID,
+      name: "Weekly special",
+      template: "weekly",
+      body: "[Name], this week at [Business]: [Offer]. Valid until [Date].",
+      audience: "all_opted_in",
+      status: "SENT",
+      scheduled_at: null,
+      sent_at: iso(at(now, 5, 10)),
+      recipients: 4,
+      segments: 1,
+      credits: 4,
+      blocked_reason: null,
+      created_by: "usr_owner",
+      created_by_name: "Ssemakula Andrew",
+      ...syncCols(iso(at(now, 5, 10))),
+    },
+    {
+      id: "cmp_demo_slow",
+      business_id: BUSINESS_ID,
+      name: "Slow hour — 4 PM buy 1 get 1 free",
+      template: "slow_hour",
+      body: "Quiet today? From 4 PM to 7 PM, enjoy [Offer] at [Business]. Come through — we saved you a seat.",
+      audience: "regulars",
+      status: "DRAFT",
+      scheduled_at: null,
+      sent_at: null,
+      recipients: 3,
+      segments: 1,
+      credits: 3,
+      blocked_reason: null,
+      created_by: "usr_owner",
+      created_by_name: "Ssemakula Andrew",
+      ...syncCols(iso(at(now, 1, 9))),
+    },
+  ];
+
+  const sms_messages: SmsMessage[] = ["cus_nakato", "cus_aisha", "cus_kato"].map((customerId, index) => {
+    const customer = customers.find((row) => row.id === customerId);
+    const sentAt = iso(at(now, 5, 10 + index * 0.01));
+    return {
+      id: `sms_demo_${index + 1}`,
+      business_id: BUSINESS_ID,
+      campaign_id: "cmp_demo_weekly",
+      customer_id: customerId,
+      phone: customer?.phone ?? "",
+      body: "This week at Sample Shop: a free 500ml soda on your next visit. Reply STOP to opt out.",
+      status: "SENT" as const,
+      provider: "demo",
+      provider_ref: `demo-seed-${index + 1}`,
+      error: null,
+      sent_at: sentAt,
+      ...syncCols(sentAt),
+    };
+  });
+
+  /**
+   * The published menu, built by the same function the shop's "Publish" button
+   * calls — so the demo payload cannot drift from the code that produces a real
+   * one, and a price edited in the catalogue shows the difference tomorrow.
+   */
+  const menuBusiness: Business = { ...business, settings: { ...business.settings } };
+  const public_menus: PublicMenu[] = [
+    {
+      id: `menu_${BUSINESS_ID}`,
+      business_id: BUSINESS_ID,
+      slug: "sample-shop",
+      payload: buildMenuPayload({
+        business: menuBusiness,
+        branch: branches[0],
+        products,
+        levels: stockLevels,
+        categories,
+        stations: qr_stations,
+        now,
+      }),
+      published_at: iso(at(now, 0, 8)),
+      published_by: "usr_owner",
+      item_count: products.filter((product) => product.show_on_qr_menu !== false).length,
+      ...syncCols(iso(at(now, 0, 8))),
+    },
+  ];
+
   return {
     businesses: [business], branches, users_roles, categories, products,
     product_units: productUnits, category_templates: CATEGORY_TEMPLATES,
@@ -1497,7 +1692,102 @@ export function buildSeed(now: Date = new Date()): SeedBundle {
     business_subscriptions: [subscription],
     subscription_payments: subscriptionPayments,
     system_health_logs: healthLogs,
+    qr_stations,
+    reward_redemptions,
+    sms_campaigns,
+    sms_messages,
+    public_menus,
   };
 }
 
 export { SUPPLIERS };
+
+/* ------------------------------------------------------ marketing demo data */
+
+/**
+ * Menu copy for a handful of lines. The rest keep their shelf name, which is what
+ * a duka menu mostly looks like — one sentence for the thing the shop wants to
+ * sell, nothing for the salt.
+ */
+const MENU_COPY: Record<string, string> = {
+  prd_soda_coke_500ml: "Chilled, straight from the chiller. Ask for a cold one.",
+  prd_soda_sprite_500ml: "Cold Sprite, 500ml returnable bottle.",
+  prd_water_rwenzori_500ml: "Sealed Rwenzori mineral water.",
+  prd_milk_fresh_500ml: "Fresh dairy, delivered this morning.",
+  prd_bread_top_400g: "Baked today. Sliced on request.",
+  prd_blueband_250g: "Margarine, 250g tub.",
+};
+
+/** One line kept off the public menu, so the toggle has both states to show. */
+const MENU_HIDDEN = new Set(["prd_cement_nyati_50kg"]);
+
+/**
+ * What each seeded customer looks like to the CRM.
+ *
+ * Deliberately uneven: two QR leads, one customer who texted STOP, a birthday
+ * inside the next week (so `birthday_week` is not an empty screen on a fresh
+ * install), and a mix of visit counts so the audience presets differ from each
+ * other on the day the demo is opened.
+ */
+const CRM_PROFILES: Record<
+  string,
+  {
+    email?: string | null;
+    dob?: string | null;
+    source?: "QR_SCAN" | "TILL_CREDIT" | "MANUAL_ENTRY";
+    opt_in?: boolean;
+    opt_out?: boolean;
+    visits?: number;
+    spent?: number;
+    tags?: string[];
+  }
+> = {
+  cus_nakato: {
+    email: "sarah.nakato@example.com",
+    dob: "12-09",
+    source: "QR_SCAN",
+    opt_in: true,
+    visits: 6,
+    spent: 486_000,
+    tags: ["Regular", "VIP"],
+  },
+  cus_aisha: {
+    email: "aisha.nabirye@example.com",
+    dob: "03-14",
+    source: "TILL_CREDIT",
+    opt_in: true,
+    visits: 9,
+    spent: 1_240_000,
+    tags: ["Regular", "VIP", "Credit Customer"],
+  },
+  cus_mukasa: {
+    source: "TILL_CREDIT",
+    opt_in: true,
+    visits: 3,
+    spent: 210_000,
+    tags: ["Regular", "Credit Customer"],
+  },
+  cus_namusoke: {
+    dob: "07-22",
+    source: "TILL_CREDIT",
+    opt_in: true,
+    visits: 2,
+    spent: 96_000,
+    tags: ["First-Timer"],
+  },
+  cus_ssempala: {
+    source: "TILL_CREDIT",
+    opt_in: false,
+    opt_out: true,
+    visits: 4,
+    spent: 158_000,
+    tags: ["Regular", "Credit Customer"],
+  },
+  cus_kato: {
+    source: "TILL_CREDIT",
+    opt_in: true,
+    visits: 5,
+    spent: 720_000,
+    tags: ["Regular", "Credit Customer"],
+  },
+};

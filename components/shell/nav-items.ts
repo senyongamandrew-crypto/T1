@@ -1,5 +1,5 @@
 import {
-  BookOpen, ClipboardList, House, Package, ScrollText, ShoppingBag, TrendingUp, Users,
+  BookOpen, ClipboardList, House, Megaphone, Package, ScrollText, ShoppingBag, TrendingUp, Users,
 } from "lucide-react";
 import type { TranslationKey } from "@/lib/i18n";
 import type { Permission } from "@/lib/domain";
@@ -13,7 +13,8 @@ export type NavKey =
   | "ledgers"
   | "growth"
   | "team"
-  | "audit";
+  | "audit"
+  | "marketing";
 
 export type NavItem = {
   key: NavKey;
@@ -61,6 +62,9 @@ export const NAV_ITEMS: NavItem[] = [
   // everybody has been doing. The permission filters them for everyone else.
   { key: "team", href: "/team", labelKey: "nav.team", descKey: "nav.team.desc", icon: Users, permission: "staff.manage" },
   { key: "audit", href: "/audit", labelKey: "nav.audit", descKey: "nav.audit.desc", icon: ScrollText, permission: "audit.view" },
+  // The online add-on. Owner and manager only, and only on a plan that carries it —
+  // the screen itself explains the plan gate rather than hiding silently.
+  { key: "marketing", href: "/marketing", labelKey: "nav.marketing", descKey: "nav.marketing.desc", icon: Megaphone, permission: "marketing.manage" },
 ];
 
 /**

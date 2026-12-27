@@ -69,6 +69,8 @@ import { discountDecision } from "@/lib/rbac";
 import type { Approval } from "@/lib/db/staff";
 import { ShiftGate, ShiftBanner } from "./shift-gate";
 import { useBranchShift } from "@/lib/hooks/use-branch-shift";
+import { planAllowsMarketing } from "@/lib/marketing/gate";
+import { RedeemRewardButton } from "@/features/pos/redeem-reward";
 import type { PosProduct } from "./use-pos-data";
 import type { CoreDepositRule } from "@/types/domain";
 
@@ -484,6 +486,23 @@ export function PosScreen() {
 
       {shiftState?.shift ? (
         <>
+        {/* A reward code is spent from the till, inside a shift, so the redemption
+            carries the operator and the drawer it was honoured from. The button is
+            absent on a plan without the marketing module — nothing else changes. */}
+        {business && planAllowsMarketing(business.plan) && staff ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2">
+            <span className="text-[11px] leading-snug text-muted-foreground">{t("pos.redeemHint")}</span>
+            <RedeemRewardButton
+              ctx={{
+                business_id: business.id,
+                branch_id: branch?.id ?? null,
+                staff: { id: staff.id, full_name: staff.full_name },
+                role,
+              }}
+              shiftId={shiftState.shift?.id ?? null}
+            />
+          </div>
+        ) : null}
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0 space-y-2.5">
             {loyaltyOn ? (

@@ -75,6 +75,8 @@ section("navigation");
     "/offline",
     "/pay",
     "/control-center",
+    // The public QR menu: reached by scanning a code, never from the app's nav.
+    "/m",
   ];
   const orphans = routes.filter((r) => !hrefs.includes(r) && !reachableWithoutNav.includes(r));
   ok("every route is reachable from the nav or a menu", orphans.length === 0, orphans.join(", ") || `${routes.length} routes`);

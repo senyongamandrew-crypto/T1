@@ -109,6 +109,12 @@ async function main() {
     // alternator at Nakawa and the one at Kikuubo are the same part with the
     // same deposit. The *entries* are per branch, because money is.
     "core_deposit_rules",
+    // A published menu belongs to the shop, not to a counter: the same customer
+    // scans the same code whichever till happens to be open, and a campaign is
+    // sent once for the business rather than once per branch.
+    "public_menus",
+    "sms_campaigns",
+    "sms_messages",
   ]);
 
   const missingBusiness: string[] = [];

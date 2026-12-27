@@ -118,8 +118,203 @@ export type BusinessSettings = {
   shared_device?: boolean;
   /** Ask a manager before a void, even for a cashier who normally may void. */
   require_void_approval?: boolean;
+  /**
+   * The QR menu, lead capture and SMS wallet.
+   *
+   * Kept in one object because the whole module is optional and plan-gated: a
+   * shop on the base plan has no `marketing` key at all, and every reader treats
+   * a missing object as "off" rather than "default on".
+   */
+  marketing?: MarketingSettings;
   /** Free-text notes the owner keeps on the business. */
   [key: string]: unknown;
+};
+
+/** What the owner configures for the QR menu, rewards and SMS campaigns. */
+export type MarketingSettings = {
+  /** The module's own switch, on top of the plan gate. */
+  enabled?: boolean;
+  /** The public menu's address segment: `/m?b=<slug>`. Derived from the name. */
+  slug?: string;
+  /** What the welcome card offers — "a FREE soft drink", "10% off". */
+  reward_label?: string;
+  /** How long a claim code lives, in days. */
+  reward_expiry_days?: number;
+  /** The sender ID shown on the handset. */
+  sms_sender_id?: string;
+  /** The wallet the campaign builder spends from. */
+  sms_credits_balance?: number;
+  /**
+   * Hours when a blast is not allowed to leave, in 24h local time. Defaults to
+   * 21 → 7: a marketing SMS at 02:00 is how an opt-out is born.
+   */
+  quiet_hours?: { start: number; end: number };
+  /** Publish the menu automatically whenever a price or availability changes. */
+  auto_publish?: boolean;
+};
+
+/** Where a CRM customer came from. */
+export const MARKETING_SOURCES = ["QR_SCAN", "TILL_CREDIT", "MANUAL_ENTRY"] as const;
+export type MarketingSource = (typeof MARKETING_SOURCES)[number];
+
+/**
+ * A station a QR code can point at — a table, a barber chair, a wash bay, a
+ * reception counter. The `code` is what the URL carries, so staff can see where
+ * the scan came from without asking.
+ */
+export type QrStation = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  name: string;
+  kind: QrStationKind;
+  /** URL-safe, unique per business: "table-1", "chair-3", "counter". */
+  code: string;
+  is_active: boolean;
+  /** How many scans this code has taken, written by the public page. */
+  scan_count: number;
+};
+
+export const QR_STATION_KINDS = ["counter", "table", "chair", "bay", "room"] as const;
+export type QrStationKind = (typeof QR_STATION_KINDS)[number];
+
+/** A one-time welcome reward, issued by a QR claim and spent at the till. */
+export type RewardRedemption = SyncColumns & {
+  id: string;
+  business_id: string;
+  branch_id: string;
+  customer_id: string;
+  customer_name: string;
+  /** Printed on the handset as `HAX-4K9`: six characters, prefixed for staff. */
+  code: string;
+  reward_label: string;
+  status: RewardStatus;
+  issued_at: string;
+  expires_at: string;
+  redeemed_at: string | null;
+  /** The operator who took the code, and the drawer it came out of. */
+  redeemed_by: string | null;
+  redeemed_by_name: string | null;
+  shift_id: string | null;
+  /** Which QR station issued it, when the scan carried one. */
+  station_code: string | null;
+};
+
+export const REWARD_STATUSES = ["ACTIVE", "REDEEMED", "EXPIRED"] as const;
+export type RewardStatus = (typeof REWARD_STATUSES)[number];
+
+/** One campaign: the copy, who gets it, and what it cost. */
+export type SmsCampaign = SyncColumns & {
+  id: string;
+  business_id: string;
+  name: string;
+  /** The template id, or `custom`. */
+  template: string;
+  body: string;
+  audience: SmsAudience;
+  status: SmsCampaignStatus;
+  /** ISO timestamp when it should leave, if scheduled. */
+  scheduled_at: string | null;
+  sent_at: string | null;
+  recipients: number;
+  segments: number;
+  credits: number;
+  /** Why it was blocked, when it was. */
+  blocked_reason: string | null;
+  created_by: string;
+  created_by_name: string;
+};
+
+export const SMS_CAMPAIGN_STATUSES = ["DRAFT", "SCHEDULED", "SENT", "BLOCKED"] as const;
+export type SmsCampaignStatus = (typeof SMS_CAMPAIGN_STATUSES)[number];
+
+export const SMS_AUDIENCES = [
+  "all_opted_in",
+  "first_time",
+  "regulars",
+  "inactive_14",
+  "inactive_30",
+  "birthday_today",
+  "birthday_week",
+] as const;
+export type SmsAudience = (typeof SMS_AUDIENCES)[number];
+
+/**
+ * One handset's copy of a campaign.
+ *
+ * Kept per recipient so a failed send is a row with an error, not a number in a
+ * summary nobody can chase, and so "did Kato get it?" has an answer.
+ */
+export type SmsMessage = SyncColumns & {
+  id: string;
+  business_id: string;
+  /** Null for the transactional welcome SMS, which belongs to no campaign. */
+  campaign_id: string | null;
+  customer_id: string | null;
+  phone: string;
+  body: string;
+  status: SmsMessageStatus;
+  provider: string;
+  provider_ref: string | null;
+  error: string | null;
+  sent_at: string | null;
+};
+
+export const SMS_MESSAGE_STATUSES = ["QUEUED", "SENT", "FAILED", "SKIPPED"] as const;
+export type SmsMessageStatus = (typeof SMS_MESSAGE_STATUSES)[number];
+
+/**
+ * One item as the public page draws it.
+ *
+ * Prices and availability are **snapshotted at publish**, because the customer's
+ * phone has no access to the shop's IndexedDB and a menu must not lie about what
+ * a thing costs today.
+ */
+export type PublicMenuItem = {
+  id: string;
+  name: string;
+  description: string | null;
+  /** Whole UGX, the branch's selling price. */
+  price: number;
+  category_id: string | null;
+  category_name: string;
+  emoji: string | null;
+  photo_url: string | null;
+  /** False when the shelf is empty or the owner hid it at the counter. */
+  available: boolean;
+  /** A service (haircut, wash) rather than a packet off the shelf. */
+  is_service: boolean;
+};
+
+/** Everything the public menu needs, in one object — one read, no N+1. */
+export type PublicMenuPayload = {
+  version: 1;
+  slug: string;
+  business_id: string;
+  business_name: string;
+  logo_emoji: string | null;
+  logo_url: string | null;
+  district: string | null;
+  branch_name: string | null;
+  currency: "UGX";
+  /** The welcome offer, and how long a claim lasts. */
+  reward_label: string | null;
+  reward_expiry_days: number;
+  items: PublicMenuItem[];
+  stations: { code: string; name: string; kind: QrStationKind }[];
+  published_at: string;
+};
+
+/** The menu a customer's phone reads. One row per shop, rewritten on publish. */
+export type PublicMenu = SyncColumns & {
+  id: string;
+  business_id: string;
+  slug: string;
+  /** The whole menu as the public page needs it, in one read. */
+  payload: PublicMenuPayload;
+  published_at: string;
+  published_by: string | null;
+  item_count: number;
 };
 
 export type Business = {
@@ -330,6 +525,17 @@ export type Product = SyncColumns & {
    * never a stock movement: the units already belong to the branch.
    */
   shelf_min_qty?: number | null;
+  /**
+   * Shown on the public QR menu. Absent means "not yet decided": the publisher
+   * treats a product with no answer as visible, so a shop that turns the module
+   * on for the first time sees its real menu rather than an empty one, and the
+   * owner hides what should not be public.
+   */
+  show_on_qr_menu?: boolean;
+  /** One line under the name on the menu — "served with chapati". */
+  menu_description?: string | null;
+  /** Optional photo for the public menu; falls back to the product's emoji. */
+  menu_photo_url?: string | null;
 };
 
 /** How a drink leaves the shop. Ordered as the till shows the chips. */
@@ -558,6 +764,21 @@ export type Customer = SyncColumns & {
   business_id: string;
   name: string;
   phone: string;
+  /**
+   * The CRM columns. All optional: a customer created by the till is still a
+   * customer, and a shop that never turns the marketing module on simply has
+   * rows without them.
+   */
+  email?: string | null;
+  /** `MM-DD` without a year — a birthday, not a date of birth. */
+  dob_month_day?: string | null;
+  source?: MarketingSource | null;
+  sms_opt_in?: boolean;
+  opt_out_at?: string | null;
+  visit_count?: number;
+  total_spent?: number;
+  /** "VIP", "First-Timer", "Regular", "Credit Customer". */
+  tags?: string[];
   location: string | null;
   credit_limit: number;
   /** 0–100, nudged by repayment behaviour. Seeds the ebanja risk badge. */
