@@ -65,6 +65,7 @@ export function CheckoutDialog({
   discount = 0,
   approval = null,
   loyalty = null,
+  initialMethod = null,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -78,6 +79,12 @@ export function CheckoutDialog({
    * branch's rules. Null when the shop runs no programme or nobody was looked up.
    */
   loyalty?: { customer: Customer; balance: number; config: LoyaltyConfig } | null;
+  /**
+   * The rail already chosen on the invoice. Absent means cash, which is what a
+   * counter takes by default; picking MoMo on the panel opens this sheet with
+   * the whole total already on that line, so nobody types it twice.
+   */
+  initialMethod?: PaymentMethod | null;
   onComplete: (result: CompletedSale, escrowMeta?: { pin: string; orderRef: string }) => void;
   /**
    * Maintenance window: MoMo/Airtel collection and escrow need the cloud to
@@ -164,7 +171,7 @@ export function CheckoutDialog({
   // Start from "all cash" — the single most common sale in a Kikuubo shop.
   React.useEffect(() => {
     if (!open) return;
-    setAmounts({ cash: String(totals.total) });
+    setAmounts({ [initialMethod ?? "cash"]: String(totals.total) });
     setRefs({});
     setCustomerName("");
     setCustomerPhone("");

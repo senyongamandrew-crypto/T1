@@ -70,7 +70,7 @@ import { LoyaltyBar, type LoyaltyCustomer } from "@/features/loyalty/loyalty-bar
 import { useLoyaltyConfig } from "@/features/loyalty/use-loyalty";
 import { PinLockScreen } from "./staff-switch";
 import { ManagerOverrideDialog } from "@/components/rbac/manager-override-dialog";
-import { DEFAULT_DISCOUNT_LIMIT } from "@/lib/domain";
+import { DEFAULT_DISCOUNT_LIMIT, type PaymentMethod } from "@/lib/domain";
 import { discountDecision } from "@/lib/rbac";
 import type { Approval } from "@/lib/db/staff";
 import { ShiftGate, ShiftBanner } from "./shift-gate";
@@ -135,6 +135,12 @@ export function PosScreen() {
   /** What the last good scan put in the cart — the overlay shows it under the lens. */
   const [lastScan, setLastScan] = React.useState<string | null>(null);
   const [checkoutOpen, setCheckoutOpen] = React.useState(false);
+  /**
+   * The rail the invoice is set to. Chosen on the panel, carried into the
+   * checkout sheet, and reset when the bill is paid so the next customer does
+   * not inherit somebody else's MoMo.
+   */
+  const [payMethod, setPayMethod] = React.useState<PaymentMethod>("cash");
   const [cartOpen, setCartOpen] = React.useState(false);
   const [receipt, setReceipt] = React.useState<CompletedSale | null>(null);
   const [receiptOpen, setReceiptOpen] = React.useState(false);
@@ -462,6 +468,7 @@ export function PosScreen() {
       });
     }
     setLines([]);
+    setPayMethod("cash");
     // The points were spent on that bill; the next customer starts at zero.
     setLoyaltyCustomer(null);
     setReceipt(result);
@@ -719,7 +726,7 @@ export function PosScreen() {
           <aside className="hidden lg:block">
             <div className="hax-card sticky top-20 flex max-h-[calc(100dvh-6rem)] flex-col p-3">
               <div className="mb-2 flex items-center justify-between">
-                <h2 className="font-display text-[13px] font-bold">{t("sell.cart")}</h2>
+                <h2 className="font-display text-[13px] font-bold">{t("pos.invoice")}</h2>
                 <span className="text-[10px] font-semibold text-muted-foreground">
                   {t("pos.cartLines", { count: totals.count })}
                 </span>
@@ -741,6 +748,8 @@ export function PosScreen() {
                   setDiscountOpen(true);
                 }}
                 onRemoveDiscount={() => resetDiscount()}
+                method={payMethod}
+                onMethod={setPayMethod}
                 className="min-h-0 flex-1"
               />
             </div>
@@ -799,11 +808,9 @@ export function PosScreen() {
             </span>
           </span>
           <span className="min-w-0 flex-1 text-left">
-            <span className="block text-[12px] font-bold leading-tight">
-              {t("pos.viewCart")}
-            </span>
+            <span className="block text-[12px] font-bold leading-tight">{t("pos.viewOrderBar")}</span>
             <span className="block text-[10px] opacity-80">
-              {t("pos.charge", { amount: ugx(totals.total) })}
+              {t("pos.itemsCount", { count: totals.count })}
             </span>
           </span>
           <span className="shrink-0 font-display text-[15px] font-bold tabular">
@@ -818,9 +825,9 @@ export function PosScreen() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <ShoppingBag className="size-4" />
-              {t("sell.cart")}
+              {t("pos.invoice")}
             </DialogTitle>
-            <DialogDescription>{t("pos.cartLines", { count: totals.count })}</DialogDescription>
+            <DialogDescription>{t("pos.itemsCount", { count: totals.count })}</DialogDescription>
           </DialogHeader>
           <CartPanel
             lines={lines}
@@ -844,6 +851,8 @@ export function PosScreen() {
               setDiscountOpen(true);
             }}
             onRemoveDiscount={() => resetDiscount()}
+            method={payMethod}
+            onMethod={setPayMethod}
           />
         </DialogContent>
       </Dialog>
@@ -936,6 +945,7 @@ export function PosScreen() {
         }
         discount={totals.discount}
         approval={approval ? { id: approval.approved_by, full_name: approval.approved_by_name } : null}
+        initialMethod={payMethod}
         onComplete={(result, escrowMeta) => {
           handleComplete(result, escrowMeta);
           resetDiscount();
