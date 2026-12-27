@@ -8,25 +8,33 @@ import { buildSeed, DEVICE_IDS } from "./build";
 export const SEED_VERSION = 16;
 
 /**
- * Demo mode: open the app on a clean, default shop every time.
+ * Demo mode — **off**.
  *
- * While this is `true` — which is right for showing the build to people — a
- * full load wipes this device's local data and restores the sample shop, so the
- * app behaves exactly like a freshly installed one: same catalogue, same staff,
- * same demo passkeys (`122sss` for the owner), no leftovers from an earlier
- * build, no half-migrated IndexedDB. Refresh and you are back at the start.
+ * The switch used to wipe this device and restore the sample shop on every load,
+ * which is how the build was shown to people. It is off now: the app opens as a
+ * shop with nothing in it, and the owner's own name, branch and catalogue are the
+ * only data in the product. Nothing is hidden — the sample shop is still one
+ * deliberate tap away in onboarding ("explore with sample data").
  *
- * It is deliberately a one-line switch, because it is also the most destructive
- * thing in the codebase:
+ * Three things follow from `false`, and all of them matter:
  *
- *   · **Turn it off** before anybody keeps real books in the app. With it off,
- *     boot only re-seeds the *sample* tenant when its dataset changes, and a
- *     shop the owner created is never touched.
- *   · **It seeds on a first run too.** A brand-new device opens the sample shop
- *     instead of the setup wizard while this is on; that is the point of demo
- *     mode, and it stops being true the moment the flag is false.
+ *   · **A brand-new device opens the setup wizard**, not a fake shop.
+ *   · **Nothing is wiped on load.** A shop that keeps books here never loses a
+ *     sale to a refresh; the demo tenant is only rebuilt when somebody asks.
+ *   · **The demo shop this device already has is retired once** (see
+ *     `retireSampleShopOnce`) so the first open after this build is genuinely
+ *     empty rather than a leftover Sample Shop from demo mode.
+ *
+ * Flipping it back to `true` restores the old behaviour for a demo phone; the
+ * code paths are kept, because a showroom build is a legitimate thing to want.
  */
-export const FRESH_START_ON_LOAD = true;
+export const FRESH_START_ON_LOAD: boolean = false;
+
+/** The sample tenant's id — the only business a wipe is ever allowed to touch. */
+export const SAMPLE_BUSINESS_ID = "biz_kampala_central";
+
+/** Set once the demo shop has been removed from this device. */
+export const DEMO_RETIRED_KEY = "demo_retired_v1";
 
 export const SESSION_META_KEY = "session";
 export const SEED_META_KEY = "seed_version";
@@ -111,9 +119,60 @@ export async function seedIfNeeded(force = false): Promise<{ seeded: boolean }> 
   return seedDatabase(force);
 }
 
+/**
+ * Remove the showroom shop from a device that has nothing else on it.
+ *
+ * This is the one migration that *deletes* rather than adds, so it is fenced on
+ * four sides:
+ *
+ *   1. it only runs when demo mode is off (a demo phone wants its data back);
+ *   2. it only runs once — `demo_retired_v1` is set either way, so a device that
+ *      later loads the sample shop on purpose keeps it;
+ *   3. it only touches a device whose **every** business is the sample tenant —
+ *      a shop with even one business of its own is never wiped;
+ *   4. it clears the rows, never the schema, and leaves `meta` alone except for
+ *      the session pointer (which named a business that no longer exists) and
+ *      the marker itself.
+ *
+ * Returns true when it actually removed something, which is only ever used by the
+ * tests and by the boot sequence's own bookkeeping.
+ */
+export async function retireSampleShopOnce(): Promise<boolean> {
+  // A showroom phone wants its shop back on every load; only a build with demo
+  // mode off clears the runway.
+  if (FRESH_START_ON_LOAD) return false;
+  const db = getDb();
+  if (await getMeta<boolean>(DEMO_RETIRED_KEY)) return false;
+
+  const shops = await db.businesses.toArray();
+  if (shops.length === 0) {
+    await setMeta(DEMO_RETIRED_KEY, true);
+    return false;
+  }
+  if (!shops.every((business) => business.id === SAMPLE_BUSINESS_ID)) {
+    // Somebody's real shop is in here: leave every row where it is.
+    await setMeta(DEMO_RETIRED_KEY, true);
+    return false;
+  }
+
+  await db.transaction("rw", db.tables, async () => {
+    for (const table of db.tables) {
+      if (table.name === "meta") continue;
+      await table.clear();
+    }
+  });
+  await db.meta.delete(SESSION_META_KEY);
+  await setMeta(DEMO_RETIRED_KEY, true);
+  return true;
+}
+
 /** Explicit, user-initiated sample data (never runs on its own). */
 export async function loadSampleShop(): Promise<{ seeded: boolean }> {
-  return seedDatabase(true);
+  // Deliberate: the marker stops a later open from "retiring" what was just asked
+  // for, and the sample tenant stays until the owner deletes it.
+  const result = await seedDatabase(true);
+  await setMeta(DEMO_RETIRED_KEY, true);
+  return result;
 }
 
 export async function seedDatabase(force = false): Promise<{ seeded: boolean }> {

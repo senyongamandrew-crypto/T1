@@ -247,7 +247,7 @@ section("The demo ships a working module");
     "a birthday inside the week exists, so the audience is not empty",
     /dob: "12-09"/.test(seedBuild),
   );
-  ok("the service worker cache is bumped", /const VERSION = "hax-v6"/.test(read("public/sw.js")));
+  ok("the service worker cache is bumped", /const VERSION = "hax-v7"/.test(read("public/sw.js")));
 }
 
 section("The words exist in both packs");

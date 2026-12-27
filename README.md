@@ -83,20 +83,23 @@ record**: name, logo, phone, district, TIN, collection account, receipt footer.
 A second business in the switcher shows its own logo and its own catalogue, and
 neither can see the other — the app ships no shop name at all.
 
-### Demo mode — a clean install on every reload
+### First run — an empty shop, not a demo
 
-While the build is being shown to people, `lib/db/seed/index.ts` exports
-`FRESH_START_ON_LOAD = true`. With it on, every full load wipes this device's
-local IndexedDB and restores the sample shop exactly as a new install would:
-same catalogue, same staff, same demo passkey (`122sss` for the owner). No data
-from an older build survives a refresh.
+`lib/db/seed/index.ts` exports `FRESH_START_ON_LOAD = false`. The app opens the
+way an installed app should: no tenant, no catalogue, no invented customers — the
+setup wizard on `/onboarding`, and then only what the owner enters.
 
-It is one line to switch off — and it must be off before anybody keeps real books
-in the app, because it also means a shop created in the setup wizard is gone on
-the next reload. With the flag false, boot only re-seeds the *sample* tenant when
-its dataset version changes, and a real shop is never touched. The Settings
-screen shows a **Demo mode** badge while it is on, and every load ends with a
-short toast instead of a silent wipe.
+A device that still holds the showroom shop from an earlier demo build loses it
+**once**, on the first open of this build: `retireSampleShopOnce()` clears the
+rows only when *every* business on the device is the sample tenant, drops the
+session pointer that named it, and marks the device so it never runs again. A
+device with a shop of its own is never touched — not even to delete the sample
+sitting beside it. The one-line toast ("Sample shop removed") is the only trace,
+because a screen disappearing is not something a person should have to discover.
+
+Turning it back on (`FRESH_START_ON_LOAD = true`) restores the showroom
+behaviour — wipe and reseed on every load — for a phone used to demonstrate the
+product. The code path is kept and tested in both directions.
 
 ### The sample shop (opt-in)
 

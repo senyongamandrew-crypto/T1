@@ -273,22 +273,39 @@ test("the demo owner ships a real passkey, not a PIN with a longer hat", async (
   assert.equal(bad.ok, false);
 });
 
-test("demo mode boots into a clean default shop, once per load", async () => {
+test("the app opens empty: demo mode is off, and a leftover sample shop is retired once", async () => {
   const seed = await import("../lib/db/seed/index.ts");
   const { getDb } = await import("../lib/db/index.ts");
+  const db = getDb();
 
-  assert.equal(seed.FRESH_START_ON_LOAD, true, "demo mode is the current build's contract");
+  assert.equal(seed.FRESH_START_ON_LOAD, false, "the build opens as a real, empty shop");
   assert.equal(seed.SEED_VERSION, 16, "the marketing dataset is the current bump");
 
-  const db = getDb();
-  await seed.seedDatabase(true);
+  // 1. A fresh device: nothing to retire, and nothing is invented on boot.
+  for (const table of db.tables) if (table.name !== "meta") await table.clear();
+  await db.meta.clear();
+  assert.equal(await seed.retireSampleShopOnce(), false);
+  const boot = await seed.seedIfNeeded();
+  assert.equal(boot.seeded, false, "an empty device is not handed a fake shop");
+  assert.equal((await db.businesses.count()), 0, "…and it lands on onboarding");
 
-  // Anything left over from the previous load — a sale, a new shop, a stale
-  // staff row — must be gone after the boot, not merged into the sample data.
+  // 2. A device that only ever had the showroom shop: it is removed, once.
+  await seed.seedDatabase(true);
+  await db.meta.delete(seed.DEMO_RETIRED_KEY);
+  const retired = await seed.retireSampleShopOnce();
+  assert.equal(retired, true, "the leftover sample shop is removed");
+  assert.equal((await db.businesses.count()), 0, "not one tenant is left behind");
+  assert.equal(await db.meta.get(seed.SESSION_META_KEY), undefined, "the session no longer names a dead shop");
+  assert.equal(await db.meta.get(seed.DEMO_RETIRED_KEY).then((row) => row?.value), true);
+  assert.equal(await seed.retireSampleShopOnce(), false, "the retirement happens once, not every open");
+
+  // 3. A shop of the owner's own is never touched, even with the sample beside it.
+  await seed.seedDatabase(true);
+  await db.meta.delete(seed.DEMO_RETIRED_KEY);
   const at = new Date().toISOString();
   await db.businesses.put({
-    id: "biz_leftover",
-    name: "Leftover Shop",
+    id: "biz_real",
+    name: "Real Shop",
     legal_name: null,
     tin: null,
     category: "retail",
@@ -316,22 +333,18 @@ test("demo mode boots into a clean default shop, once per load", async () => {
     last_device_id: null,
     synced_at: null,
   } as never);
+  assert.equal(await seed.retireSampleShopOnce(), false, "a real shop blocks the wipe");
+  assert.ok(await db.businesses.get("biz_real"), "the owner's shop survives");
+  assert.ok(await db.businesses.get(seed.SAMPLE_BUSINESS_ID), "…and so does the sample it sits beside");
 
-  const result = await seed.seedIfNeeded();
-  assert.equal(result.seeded, true, "a load restores the sample shop");
-
-  assert.equal(await db.businesses.get("biz_leftover"), undefined, "the wipe is a real wipe");
-  const sample = await db.businesses.get("biz_kampala_central");
-  assert.ok(sample, "the default shop is there");
+  // 4. The sample shop is still one deliberate tap away, and a deliberate load is
+  //    never "retired" on the next open.
+  const loaded = await seed.loadSampleShop();
+  assert.equal(loaded.seeded, true);
+  assert.ok(await db.businesses.get(seed.SAMPLE_BUSINESS_ID));
+  assert.equal(await seed.retireSampleShopOnce(), false, "asking for the sample keeps it");
 
   const owner = await db.users_roles.get("usr_owner");
-  assert.equal(owner?.pin_hint, "ss", "the default owner secret is the printed passkey");
+  assert.equal(owner?.pin_hint, "ss", "the sample owner secret is unchanged");
   assert.equal(owner?.pin_algo, "pbkdf2-sha256");
-
-  // A second call in the same load must not seed again: two clears racing is
-  // how a table ends up half-written.
-  const marker = await db.meta.get("seeded_at");
-  const again = await seed.seedIfNeeded();
-  assert.equal(again.seeded, false, "one wipe per load, not one per mount");
-  assert.equal((await db.meta.get("seeded_at"))?.value, marker?.value);
 });
