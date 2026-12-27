@@ -50,6 +50,23 @@ for f in supabase/migrations/000*.sql; do psql "$DATABASE_URL" -f "$f"; done
 psql "$DATABASE_URL" -f supabase/seed.sql
 ```
 
+### The masthead and the account sheet
+
+The phone masthead is two regions: **who/where** on the left — logo, business
+name with its switcher chevron, and one line carrying the branch and the signed-in
+role — and **two controls** on the right, a sync icon that shows a count only
+while the queue has work, and the avatar. The language button and the bare number
+that sat beside it are gone; they moved into the sheet behind the avatar, where
+they have a label.
+
+The sheet — account and preferences — is one drawer with six blocks in the order
+a person asks: operator and shift (avatar, name, role, "On shift since 09:12" or
+"Off shift"), sync queue with a live count and a Sync Now that flushes it,
+app language, a Settings row ("Printer, receipts, business info"), the theme and
+viewer-role preferences, and the two drawer actions — **Switch Operator** and
+**End Shift / Cash-Up** — which open the same hand-over and cash-up dialogs the
+till's banner uses, so "expected in the drawer" means one thing.
+
 ### The bottom bar
 
 Five taps, whatever the role. `mobileNav()` in `components/shell/nav-items.ts`
@@ -67,7 +84,7 @@ truncating a label. Above `lg` the sidebar still lists every entry, unchanged.
 
 | Area | State |
 | --- | --- |
-| App shell (mobile header, 5-tab bar with a `More` sheet, desktop sidebar) | **Working** |
+| App shell (two-region mobile header, account & preferences sheet, 5-tab bar with a `More` grid, desktop sidebar) | **Working** |
 | Theme system: light / dark / system + Outdoor contrast | **Working** |
 | 10-language registry (EN · LG · SW · XOG · NYN · CGG · TTJ · ACH · LGG · KDI), searchable, persisted; a language becomes selectable only when its pack covers every screen | **Working** |
 | Offline sync badge, queue drawer, conflict state | **Working** (simulated transport) |
@@ -162,6 +179,7 @@ hard-coded in the components.
 │   ├── shell/                        # the app chrome (one component per role)
 │   │   ├── app-shell.tsx             # responsive frame for every breakpoint
 │   │   ├── app-header.tsx            # mobile masthead + desktop top bar
+│   │   ├── account-sheet.tsx         # avatar → account, sync, language, drawer actions
 │   │   ├── bottom-nav.tsx            # 5-tab bar: four screens + More (< lg)
 │   │   ├── side-nav.tsx              # left sidebar (>= lg), same items
 │   │   ├── business-switcher.tsx     # business · branch · role dropdown

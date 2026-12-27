@@ -3,13 +3,13 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronRight, LayoutGrid } from "lucide-react";
+import { LayoutGrid } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
 import { useNavBadges } from "@/lib/hooks/use-shop";
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { isOverflowActive, mobileNav, visibleNav, type NavItem } from "./nav-items";
+import { isOverflowActive, mobileNav, MORE_CARD_DESC, visibleNav, type NavItem } from "./nav-items";
 import { useModules } from "@/lib/hooks/use-modules";
 
 /**
@@ -169,56 +169,57 @@ export function BottomNav() {
             </DialogDescription>
           </div>
 
-          <ul className="divide-y">
+          {/* A 2×2 grid: four cards, each with an icon, a name and the line that
+              says what is inside. Not a list of eight — the sheet is a shelf, and
+              a shelf you can read at a glance beats a column you scroll. */}
+          <div className="grid grid-cols-2 gap-2 p-3">
             {overflow.map((item) => {
               const Icon = item.icon;
               const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
               const badge = badgeOf(item);
               return (
-                <li key={item.key}>
-                  <Link
-                    href={item.href}
-                    aria-current={active ? "page" : undefined}
-                    onClick={() => setMoreOpen(false)}
-                    className={cn(
-                      "flex items-center gap-3 px-4 py-3 transition-colors active:bg-muted",
-                      active ? "bg-muted" : "hover:bg-muted/60",
-                    )}
-                  >
+                <Link
+                  key={item.key}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => setMoreOpen(false)}
+                  className={cn(
+                    "flex min-h-[96px] flex-col gap-1.5 rounded-lg border p-3 transition-colors active:bg-muted",
+                    active ? "border-primary/40 bg-primary/8" : "bg-card hover:bg-muted/60",
+                  )}
+                >
+                  <span className="flex items-center gap-1.5">
                     <span
                       className={cn(
-                        "flex size-10 shrink-0 items-center justify-center rounded-lg border",
+                        "flex size-9 items-center justify-center rounded-lg border",
                         active
                           ? "border-primary/40 bg-primary/10 text-primary"
-                          : "bg-card text-muted-foreground",
+                          : "bg-background text-muted-foreground",
                       )}
                     >
-                      <Icon className="size-[19px]" />
+                      <Icon className="size-[18px]" />
                     </span>
-                    <span className="min-w-0 flex-1">
-                      <span
-                        className={cn(
-                          "flex items-center gap-1.5 text-[13.5px] leading-tight",
-                          active ? "font-bold text-foreground" : "font-semibold",
-                        )}
-                      >
-                        <span className="truncate">{t(item.labelKey)}</span>
-                        {badge > 0 && (
-                          <span className="tabular shrink-0 rounded bg-destructive px-1 text-[9px] font-bold leading-[15px] text-destructive-foreground">
-                            {badge > 9 ? "9+" : badge}
-                          </span>
-                        )}
+                    {badge > 0 && (
+                      <span className="tabular ml-auto rounded bg-destructive px-1 text-[9px] font-bold leading-[15px] text-destructive-foreground">
+                        {badge > 9 ? "9+" : badge}
                       </span>
-                      <span className="mt-0.5 block truncate text-[10.5px] leading-snug text-muted-foreground">
-                        {t(item.descKey)}
-                      </span>
-                    </span>
-                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-                  </Link>
-                </li>
+                    )}
+                  </span>
+                  <span
+                    className={cn(
+                      "text-[12.5px] leading-tight",
+                      active ? "font-bold text-foreground" : "font-semibold",
+                    )}
+                  >
+                    {t(item.labelKey)}
+                  </span>
+                  <span className="line-clamp-2 text-[10px] leading-snug text-muted-foreground">
+                    {t(MORE_CARD_DESC[item.key] ?? item.descKey)}
+                  </span>
+                </Link>
               );
             })}
-          </ul>
+          </div>
         </DialogContent>
       </Dialog>
     </>

@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import {
-  Boxes, ClipboardCheck, Contrast, Moon, RotateCcw, Settings,
+  Boxes, ClipboardCheck, Contrast, Languages, Moon, RotateCcw, Settings,
   ShieldHalf, ShieldCheck, Sun, SunMedium, UserRound, Users,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -35,7 +35,7 @@ export function UserMenu() {
   // The showroom shop's rebuild is only offered while the showroom shop is the
   // one open. On a real shop it would be a button that deletes the books.
   const onSampleShop = business?.id === SAMPLE_BUSINESS_ID;
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { theme, setTheme } = useTheme();
   const { outdoor, setOutdoor } = useOutdoor();
   const [resetting, setResetting] = React.useState(false);
@@ -130,6 +130,16 @@ export function UserMenu() {
           <Link href="/settings">
             <Users />
             <span className="flex-1">{t("settings.staff")}</span>
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          {/* The masthead's language button moved into the account sheet; on a
+              desktop the same control lives in Settings, so this row points
+              there and names the language it will change. */}
+          <Link href="/settings">
+            <Languages />
+            <span className="flex-1">{t("acct.language")}</span>
+            <span className="text-[10.5px] font-semibold text-muted-foreground">{language.native}</span>
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>

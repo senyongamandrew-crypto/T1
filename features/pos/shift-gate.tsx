@@ -42,7 +42,7 @@ function clockOf(iso: string): string {
 }
 
 /** The people who may take a drawer: anyone active, operators first. */
-function useDrawerPeople() {
+export function useDrawerPeople() {
   const { staffList } = useSession();
   return React.useMemo(
     () =>
@@ -357,7 +357,7 @@ export function ShiftBanner({ state }: { state: BranchShiftState }) {
 /* Hand-over                                                                   */
 /* -------------------------------------------------------------------------- */
 
-function SwitchOperatorDialog({
+export function SwitchOperatorDialog({
   people,
   onClose,
   onSubmit,
@@ -452,7 +452,7 @@ function SwitchOperatorDialog({
 /* Cash-up                                                                     */
 /* -------------------------------------------------------------------------- */
 
-function CashUpDialog({
+export function CashUpDialog({
   state,
   onClose,
   onDone,

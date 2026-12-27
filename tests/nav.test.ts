@@ -149,6 +149,26 @@ test("the bar computes its columns instead of hard-coding eight", () => {
   assert.match(src, /t\("nav\.more"\)/, "the fifth tab is labelled");
   assert.match(src, /isOverflowActive\(overflow, pathname\)/, "More highlights on its screens");
   assert.match(src, /gridTemplateColumns: `repeat\(\$\{Math\.max\(1, primary\.length/, "columns follow the tab count");
-  assert.match(src, /t\(item\.descKey\)/, "sheet rows explain where they go");
+  assert.match(
+    src,
+    /t\(MORE_CARD_DESC\[item\.key\] \?\? item\.descKey\)/,
+    "each card explains where it goes, with a fallback for a module with no card line",
+  );
+  assert.match(src, /grid grid-cols-2 gap-2 p-3/, "the sheet is a 2×2 grid of cards");
   assert.ok(!/truncate px-0\.5/.test(src), "labels get breathing room, not a 2 px squeeze");
+});
+
+test("each More card has its own one-line descriptor", async () => {
+  const mod = await navModule();
+  const { overflow } = mod.mobileNav(ownerItems(mod));
+  const carded = overflow.filter((item) => mod.MORE_CARD_DESC[item.key]);
+  assert.deepEqual(
+    carded.map((item) => item.key),
+    ["growth", "team", "audit", "marketing"],
+    "the four admin cards carry a line written for the card",
+  );
+  for (const item of overflow) {
+    const key = mod.MORE_CARD_DESC[item.key] ?? item.descKey;
+    assert.ok(key, `${item.key} has a descriptor`);
+  }
 });
