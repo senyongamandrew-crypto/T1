@@ -50,13 +50,24 @@ for f in supabase/migrations/000*.sql; do psql "$DATABASE_URL" -f "$f"; done
 psql "$DATABASE_URL" -f supabase/seed.sql
 ```
 
+### The bottom bar
+
+Five taps, whatever the role. `mobileNav()` in `components/shell/nav-items.ts`
+splits the role's screens: Home, Sell, Stock and Ledgers stay in the bar, and
+everything else — Growth, CRM & Marketing, Team, Audit trail, and a service
+shop's Operations — opens from a `More` sheet with a real label, a line of
+description and the same badges. Five screens or fewer get a flat bar and no
+sheet. `More` carries the active highlight whenever the current screen is one of
+its own, and the row is a computed grid, so no cell can be squeezed into
+truncating a label. Above `lg` the sidebar still lists every entry, unchanged.
+
 ---
 
 ## What is in the box
 
 | Area | State |
 | --- | --- |
-| App shell (mobile header, 5-tab bar, desktop sidebar) | **Working** |
+| App shell (mobile header, 5-tab bar with a `More` sheet, desktop sidebar) | **Working** |
 | Theme system: light / dark / system + Outdoor contrast | **Working** |
 | 10-language registry (EN · LG · SW · XOG · NYN · CGG · TTJ · ACH · LGG · KDI), searchable, persisted; a language becomes selectable only when its pack covers every screen | **Working** |
 | Offline sync badge, queue drawer, conflict state | **Working** (simulated transport) |
@@ -151,7 +162,7 @@ hard-coded in the components.
 │   ├── shell/                        # the app chrome (one component per role)
 │   │   ├── app-shell.tsx             # responsive frame for every breakpoint
 │   │   ├── app-header.tsx            # mobile masthead + desktop top bar
-│   │   ├── bottom-nav.tsx            # fixed 5-tab bar (< lg)
+│   │   ├── bottom-nav.tsx            # 5-tab bar: four screens + More (< lg)
 │   │   ├── side-nav.tsx              # left sidebar (>= lg), same items
 │   │   ├── business-switcher.tsx     # business · branch · role dropdown
 │   │   ├── permission-gate.tsx       # route-level role door

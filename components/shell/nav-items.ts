@@ -81,3 +81,60 @@ export function visibleNav(
     (item) => can(item.permission) && (!item.modules || item.modules.some(hasModule)),
   );
 }
+
+/**
+ * How many taps fit in a phone's bottom bar.
+ *
+ * Eight entries in one row is how `CRM & Marketing` ended up rendered as
+ * `CRM & Ma`: the labels were truncating, not wrapping, so the last tab on the
+ * right lost its end. Five is the number that fits at 320 px with a 10 px label —
+ * four screens plus the `More` sheet that holds the rest.
+ */
+export const MOBILE_TABS = 5;
+/** With overflow, the fifth slot belongs to `More`, so four screens show. */
+export const MOBILE_PRIMARY = MOBILE_TABS - 1;
+
+export type MobileNav = {
+  /** Tabs rendered straight in the bar, left to right. */
+  primary: NavItem[];
+  /** Everything else, in the sheet behind `More`. Empty = no More tab. */
+  overflow: NavItem[];
+};
+
+/**
+ * The four screens that are the bar, by key.
+ *
+ * Not "the first four in the list": a shop that runs chairs also has
+ * `Operations` sitting between Sell and Stock, and a positional slice would push
+ * Ledgers into the sheet to make room for it. The till, the shelf, the debtors
+ * book and the dashboard are the four a shopkeeper reaches for without thinking,
+ * so they are named.
+ */
+const CORE_TABS: NavKey[] = ["home", "sell", "stock", "ledgers"];
+
+/**
+ * Split the role's screens into what the bottom bar shows and what `More` holds.
+ *
+ * A cashier sees two screens, so they get two tabs and no `More` — a sheet with
+ * nothing in it is worse than no sheet. An owner sees eight or nine, so Home,
+ * Sell, Stock and Ledgers stay put and Growth, CRM, Team, Audit and any service
+ * screen move one tap deeper. Within each half the order is `NAV_ITEMS` order, so
+ * the bar does not reshuffle between builds or between roles.
+ */
+export function mobileNav(items: NavItem[]): MobileNav {
+  if (items.length <= MOBILE_TABS) return { primary: items, overflow: [] };
+
+  const primary = items.filter((item) => CORE_TABS.includes(item.key)).slice(0, MOBILE_PRIMARY);
+  const rest = items.filter((item) => !primary.includes(item));
+  // A role that cannot open one of the four (a cashier manager without the
+  // debtors book) still gets four taps: fill from the front rather than leaving
+  // a hole in a bar that has the room.
+  while (primary.length < MOBILE_PRIMARY && rest.length > 0) primary.push(rest.shift() as NavItem);
+
+  return { primary, overflow: items.filter((item) => !primary.includes(item)) };
+}
+
+/** True when the current path is one of the screens `More` stands for. */
+export function isOverflowActive(overflow: NavItem[], pathname: string): boolean {
+  return overflow.some((item) => pathname === item.href || pathname.startsWith(`${item.href}/`));
+}
