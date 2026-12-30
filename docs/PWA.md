@@ -139,6 +139,14 @@ dialog on purpose — a shop mid-sale should never be interrupted by one.
 The app's data is untouched by any of this: IndexedDB is not cleared when the
 shell cache is.
 
+The same is true of **uninstalling** the icon: the shell goes, the books stay.
+So "start again on a fresh install" is not something the phone can do by itself —
+Settings → **Start a new shop** is the deliberate door. It offers a JSON copy of
+every table first, then asks the owner to type `FRESH`, then empties every table
+while keeping the language and the boot markers, and lands on the setup wizard.
+The seed marker survives on purpose: a device with no books must not be handed
+the sample shop again. See `docs/CATEGORIES.md` §4a.
+
 ---
 
 ## 5. Why not an APK

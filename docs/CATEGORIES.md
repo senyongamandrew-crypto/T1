@@ -326,6 +326,29 @@ The three things the brief said must not break, and how they are held:
    (`useModules()`), not per keystroke, and no module adds a network call. A
    service line is *cheaper* than a goods line — it skips the stock path.
 
+## 4a · Changing trade on a phone that already has books
+
+A shopkeeper who opens a bar today and wants to try a boutique tomorrow cannot
+get there by uninstalling the app: the icon goes, IndexedDB stays. The trade is
+also not something the category picker can change mid-books — switching the shape
+re-derives panels, but the sales, stock and staff of the old trade are still in
+the same tables.
+
+The honest route is a deliberate clear, and it lives in Settings:
+
+| Step | What happens | Why it is shaped that way |
+| --- | --- | --- |
+| Save a copy | `readDeviceBooks()` → JSON file with every table and the meta markers | Outside the dialog, so the copy is already on the phone before the warning is read |
+| Type the word | `FRESH` (the constant, not a literal in the JSX) | A tap can be a mis-tap; typing cannot |
+| Clear | `startFreshOnThisDevice()` in one transaction | A dead battery half-way cannot leave half a shop |
+| Land | hard navigation to `/onboarding` | The shell's in-memory session still names a tenant that no longer exists |
+
+Owner only (`settings.manage`), and hidden when `FRESH_START_ON_LOAD` is on — a
+demo build rebuilds the sample shop on every load, so a second door there would
+lie. The clear keeps every `meta` key except the session pointer; keeping
+`seed_version` is what stops the next boot from quietly re-installing the sample
+tenant (`tests/fresh-start.test.ts` pins both).
+
 ---
 
 ## 5 · Adding a twelfth category
