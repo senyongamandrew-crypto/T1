@@ -29,6 +29,7 @@ import { Separator } from "@/components/ui/separator";
 import { AddBranchForm, AddStaffForm, BusinessEditor, PlanCard, SubscriptionCard } from "./settings-forms";
 import { BusinessShapeCard } from "./business-shape";
 import { CategoryFeaturesCard } from "./category-features";
+import { FreshStartCard } from "./fresh-start-card";
 import { CounterSecurityCard } from "./counter-security";
 import { OperatorTitleCard } from "./operator-title";
 import { LoyaltyRulesCard } from "./loyalty-rules-card";
@@ -410,9 +411,15 @@ export function SettingsScreen() {
         </div>
       </section>
 
+      {/* Starting over ----------------------------------------------------
+          The books are on this phone, so trying another trade needs a real
+          door: a copy first, then a typed word, then the wizard. Hidden in
+          demo mode, where clearing would only rebuild the sample shop. */}
+      {!FRESH_START_ON_LOAD ? <FreshStartCard canManage={canManage} /> : null}
+
       {/* Sample data ------------------------------------------------------
-          Only on the showroom shop. On a real business this card would be a
-          button that deletes the books, which is not a card worth having. */}
+          Only on the showroom shop. A real business gets the fresh-start card
+          above instead, which saves a copy before it deletes anything. */}
       {FRESH_START_ON_LOAD || business?.id === SAMPLE_BUSINESS_ID ? (
       <section className="hax-card overflow-hidden">
         <div className="flex flex-col gap-2 p-3.5 sm:flex-row sm:items-center sm:justify-between">
