@@ -28,14 +28,33 @@ import { platformErrorText } from "@/lib/platform/messages";
 import { useI18n } from "@/lib/i18n/provider";
 import { useSession } from "@/components/providers/session-provider";
 import { useFeature } from "@/lib/hooks/use-features";
-import { ugx, ugxExact, ugxPlain } from "@/lib/format";
+import { ugx, ugxExact, ugxPerUnit, ugxPlain } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { COST_SCALE, calculateWeightedCost } from "@/lib/inventory/units";
 import { intakeMath, reconcileLineCosts } from "@/lib/inventory/intake";
+import {
+  blendedBaseCost,
+  intakeTotals,
+  sizeBaseCost,
+  sizeCost,
+  sizeUnits,
+  suggestedPackCost,
+  withLineCost,
+  withPackCost,
+  withPieces,
+  withQuantity,
+  type SizeEntry,
+} from "@/lib/inventory/mixed-intake";
 import { CatalogError, createSupplier, saveProductPack } from "@/lib/db/catalog";
 import { InventoryError } from "@/lib/db/inventory";
 import { PayablesError, receiveDelivery } from "@/lib/db/purchasing";
 import type { TransportBasis } from "@/lib/inventory/landed";
+import {
+  readPackCosts,
+  rememberPackCosts,
+  savedPackCost,
+  type PackCostBook,
+} from "@/lib/inventory/pack-costs";
 import type { Product, ProductSellingUnit } from "@/types/domain";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -60,8 +79,18 @@ import {
   packPieces,
   productPacksOf,
   type PackValue,
+  type ProductPack,
 } from "./pack-editor";
 
+/**
+ * One **size row** on a delivery: "5 × Carton (24)". A product can have several
+ * of these at once — that is what mixed receiving is — so `lines` is flat and the
+ * screen groups it by `product.id`.
+ *
+ * The two costs are both live and both exact: `packCost` is what one package
+ * cost, `lineCost` is the whole row. `anchor` remembers which one the clerk
+ * typed last, so a quantity change moves the other instead of fighting them.
+ */
 type Line = {
   key: string;
   product: Product;
@@ -74,11 +103,57 @@ type Line = {
    */
   pack: PackValue;
   quantity: number;
-  /** What the whole line cost on the invoice, in UGX. */
+  /** Exact UGX for ONE package — `24 500 ÷ 12 = 2 041.666…`, never rounded. */
+  packCost: number;
+  /** Exact UGX for the whole row. */
   lineCost: number;
+  /** Which cost the clerk typed last: that one is held, the other follows. */
+  anchor: "pack" | "line";
   expiryDate: string;
   batchNumber: string;
 };
+
+/** A line read as the pure size entry the arithmetic works on. */
+const entryOf = (line: Line): SizeEntry => ({
+  key: line.key,
+  pieces: Math.max(1, packPieces(line.pack) || 1),
+  quantity: line.quantity,
+  packCost: line.packCost,
+  lineCost: line.lineCost,
+  anchor: line.anchor,
+});
+
+/** …and written back, with the costs the entry derived. */
+const applyEntry = (line: Line, entry: SizeEntry): Line => ({
+  ...line,
+  quantity: entry.quantity,
+  packCost: entry.packCost,
+  lineCost: entry.lineCost,
+  anchor: entry.anchor,
+});
+
+/** "bottle" → "Bottle", for the loose single unit's name. */
+const unitWord = (baseUnit: string) =>
+  baseUnit ? baseUnit.charAt(0).toUpperCase() + baseUnit.slice(1) : "Single";
+
+type Card = { productId: string; product: Product; lines: Line[] };
+
+/** `lines` grouped by product, in the order each product first appeared. */
+function cardsOf(lines: readonly Line[]): Card[] {
+  const order: string[] = [];
+  const byId = new Map<string, Card>();
+  for (const line of lines) {
+    const id = line.product.id;
+    let card = byId.get(id);
+    if (!card) {
+      card = { productId: id, product: line.product, lines: [] };
+      byId.set(id, card);
+      order.push(id);
+    }
+    card.lines.push(line);
+  }
+  return order.map((id) => byId.get(id)!);
+}
 
 const newKey = () => `l_${Math.random().toString(36).slice(2, 9)}`;
 // Paying a supplier from the counter: the note, the two wallets, or a bank slip
@@ -130,6 +205,12 @@ export function IntakeSheet({
   const [supplierName, setSupplierName] = React.useState("");
   const [supplierPhone, setSupplierPhone] = React.useState("");
   const [supplierBusy, setSupplierBusy] = React.useState(false);
+  /**
+   * The prices this shop last paid per package, per product. Read once when the
+   * sheet opens; written back after a delivery so the next lorry auto-fills the
+   * figure the supplier actually charged (see `lib/inventory/pack-costs`).
+   */
+  const [packBook, setPackBook] = React.useState<PackCostBook>({});
 
   const unitsFor = React.useCallback(
     (productId: string) =>
@@ -146,19 +227,52 @@ export function IntakeSheet({
   );
 
   /**
-   * A sensible starting line cost: the pieces in *this* pack at today's average.
+   * What one base unit last cost, from the newest lorry that carried it.
    *
-   * Pieces, not the ladder row — the owner may have changed a carton of 100 into
-   * a carton of 24, and the suggested invoice figure has to follow the number on
-   * the screen or the batch cost is wrong on arrival.
+   * The batch is the saved buying price: `receiveStock` writes the money paid
+   * divided by the base units received, to four decimals. Reading it back is how
+   * a supplier's price change on one delivery becomes the auto-fill on the next —
+   * there is no second place where a pack price could go stale.
    */
-  const suggestedLineCost = React.useCallback(
-    (productId: string, pieces: number, quantity: number) => {
-      const level = data.rows.find((r) => r.product.id === productId);
-      const perBase = level?.avg_cost ?? 0;
-      return Math.max(0, Math.round(perBase * Math.max(1, pieces) * Math.max(1, quantity)));
+  const lastBaseCost = React.useCallback(
+    (productId: string) => {
+      let newest: { at: string; cost: number } | null = null;
+      for (const batch of data.batches) {
+        if (batch.product_id !== productId) continue;
+        if (!Number.isFinite(batch.buying_cost_per_base_unit)) continue;
+        if (!newest || batch.received_at >= newest.at) {
+          newest = { at: batch.received_at, cost: batch.buying_cost_per_base_unit };
+        }
+      }
+      return newest?.cost ?? null;
     },
-    [data.rows],
+    [data.batches],
+  );
+
+  /**
+   * A sensible starting price for ONE package of `pieces` base units.
+   *
+   * Unrounded on purpose: a tin at `24 500 ÷ 12` stays 2 041.666…, so twelve of
+   * them are 24 500 on the invoice, not 24 504. The pieces come from the pack on
+   * screen, never from a ladder row — a carton edited from 100 to 24 must be
+   * priced as 24.
+   */
+  const suggestCostFor = React.useCallback(
+    (product: Product, pieces: number) => {
+      // The shop's own price for this pack comes first: it is what the supplier
+      // charged last time, per pack, with nothing averaged away.
+      const remembered = savedPackCost(packBook, product.id, pieces);
+      if (remembered != null) return remembered;
+      const level = data.rows.find((row) => row.product.id === product.id);
+      return suggestedPackCost({
+        pieces,
+        lastBatchBaseCost: lastBaseCost(product.id),
+        averageBaseCost: level?.avg_cost_per_base_unit ?? null,
+        costPrice: product.cost_price,
+        defaultPackSize: level?.pack_size ?? 1,
+      });
+    },
+    [data.rows, lastBaseCost, packBook],
   );
 
   /** The ladder row a pack matches, so an existing size is reused, never doubled. */
@@ -178,27 +292,50 @@ export function IntakeSheet({
     [unitsFor],
   );
 
-  /** A fresh line, with the product's default pack already in the editor. */
+  /**
+   * A fresh size row, with the product's default pack already in the editor and
+   * its price already filled from live state. `pieces` picks another size on the
+   * same card ("+ Add another size").
+   */
   const lineFor = React.useCallback(
-    (product: Product, quantity: number): Line => {
+    (product: Product, quantity: number, pieces?: number): Line => {
       const unit = defaultUnit(product.id);
-      const pack = unit ? packFromUnit(unit) : { code: "single", label: "Single Piece", pieces: "1" };
+      const pack = unit ? packFromUnit(unit) : { code: "single", label: unitWord(product.base_unit), pieces: "1" };
+      if (pieces != null && Math.max(1, Math.round(pieces)) !== Math.max(1, packPieces(pack) || 1)) {
+        const size = Math.max(1, Math.round(pieces));
+        const match = productPacksOf(unitsFor(product.id)).find((option) => option.pieces === size);
+        pack.label = match?.label ?? unitWord(product.base_unit);
+        pack.code = null;
+        pack.pieces = String(size);
+      }
+      const size = Math.max(1, packPieces(pack) || 1);
+      const packCost = suggestCostFor(product, size);
       return {
         key: newKey(),
         product,
         unit,
         pack,
         quantity,
-        lineCost: suggestedLineCost(product.id, packPieces(pack), quantity),
+        packCost,
+        lineCost: packCost * Math.max(0, quantity),
+        anchor: "pack",
         expiryDate: "",
         batchNumber: "",
       };
     },
-    [defaultUnit, suggestedLineCost],
+    [defaultUnit, suggestCostFor, unitsFor],
   );
 
   React.useEffect(() => {
     if (!open) return;
+    let alive = true;
+    void readPackCosts()
+      .then((book) => {
+        if (alive) setPackBook(book);
+      })
+      .catch(() => {
+        /* a phone with storage disabled simply gets the batch-based guess */
+      });
     setQuery("");
     setInvoice("");
     setNote("");
@@ -218,6 +355,9 @@ export function IntakeSheet({
       setLines([]);
       setSupplierId("");
     }
+    return () => {
+      alive = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialProduct]);
 
@@ -316,7 +456,9 @@ export function IntakeSheet({
       const existing = prev.find((line) => line.product.id === hit.product.id);
       if (existing) {
         return prev.map((line) =>
-          line.key === existing.key ? { ...line, quantity: line.quantity + 1 } : line,
+          line.key === existing.key
+            ? applyEntry(line, withQuantity(entryOf(line), line.quantity + 1))
+            : line,
         );
       }
       const row = data.rows.find((r) => r.product.id === hit.product.id);
@@ -329,30 +471,83 @@ export function IntakeSheet({
     return true;
   };
 
-  const patch = (key: string, next: Partial<Line>) => {
+  /** Expiry and batch are per product card, so every size row carries them. */
+  const patchCard = (productId: string, next: Partial<Pick<Line, "expiryDate" | "batchNumber">>) => {
+    setLines((prev) => prev.map((line) => (line.product.id === productId ? { ...line, ...next } : line)));
+  };
+
+  /** Quantity, following whichever cost the clerk typed last. */
+  const setQuantity = (key: string, quantity: number) => {
     setLines((prev) =>
-      prev.map((line) => {
-        if (line.key !== key) return line;
-        const merged = { ...line, ...next };
-        // Changing the pack re-prices the line: five cartons of 24 are not five
-        // cartons of 100. Same for a new ladder row.
-        const was = packPieces(line.pack);
-        const now = packPieces(merged.pack);
-        if (now > 0 && (now !== was || (next.unit && next.unit.id !== line.unit?.id))) {
-          merged.lineCost = suggestedLineCost(merged.product.id, now, merged.quantity);
-        }
-        // The line cost is never scaled silently while the owner types a
-        // quantity: five sacks for the price of one would be a quiet gift.
-        return merged;
-      }),
+      prev.map((line) => (line.key === key ? applyEntry(line, withQuantity(entryOf(line), quantity)) : line)),
     );
   };
 
-  /** Pick a preset or edit the pieces — the ladder row follows the pack. */
+  /** The clerk typed what ONE package cost — the line total follows, exactly. */
+  const setPackCost = (key: string, packCost: number) => {
+    setLines((prev) =>
+      prev.map((line) => (line.key === key ? applyEntry(line, withPackCost(entryOf(line), packCost)) : line)),
+    );
+  };
+
+  /** The clerk typed what the WHOLE row cost — the pack cost follows, exactly. */
+  const setLineCost = (key: string, lineCost: number) => {
+    setLines((prev) =>
+      prev.map((line) => (line.key === key ? applyEntry(line, withLineCost(entryOf(line), lineCost)) : line)),
+    );
+  };
+
+  /**
+   * Pick a preset or edit the pieces — the ladder row follows the pack, and a
+   * carton that now holds 24 is priced as 24, at the same cost per base unit.
+   */
   const setPack = (key: string, pack: PackValue) => {
     const line = lines.find((l) => l.key === key);
     if (!line) return;
-    patch(key, { pack, unit: unitForPack(line.product.id, pack) });
+    const pieces = Math.max(1, packPieces(pack) || 1);
+    const was = Math.max(1, packPieces(line.pack) || 1);
+    const next =
+      pieces === was
+        ? { ...line, pack, unit: unitForPack(line.product.id, pack) }
+        : {
+            // One pack of the new size, priced at the base cost this row already
+            // carries — the clerk's own figure, not a fresh guess.
+            ...applyEntry(line, withPieces(entryOf(line), pieces)),
+            pack,
+            unit: unitForPack(line.product.id, pack),
+          };
+    setLines((prev) => prev.map((row) => (row.key === key ? next : row)));
+  };
+
+  /** Remove one whole product card from the delivery. */
+  const removeCard = (productId: string) => {
+    setLines((prev) => prev.filter((line) => line.product.id !== productId));
+  };
+
+  /** Remove one size row; the product stays while any size remains. */
+  const removeSize = (key: string) => {
+    setLines((prev) => prev.filter((line) => line.key !== key));
+  };
+
+  /**
+   * "+ Add another size" on a product card — the whole point of this screen.
+   *
+   * The next size is the smallest one the product already sells that this
+   * delivery does not yet use, so 5 cartons can be followed by 6 bottles in one
+   * tap. When every size is already on the card the largest is offered again and
+   * the clerk edits the pieces, which is a real thing to type and not an invented
+   * number.
+   */
+  const addSize = (product: Product) => {
+    setLines((prev) => {
+      const onCard = prev.filter((line) => line.product.id === product.id);
+      const used = new Set(onCard.map((line) => Math.max(1, packPieces(line.pack) || 1)));
+      const sizes = [
+        ...new Set([1, ...productPacksOf(unitsFor(product.id)).map((pack) => pack.pieces)]),
+      ].sort((a, b) => a - b);
+      const next = sizes.find((pieces) => !used.has(pieces)) ?? sizes[sizes.length - 1] ?? 1;
+      return [...prev, lineFor(product, 1, next)];
+    });
   };
 
   const maths = React.useMemo(
@@ -371,15 +566,27 @@ export function IntakeSheet({
     [lines],
   );
 
-  const lineSum = maths.reduce((sum, m) => sum + Math.round(m.line.lineCost), 0);
-  const totalUnits = maths.reduce((sum, m) => sum + m.math.baseQty, 0);
+  /** Rows the clerk has actually filled in — a size row at 0 is a draft. */
+  const liveLines = React.useMemo(() => lines.filter((line) => Math.round(line.quantity) > 0), [lines]);
+
+  /**
+   * The delivery's own totals, summed with full precision and rounded **once**,
+   * at the point of display. `exactCost` is what the rows really add to — the
+   * number that makes twelve loose tins of Blue Band 24 500 and not 24 504.
+   */
+  const totals = React.useMemo(() => intakeTotals(lines.map(entryOf)), [lines]);
+  const exactCost = totals.cost;
+  const lineSum = totals.roundedCost;
+  const totalUnits = totals.baseUnits;
+  const productCount = new Set(liveLines.map((line) => line.product.id)).size;
   const invoiceValue = Number(invoiceTotal) > 0 ? Math.round(Number(invoiceTotal)) : lineSum;
   const difference = invoiceValue - lineSum;
 
   // Expiry is a feature: a shop that never records dates is neither blocked by
   // a missing one nor shown two columns it will not fill.
   const expiryOn = useFeature("expiry_tracking");
-  const missingExpiry = expiryOn && lines.some((l) => l.product.expiry_tracked && !l.expiryDate);
+  const missingExpiry =
+    expiryOn && liveLines.some((line) => line.product.expiry_tracked && !line.expiryDate);
 
   const spread = () => {
     if (lines.length === 0) return;
@@ -428,7 +635,7 @@ export function IntakeSheet({
       return;
     }
     // A pack with no pieces would receive nothing and cost everything.
-    const badPack = lines.find((l) => packError(l.pack));
+    const badPack = liveLines.find((line) => packError(line.pack));
     if (badPack) {
       toast.error(t("pack.bad"), { description: badPack.product.name });
       return;
@@ -443,15 +650,23 @@ export function IntakeSheet({
        * owner re-typing anything. Other products never move.
        */
       const savedUnits = new Map<string, ProductSellingUnit>();
-      for (const line of lines) {
-        const pieces = packPieces(line.pack);
+      const savedSizes = new Map<string, ProductSellingUnit>();
+      for (const line of liveLines) {
+        const pieces = Math.max(1, packPieces(line.pack) || 1);
         if (line.unit && line.unit.base_unit_multiplier === pieces) continue;
+        const sizeKey = `${line.product.id}:${pieces}`;
+        const known = savedSizes.get(sizeKey);
+        if (known) {
+          savedUnits.set(line.key, known);
+          continue;
+        }
         const unit = await saveProductPack({
           ctx,
           productId: line.product.id,
           label: line.pack.label,
           pieces,
         });
+        savedSizes.set(sizeKey, unit);
         savedUnits.set(line.key, unit);
       }
 
@@ -466,19 +681,43 @@ export function IntakeSheet({
         paid,
         method,
         vatCharged,
-        lines: lines.map((line) => ({
-          product: line.product,
-          quantity: Math.max(1, Math.round(line.quantity)),
-          // The pack just saved wins; otherwise the row the editor matched.
-          unit: savedUnits.get(line.key) ?? line.unit,
-          unitCost:
-            line.quantity > 0 ? Math.round(line.lineCost / Math.max(1, line.quantity)) : line.lineCost,
-          // The whole line's money, so the batch cost ties to the invoice.
-          lineTotal: Math.round(line.lineCost),
-          expiryDate: line.expiryDate || null,
-          batchNumber: line.batchNumber.trim() || null,
-        })),
+        lines: lines
+          .filter((line) => Math.round(line.quantity) > 0)
+          .map((line) => ({
+            product: line.product,
+            quantity: Math.max(1, Math.round(line.quantity)),
+            // The pack just saved wins; otherwise the row the editor matched.
+            unit: savedUnits.get(line.key) ?? line.unit,
+            // The pack's own exact price; `lineTotal` is what carries the money.
+            unitCost: line.packCost,
+            /*
+             * The whole size row's money, in full precision. `receiveDelivery`
+             * rounds once, when it writes the invoice — so twelve tins at
+             * 2 041.666… reach the batch as 24 500, not 24 504.
+             */
+            lineTotal: line.lineCost,
+            expiryDate: line.expiryDate || null,
+            batchNumber: line.batchNumber.trim() || null,
+          })),
       });
+      /*
+       * Remember the pack prices the clerk just confirmed, one entry per size
+       * row, so the next delivery of this product opens with the supplier's
+       * current price already in the box. The delivery itself is already saved:
+       * a failure here costs a prefilled number, never a shilling of stock.
+       */
+      const byProduct = new Map<string, { pieces: number; cost: number }[]>();
+      for (const line of liveLines) {
+        const pieces = Math.max(1, packPieces(line.pack) || 1);
+        const rows = byProduct.get(line.product.id) ?? [];
+        rows.push({ pieces, cost: line.packCost });
+        byProduct.set(line.product.id, rows);
+      }
+      for (const [productId, rows] of byProduct) {
+        const book = await rememberPackCosts(productId, rows).catch(() => null);
+        if (book) setPackBook(book);
+      }
+
       toast.success(t("inv.intakeSaved", { grn: result.receiptNo, units: result.itemsReceived }), {
         description: `${ugx(result.total)} · ${
           paid ? t("inv.intakeSavedHint") : t("inv.savedOnAccount", { days: Number(termsDays) || 0 })
@@ -663,155 +902,209 @@ export function IntakeSheet({
             </div>
           </div>
 
-          {/* received lines -------------------------------------------- */}
+          {/* received lines — one card per product, many sizes on it -------- */}
           {lines.length > 0 && (
-            <ul className="divide-y rounded-lg border">
-              {lines.map((line) => {
-                const math = maths.find((m) => m.line.key === line.key)?.math;
-                const pieces = Math.max(1, packPieces(line.pack) || 1);
-                const level = rowsByProduct.get(line.product.id);
-                // A pantry kilo and a single bottle have one way to be counted, so
-                // the package / pieces / pack label row would only ask a question
-                // with one answer. It is drawn only where the ladder is real.
-                const ladder = unitsFor(line.product.id).filter((u) => u.base_unit_multiplier > 1);
-                const showPackLadder = receivesInPacks(line.product) && ladder.length > 0;
+            <ul className="space-y-2">
+              {cardsOf(lines).map((card) => {
+                const cardTotals = intakeTotals(card.lines.map(entryOf));
+                const level = rowsByProduct.get(card.productId);
+                const head = card.lines[0];
+                const ladder = productPacksOf(unitsFor(card.productId));
+                // The loose single is always offered: "5 cartons + 6 bottles"
+                // is the delivery, and a ladder that only knows cartons would
+                // make the bottles untypeable.
+                const single: ProductPack = { label: unitWord(card.product.base_unit), pieces: 1 };
+                const packChoices = ladder.some((pack) => pack.pieces === 1) ? ladder : [single, ...ladder];
+                const blended = level
+                  ? blendedBaseCost({
+                      onHand: level.quantity,
+                      averageBaseCost: level.avg_cost_per_base_unit,
+                      addedUnits: cardTotals.baseUnits,
+                      addedCost: cardTotals.cost,
+                    })
+                  : null;
                 return (
-                  <li key={line.key} className="px-2.5 py-2">
-                    <div className="flex items-start gap-2">
-                      <span className="text-base">{line.product.emoji ?? "📦"}</span>
+                  <li key={card.productId} className="rounded-lg border">
+                    <div className="flex items-start gap-2 px-2.5 pt-2">
+                      <span className="text-base">{card.product.emoji ?? "📦"}</span>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[12.5px] font-semibold">{line.product.name}</p>
+                        <p className="line-clamp-2 text-[12.5px] font-semibold">{card.product.name}</p>
                         <p className="text-[10px] text-muted-foreground">
-                          {t("inv.onHand")}: {level?.stock_packs ?? 0} × {level?.display_unit ?? line.product.base_unit} ·{" "}
+                          {t("inv.onHand")}: {level?.display_qty ?? 0} {level?.display_unit ?? card.product.base_unit} ·{" "}
                           {t("inv.buying")} {ugxPlain(level?.avg_cost_pack ?? 0)}
                         </p>
                       </div>
                       <button
                         type="button"
                         aria-label={t("common.remove")}
-                        onClick={() => setLines((prev) => prev.filter((l) => l.key !== line.key))}
+                        onClick={() => removeCard(card.productId)}
                         className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                       >
                         <Trash2 className="size-3.5" />
                       </button>
                     </div>
 
-                    <div className="mt-1.5 space-y-1.5">
-                      {/* Preset dropdown, or the pack this delivery actually came
-                          in. Raw stock skips it entirely: five kilos of beef and
-                          a sack of posho are counted, never cartoned, and asking
-                          for a pack label is what made kitchens give up. */}
-                      {showPackLadder ? (
-                        <PackEditor
-                          id={`pack-${line.key}`}
-                          value={line.pack}
-                          onChange={(pack) => setPack(line.key, pack)}
-                          packageCost={line.quantity > 0 ? line.lineCost / line.quantity : line.lineCost}
-                          productPacks={productPacksOf(unitsFor(line.product.id))}
-                        />
-                      ) : (
-                        <p className="rounded-md bg-muted/60 px-2 py-1 text-[10px] leading-snug text-muted-foreground">
-                          {receivesInPacks(line.product)
-                            ? t("inv.singleUnitNote", { unit: line.product.base_unit })
-                            : t("inv.bulkNote", { unit: line.product.base_unit })}
+                    <div className="space-y-1.5 px-2.5 pb-2 pt-1.5">
+                      {card.lines.map((line) => {
+                        const entry = entryOf(line);
+                        const math = maths.find((m) => m.line.key === line.key)?.math;
+                        const units = sizeUnits(entry);
+                        const cost = sizeCost(entry);
+                        const perUnit = sizeBaseCost(entry);
+                        return (
+                          <div key={line.key} className="rounded-md border border-dashed bg-muted/30 p-1.5">
+                            <div className="flex items-start gap-1.5">
+                              <div className="min-w-0 flex-1">
+                                {receivesInPacks(card.product) ? (
+                                  /* The package selector is the shop's own ladder
+                                     plus the presets plus a custom size — and the
+                                     pieces are editable, so "Carton (24)" today
+                                     can be "Carton (12)" next month. */
+                                  <PackEditor
+                                    compact
+                                    id={`pack-${line.key}`}
+                                    value={line.pack}
+                                    onChange={(pack) => setPack(line.key, pack)}
+                                    packageCost={line.packCost}
+                                    productPacks={packChoices}
+                                  />
+                                ) : (
+                                  <p className="rounded-md bg-muted/60 px-2 py-1 text-[10px] leading-snug text-muted-foreground">
+                                    {t("inv.bulkNote", { unit: card.product.base_unit })}
+                                  </p>
+                                )}
+                              </div>
+                              {card.lines.length > 1 && (
+                                <button
+                                  type="button"
+                                  aria-label={t("inv.removeSize")}
+                                  onClick={() => removeSize(line.key)}
+                                  className="mt-4 flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="mt-1.5 grid grid-cols-12 gap-1.5">
+                              <label className="col-span-4">
+                                <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+                                  {t("inv.quantity")}
+                                </span>
+                                <NumericInput
+                                  value={line.quantity}
+                                  min={0}
+                                  emptyFallback={0}
+                                  onValueChange={(next) => setQuantity(line.key, next ?? 0)}
+                                  className="h-10 tabular"
+                                />
+                              </label>
+                              <label className="col-span-4">
+                                <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+                                  {t("inv.packCost")}
+                                </span>
+                                <NumericInput
+                                  value={Math.round(line.packCost * 100) / 100}
+                                  decimals={2}
+                                  min={0}
+                                  emptyFallback={0}
+                                  onValueChange={(next) => setPackCost(line.key, next ?? 0)}
+                                  placeholder="0"
+                                  className="h-10 tabular"
+                                />
+                              </label>
+                              <label className="col-span-4">
+                                <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+                                  {t("inv.lineCost")}
+                                </span>
+                                <NumericInput
+                                  value={Math.round(line.lineCost * 100) / 100}
+                                  decimals={2}
+                                  min={0}
+                                  emptyFallback={0}
+                                  onValueChange={(next) => setLineCost(line.key, next ?? 0)}
+                                  placeholder="0"
+                                  className="h-10 tabular"
+                                />
+                              </label>
+                            </div>
+
+                            {units > 0 && (
+                              <p className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px]">
+                                <span className="font-semibold">
+                                  +{units.toLocaleString("en-UG")} {card.product.base_unit}
+                                </span>
+                                <span className="font-semibold text-brand tabular">{ugxExact(cost)}</span>
+                                <span className="text-muted-foreground tabular">
+                                  ~{ugxPerUnit(perUnit, card.product.base_unit)}
+                                </span>
+                                {math && math.profitPerPackage > 0 && (
+                                  <span className="font-semibold text-success tabular">
+                                    {t("prod.profit")} {ugxPlain(math.profitPerPackage)}
+                                  </span>
+                                )}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                      <div className="flex items-center justify-between gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-9 gap-1.5"
+                          onClick={() => addSize(card.product)}
+                        >
+                          <Plus className="size-3.5" />
+                          {t("inv.addSize")}
+                        </Button>
+                        <p className="text-right text-[10.5px] text-muted-foreground">
+                          <span className="font-semibold text-foreground tabular">
+                            +{cardTotals.baseUnits.toLocaleString("en-UG")} {card.product.base_unit}
+                          </span>{" "}
+                          · <span className="font-semibold text-foreground tabular">{ugxExact(cardTotals.cost)}</span>
                         </p>
-                      )}
-
-                      <div className="grid grid-cols-12 gap-1.5">
-                      <label className="col-span-4">
-                        <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
-                          {showPackLadder
-                            ? t("inv.quantity")
-                            : `${t("inv.quantity")} (${line.product.base_unit})`}
-                        </span>
-                        <NumericInput
-                          value={line.quantity}
-                          min={1}
-                          emptyFallback={1}
-                          onValueChange={(next) => patch(line.key, { quantity: next ?? 0 })}
-                          className="h-10 tabular"
-                        />
-                      </label>
-                      <label className="col-span-8">
-                        <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
-                          {t("inv.lineCost")}
-                        </span>
-                        <NumericInput
-                          value={line.lineCost || null}
-                          min={0}
-                          emptyFallback={0}
-                          onValueChange={(next) => patch(line.key, { lineCost: next ?? 0 })}
-                          placeholder="0"
-                          className="h-10 tabular"
-                        />
-                      </label>
-                      {expiryOn ? (
-                      <>
-                      <label className="col-span-6">
-                        <span className="mb-0.5 flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
-                          {t("inv.expiry")}
-                          {line.product.expiry_tracked && (
-                            <span className="text-destructive">*</span>
-                          )}
-                        </span>
-                        <Input
-                          type="date"
-                          value={line.expiryDate}
-                          onChange={(e) => patch(line.key, { expiryDate: e.target.value })}
-                          className={cn(
-                            line.product.expiry_tracked && !line.expiryDate && "border-destructive/60",
-                          )}
-                        />
-                      </label>
-                      <label className="col-span-6">
-                        <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
-                          {t("batch.batch")} <span className="normal-case">({t("common.optional")})</span>
-                        </span>
-                        <Input
-                          value={line.batchNumber}
-                          onChange={(e) => patch(line.key, { batchNumber: e.target.value })}
-                          placeholder="B-2041"
-                        />
-                      </label>
-                      </>
-                      ) : null}
-                    </div>
-                    </div>
-
-                    {math && math.baseQty > 0 && (
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-muted/60 px-2 py-1.5 text-[10.5px]">
-                        <span className="font-semibold">
-                          +{math.baseQty.toLocaleString("en-UG")} {line.product.base_unit}
-                        </span>
-                        <span className="text-muted-foreground tabular">
-                          {t("inv.unitCost")} {ugxPlain(math.costPerPackage)}
-                        </span>
-                        <span className="text-muted-foreground tabular">
-                          {t("prod.costPerBase", { unit: line.product.base_unit })}:{" "}
-                          {(math.costPerBaseUnitMicros / COST_SCALE).toFixed(4)}
-                        </span>
-                        <span className="font-semibold text-brand tabular">
-                          {t("inv.costPerPcs")} {ugxExact(math.costPerPackage / pieces)}
-                        </span>
-                        {level && math.baseQty > 0 && (
-                          <span className="text-muted-foreground tabular">
-                            {t("inv.newAvg")}{" "}
-                            {(
-                              calculateWeightedCost({
-                                onHandBase: level.quantity,
-                                averageCostMicros: Math.round(level.avg_cost_per_base_unit * COST_SCALE),
-                                receivedBase: math.baseQty,
-                                receivedCostMicros: math.costPerBaseUnitMicros,
-                              }).avgCostMicros / COST_SCALE
-                            ).toFixed(2)}
-                          </span>
-                        )}
-                        {math.profitPerPackage > 0 && (
-                          <span className="ml-auto font-semibold text-success tabular">
-                            {t("prod.profit")} {ugxPlain(math.profitPerPackage)}
-                          </span>
-                        )}
                       </div>
+                    </div>
+
+                    {expiryOn ? (
+                      <div className="grid grid-cols-2 gap-1.5 border-t px-2.5 py-2">
+                        <label>
+                          <span className="mb-0.5 flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+                            {t("inv.expiry")}
+                            {card.product.expiry_tracked && <span className="text-destructive">*</span>}
+                          </span>
+                          <Input
+                            type="date"
+                            value={head.expiryDate}
+                            onChange={(e) => patchCard(card.productId, { expiryDate: e.target.value })}
+                            className={cn(
+                              card.product.expiry_tracked && !head.expiryDate && "border-destructive/60",
+                            )}
+                          />
+                        </label>
+                        <label>
+                          <span className="mb-0.5 block text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+                            {t("batch.batch")} <span className="normal-case">({t("common.optional")})</span>
+                          </span>
+                          <Input
+                            value={head.batchNumber}
+                            onChange={(e) => patchCard(card.productId, { batchNumber: e.target.value })}
+                            placeholder="B-2041"
+                          />
+                        </label>
+                      </div>
+                    ) : null}
+
+                    {blended != null && cardTotals.baseUnits > 0 && (
+                      <p className="border-t px-2.5 py-1.5 text-[10px] text-muted-foreground">
+                        {t("inv.newAvg")}:{" "}
+                        <span className="font-semibold text-foreground tabular">
+                          {ugxPerUnit(blended, card.product.base_unit)}
+                        </span>
+                      </p>
                     )}
                   </li>
                 );
@@ -847,6 +1140,13 @@ export function IntakeSheet({
             <p className="mt-1 text-[10px] leading-snug text-muted-foreground">
               {difference === 0 ? t("inv.totalCostHint") : t("inv.totalMismatch", { amount: ugxPlain(Math.abs(difference)) })}
             </p>
+            {Math.round(exactCost) !== exactCost && (
+              /* The rows are exact; only the shilling the invoice prints is
+                 rounded. Saying both is what stops a clerk chasing a shilling. */
+              <p className="mt-0.5 text-[10px] text-muted-foreground tabular">
+                {t("inv.exactTotal", { amount: ugxExact(exactCost, 4) })}
+              </p>
+            )}
           </div>
 
           {/* transport ------------------------------------------------- */}
@@ -958,30 +1258,37 @@ export function IntakeSheet({
           </div>
         </div>
 
-        <div className="sticky bottom-0 flex items-center gap-2 border-t bg-card px-4 py-3">
-          <div className="min-w-0 flex-1">
-            <p className="text-[9.5px] font-bold uppercase tracking-wide text-muted-foreground">
-              {t("inv.deliveryCost")}
+        {/* The live footer: what is on the lorry, and what it costs — the two
+            numbers the clerk reads back to the driver before signing. */}
+        <div className="sticky bottom-0 space-y-1.5 border-t bg-card px-4 py-2.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+            <p className="text-[10.5px] font-semibold text-muted-foreground">
+              {t("inv.footerCount", {
+                products: productCount,
+                units: totalUnits.toLocaleString("en-UG"),
+              })}
             </p>
             <p className="font-display text-[16px] font-bold tabular">
+              {t("inv.totalCost")}:{" "}
               {ugx(invoiceValue + Math.max(0, Math.round(Number(transport.replace(/[^\d]/g, "")) || 0)))}
             </p>
-            <p className="truncate text-[10px] text-muted-foreground">
-              {totalUnits.toLocaleString("en-UG")} {t("inv.baseUnits")}
-              {supplier ? ` · ${supplier.name}` : ""}
-            </p>
           </div>
-          <Button variant="outline" onClick={() => onOpenChange(false)} className="hidden sm:inline-flex">
-            {t("common.cancel")}
-          </Button>
-          <Button
-            onClick={() => void submit()}
-            disabled={busy || lines.length === 0 || !supplierId || missingExpiry}
-            className="gap-1.5"
-          >
-            <PackagePlus className="size-4" />
-            {t("inv.saveDelivery")}
-          </Button>
+          {supplier ? (
+            <p className="truncate text-[10px] text-muted-foreground">{supplier.name}</p>
+          ) : null}
+          <div className="flex items-center gap-2">
+            <Button variant="outline" onClick={() => onOpenChange(false)} className="hidden sm:inline-flex">
+              {t("common.cancel")}
+            </Button>
+            <Button
+              onClick={() => void submit()}
+              disabled={busy || lines.length === 0 || !supplierId || missingExpiry}
+              className="ml-auto gap-1.5"
+            >
+              <PackagePlus className="size-4" />
+              {t("inv.saveDelivery")}
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>
