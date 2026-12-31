@@ -94,6 +94,7 @@ import {
   STORES_V20,
   STORES_V21,
 } from "./schema";
+import { currentWorkspace, databaseNameFor } from "./workspace";
 
 export class HaxDatabase extends Dexie {
   businesses!: Table<Business, string>;
@@ -176,8 +177,13 @@ export class HaxDatabase extends Dexie {
   system_health_logs!: Table<SystemHealthLog, string>;
   meta!: Table<MetaRow, string>;
 
-  constructor() {
-    super(DB_NAME);
+  /**
+   * `name` defaults to the shop's database. The sandbox workspace
+   * (`lib/db/workspace.ts`) passes its own name, so nothing it writes can touch
+   * the shop's tables.
+   */
+  constructor(name: string = DB_NAME) {
+    super(name);
     this.version(5).stores(STORES_V5);
     this.version(6)
       .stores(STORES_V6)
@@ -280,7 +286,9 @@ export function getDb(): HaxDatabase {
   if (typeof window === "undefined") {
     throw new Error("getDb() is client-only. Guard with a mounted check.");
   }
-  if (!_db) _db = new HaxDatabase();
+  // Resolved once, when the singleton is built: the tab's workspace decides which
+  // database is opened. Entering the sandbox reloads the page for this reason.
+  if (!_db) _db = new HaxDatabase(databaseNameFor(currentWorkspace()));
   return _db;
 }
 

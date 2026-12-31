@@ -13,6 +13,7 @@ import {
   UpdateBanner,
 } from "@/components/platform/platform-banners";
 import { InstallPrompt } from "@/components/pwa/install-prompt";
+import { FreshWorkspaceBanner } from "@/components/shell/fresh-workspace-banner";
 import { useI18n } from "@/lib/i18n/provider";
 import { MobileHeader, DesktopHeader } from "./app-header";
 import { BottomNav } from "./bottom-nav";
@@ -51,6 +52,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="lg:pl-[272px]">
         <MobileHeader />
         <DesktopHeader />
+        {/* The sandbox stripe, above everything: which books this tab is on. */}
+        <FreshWorkspaceBanner />
         <AnnouncementBanner />
         <InstallPrompt />
         <MaintenanceBanner />
