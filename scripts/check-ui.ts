@@ -77,6 +77,9 @@ section("navigation");
     "/control-center",
     // The public QR menu: reached by scanning a code, never from the app's nav.
     "/m",
+    // The sandbox workspace: typed or shared as a link, deliberately not in the
+    // nav — a shopkeeper should not wander into it by tapping around.
+    "/fresh",
   ];
   const orphans = routes.filter((r) => !hrefs.includes(r) && !reachableWithoutNav.includes(r));
   ok("every route is reachable from the nav or a menu", orphans.length === 0, orphans.join(", ") || `${routes.length} routes`);

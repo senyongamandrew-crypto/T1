@@ -147,6 +147,13 @@ while keeping the language and the boot markers, and lands on the setup wizard.
 The seed marker survives on purpose: a device with no books must not be handed
 the sample shop again. See `docs/CATEGORIES.md` §4a.
 
+There is also a **sandbox** that clears nothing: opening `/T1/fresh` puts *this
+tab* into a second database (`hax_v1_fresh`) and reloads into an empty setup
+wizard. The flag is `sessionStorage`, so a new tab, the installed icon or
+tomorrow's visit open the real shop; a stripe at the top of every screen says
+"Fresh workspace" and carries a way back. Two databases, one schema, no shared
+row — see `lib/db/workspace.ts` and `tests/fresh-workspace.test.ts`.
+
 ---
 
 ## 5. Why not an APK
