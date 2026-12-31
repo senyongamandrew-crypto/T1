@@ -43,13 +43,54 @@ price. Wholesale needs a price **and** a threshold, must sit below the retail
 price, and one rung (and only one) is the till's default. A rung removed from
 the ladder is deactivated, never deleted, because old receipts still point at it.
 
-## Bulk intake
+## Bulk intake — and mixed sizes on one delivery
 
 The owner receives what actually arrived: *5 Cartons (100 pcs each)* becomes 500
 pieces on the shelf, in one batch, at `72 500 ÷ 500 = 145` a piece. The line cost
 is the money on the invoice, so the batches always add up to what left the
 drawer; if the invoice total differs from the lines, one press spreads the
 difference (largest-remainder allocation — no shillings invented, none lost).
+
+A lorry does not arrive in one size. "5 cartons **and** 6 loose bottles" is the
+normal delivery, so each product is a **card** carrying as many size rows as the
+delivery needs:
+
+```
+Rockboom        5 × Carton (24)  @ 18 000      + 120 bottles   90 000
+                6 × Bottle (1)    @    750     +   6 bottles    4 500
+                ─────────────────────────────────────────────────────
+                +126 bottles                                   94 500
+
+Blue Band       3 × Box (12)     @ 24 500      +  36 tins      73 500
+                2 × Tin (1)       @ 2 041.6667 +   2 tins       4 083.3333
+                ─────────────────────────────────────────────────────
+                +38 tins                       77 583.3333 → UGX 77 583
+```
+
+Three rules make that arithmetic safe, and all three live in
+`lib/inventory/mixed-intake.ts` (pinned by `tests/mixed-intake.test.ts` and
+`tests/mixed-receive.test.ts`):
+
+* **Nothing rounds before the screen prints it.** A tin at `24 500 ÷ 12` stays
+  2 041.6667 in state, so twelve loose tins are 24 500 — not 24 504 (which is what
+  rounding the tin to 2 042 first invents) and not 24 492. The footer and each row
+  round once, at render.
+* **Pack cost and line total are two ways into the same fact.** A clerk can type
+  what one carton cost or what the whole row cost; the other follows exactly, and
+  `anchor` remembers which was typed last so a quantity change moves the other one
+  instead of fighting them. Size changes (a carton that now holds 12) re-price one
+  pack at the row's own cost per base unit.
+* **The saved price comes from the delivery, not a second table.** After a
+  delivery, each size's pack price is remembered in `meta` (`pack-costs.ts`), and
+  the batch keeps the exact cost per base unit; the next sheet fills the box from
+  the remembered pack price, then the newest batch, then the shelf average, then
+  the product's own buying price. No price is ever guessed and rounded.
+
+`+ Add another size` on the card picks the smallest size the product sells that
+this delivery is not already using — carton → bottle in one tap. One `Save
+delivery` writes every size row in a single transaction: the shelf count is the
+sum of the rows, the weighted average is `(on hand × average + delivery cost) ÷
+(on hand + units received)`, and the batches add up to the invoice.
 
 A supplier is required, and can be added from the sheet with a name and a phone.
 Expiry is mandatory wherever the category tracks it; `receiveStock` refuses the
