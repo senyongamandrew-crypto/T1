@@ -24,6 +24,7 @@ import { useI18n } from "@/lib/i18n/provider";
 import { useSession } from "@/components/providers/session-provider";
 import { useModules } from "@/lib/hooks/use-modules";
 import { useFeature } from "@/lib/hooks/use-features";
+import { useCapabilities } from "@/lib/hooks/use-capabilities";
 import { useLiveQuery } from "dexie-react-hooks";
 import { getDb } from "@/lib/db";
 import type { ProductCondition, WarrantyPolicy } from "@/types/domain";
@@ -160,6 +161,9 @@ export function ProductSheet({
 }) {
   const { t } = useI18n();
   const { staff, role, business, branch, requirePermission } = useSession();
+  // The QR menu is a guest-ordering feature, so it comes from the trade table —
+  // a supermarket can never inherit the checkbox from a copied product.
+  const caps = useCapabilities();
   // Only a shop that actually sells work is offered the switch: a kiosk never
   // needs a product without stock, and showing it there is an invitation to
   // create one by accident.
@@ -746,7 +750,7 @@ export function ProductSheet({
           // Same rule again: with the switch off, the stored value is untouched.
           condition: tradeInOn ? condition : undefined,
           warranty_policy_id: warrantyOn ? policyId || null : undefined,
-          show_on_qr_menu: business?.category === "food_beverage" ? onQr : undefined,
+          show_on_qr_menu: caps.hasQrSelfOrdering ? onQr : undefined,
           tax_rate: 18,
           vat_class: "standard",
         },
@@ -1461,7 +1465,7 @@ export function ProductSheet({
                   />
                 </label>
               )}
-              {business?.category === "food_beverage" ? (
+              {caps.hasQrSelfOrdering ? (
                 <label className="mt-2 flex items-start justify-between gap-3 border-t pt-2">
                   <span className="min-w-0">
                     <span className="block text-[12px] font-medium">{t("dish.qrMenu")}</span>

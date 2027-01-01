@@ -312,6 +312,8 @@ a shop can now be *given* the panel instead of having to know it is there.
 | Settings → Business shape | essentials locked, add-ons switchable | drop an add-on down the write path silently |
 | POS | service lines skip `track_stock` | touch stock for work |
 | Onboarding | starter catalogue per category | seed goods into a service-only shop |
+| Stock · Sell · Marketing | `useCapabilities()` — one table, keyed by trade | read the category string in a screen |
+| Launch | `/choose` when a login runs 2+ businesses | guess "the most recent" shop |
 
 The three things the brief said must not break, and how they are held:
 
@@ -348,6 +350,19 @@ demo build rebuilds the sample shop on every load, so a second door there would
 lie. The clear keeps every `meta` key except the session pointer; keeping
 `seed_version` is what stops the next boot from quietly re-installing the sample
 tenant (`tests/fresh-start.test.ts` pins both).
+
+### 4c · Which surfaces a trade owns
+
+`lib/categories/capabilities.ts` is the only place that answers "does this shop
+have a QR menu / a kitchen back door / a live order board?". The flags are
+`hasBarcodeScanning`, `hasMultiSizeReceiving`, `hasRestaurantMenu`,
+`hasKitchenPurchases`, `hasFoodModifiers`, `hasQrSelfOrdering` and
+`hasLiveOrdersQueue`, resolved by trade id and falling back to the coarse shape.
+A shop gets barcodes and cartons and nothing from the kitchen; a restaurant/bar
+gets all seven; a butchery gets the back door without the menu. Hiding a surface
+never deletes a row — the data is still there if the trade changes back, and
+`tests/capabilities.test.ts` fails if a screen goes back to reading the category
+string itself.
 
 ---
 
