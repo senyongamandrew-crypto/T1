@@ -53,6 +53,7 @@
   "biz.mine": "Bizinesi zange",
   "biz.switch": "Kyusa bizinesi",
   "biz.switched": "Kikyusiddwa ku {name}",
+  "biz.viewAll": "Kyusa dduuka / laba zonna",
   "bizcat.agro_inputs": "Ebikozesebwa mu bulimi",
   "bizcat.agro_inputs.blurb": "Ensigo, ebisambuza n'eddagala ly'ebirime — birina ebiro, bibinja, bitundibwa mu buzito.",
   "bizcat.boutique": "Olubereberye / Engoye",
@@ -2720,5 +2721,17 @@
   "warranty.suggested": "Yongera amateeka agabulijjo",
   "warranty.swapNote": "Kyaddiziddwa {imei}",
   "warranty.swapped": "IMEI empya etwala ennaku {days}",
-  "warranty.title": "Ebiwandiiko by'ekikakaso"
+  "warranty.title": "Ebiwandiiko by'ekikakaso",
+  "workspace.addBusiness": "Tonda dduuka edda",
+  "workspace.chooseHint": "Bidduuka {count} ku ssimu eno. Buli limu liggula n'ekika kyaryo, ebintu byaryo n'ebitabo byaryo.",
+  "workspace.chooseTitle": "Londa dduuka",
+  "workspace.footer": "Buli kintu wano kisomwa okuva ku ssimu eno — tewali kintu kikoppoleddwa wakati wa bidduuka.",
+  "workspace.kicker": "Hax · ekifo ky'omulimu",
+  "workspace.kindKitchen": "Ekifuba · menu n'omulyango ogw'emabega",
+  "workspace.kindProduce": "Ebikolebwa · ebikutu n'ebibinja",
+  "workspace.kindShop": "Dduuka · ebintu ne till",
+  "workspace.manage": "Dduka bidduuka",
+  "workspace.noBranch": "Tewali ttabi",
+  "workspace.none": "Tewali dduuka ku ssimu eno. Tandika limu okutandika.",
+  "workspace.openNow": "Kigguddwa kaakati"
 }

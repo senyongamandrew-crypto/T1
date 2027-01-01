@@ -30,6 +30,7 @@ import { PageHeader } from "@/components/shell/app-header";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useCapabilities } from "@/lib/hooks/use-capabilities";
 import { cn } from "@/lib/utils";
 
 type TabKey = "qr" | "customers" | "campaigns" | "settings";
@@ -44,7 +45,16 @@ const TABS: { key: TabKey; icon: React.ElementType; labelKey: "mkt.tab.qr" | "mk
 export function MarketingScreen() {
   const { t } = useI18n();
   const { ready, business, access, ctx } = useMarketing();
-  const [tab, setTab] = React.useState<TabKey>("qr");
+  // Codes on the tables are a guest-ordering screen, so they come from the trade
+  // table: a supermarket keeps customers, rewards and SMS, and never sees the QR
+  // tab it has no menu for.
+  const caps = useCapabilities();
+  const tabs = React.useMemo(
+    () => (caps.hasQrSelfOrdering ? TABS : TABS.filter((row) => row.key !== "qr")),
+    [caps.hasQrSelfOrdering],
+  );
+  const [tab, setTab] = React.useState<TabKey>(caps.hasQrSelfOrdering ? "qr" : "customers");
+  const activeTab: TabKey = tab === "qr" && !caps.hasQrSelfOrdering ? "customers" : tab;
 
   const counts = useLiveQuery(async () => {
     if (!business) return null;
@@ -102,18 +112,20 @@ export function MarketingScreen() {
         <Stat label={t("mkt.stat.sent")} value={counts?.sent ?? 0} hint={t("mkt.stat.sentHint")} />
       </div>
 
-      <Tabs value={tab} onValueChange={(value) => setTab(value as TabKey)}>
+      <Tabs value={activeTab} onValueChange={(value) => setTab(value as TabKey)}>
         <TabsList className="w-full justify-start overflow-x-auto">
-          {TABS.map(({ key, icon: Icon, labelKey }) => (
+          {tabs.map(({ key, icon: Icon, labelKey }) => (
             <TabsTrigger key={key} value={key}>
               <Icon className="size-3.5" aria-hidden />
               {t(labelKey)}
             </TabsTrigger>
           ))}
         </TabsList>
-        <TabsContent value="qr" className="mt-3">
-          {ctx && <QrPanel ctx={ctx} slug={settings?.slug ?? ""} businessName={business.name} logoUrl={business.logo_url ?? null} />}
-        </TabsContent>
+        {caps.hasQrSelfOrdering ? (
+          <TabsContent value="qr" className="mt-3">
+            {ctx && <QrPanel ctx={ctx} slug={settings?.slug ?? ""} businessName={business.name} logoUrl={business.logo_url ?? null} />}
+          </TabsContent>
+        ) : null}
         <TabsContent value="customers" className="mt-3">
           {ctx && <CustomersPanel ctx={ctx} />}
         </TabsContent>

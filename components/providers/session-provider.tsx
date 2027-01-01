@@ -24,6 +24,7 @@ import type { StaffSession } from "@/types/domain";
 import type { Branch, Business, UserRoleRecord } from "@/types/domain";
 import { getDb, getMeta, setMeta } from "@/lib/db";
 import { ensureFeatureConfig } from "@/lib/db/features";
+import { markLaunchChoice } from "@/lib/workspace/launch";
 import {
   FRESH_START_ON_LOAD,
   SESSION_META_KEY,
@@ -295,6 +296,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         view_as_role: me?.role ?? "owner",
       };
       await persist(next);
+      // Choosing a shop by hand answers the launch question for this tab, so the
+      // shell does not then bounce the person to the chooser they just used.
+      markLaunchChoice();
       await load();
       toast.success(t("biz.switched", { name: target.name }), {
         description: sorted[0]?.name ?? undefined,

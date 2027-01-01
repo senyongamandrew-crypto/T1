@@ -170,6 +170,8 @@ hard-coded in the components.
 │       ├── ledgers/page.tsx
 │       ├── growth/page.tsx
 │       └── settings/page.tsx
+│   ├── choose/page.tsx               # launch chooser: which business opens
+│   ├── fresh/page.tsx                # sandbox workspace (separate database)
 │
 ├── components/
 │   ├── ui/                           # Shadcn primitives (Radix + CVA)
@@ -200,6 +202,7 @@ hard-coded in the components.
 │   ├── ledgers/                      # Module 3 — ebanja, MoMo reconciler, expenses
 │   ├── growth/                       # Module 4 — capital score, URA centre, *284# bot
 │   ├── dashboard/                    # Home tab — cashflow, cash-up, alerts
+│   ├── workspace/                    # "Choose a business" launch screen (2+ shops)
 │   └── settings/                     # business, branches, staff, devices
 │
 ├── locales/                          # one JSON pack per language + the registry

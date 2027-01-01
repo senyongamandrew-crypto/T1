@@ -20,6 +20,7 @@
  */
 import { getDb } from "@/lib/db";
 import { featureOn } from "@/lib/db/features";
+import { capabilitiesOfBusiness } from "@/lib/categories/capabilities";
 import { assertCanWrite } from "@/lib/platform/state";
 import { can } from "@/lib/rbac";
 import { newId } from "@/lib/utils";
@@ -126,10 +127,11 @@ const auditRow = (args: {
 /** The switch, asked once per write so a hidden screen cannot write anyway. */
 async function assertPassOn(businessId: string): Promise<void> {
   const business = await getDb().businesses.get(businessId);
-  // A kitchen's pass is its kitchen, not an add-on: a bar or restaurant that has
-  // guests ordering from their phones must be able to accept, cook and serve
-  // that order whatever the switch says. Every other category keeps the gate.
-  if (business?.category === "food_beverage") return;
+  // A kitchen's pass is its kitchen, not an add-on: a trade that serves guests
+  // must be able to accept, cook and serve an order whatever the switch says.
+  // Every other trade keeps the gate. The answer is the capability table's, so a
+  // supermarket can never be let through by a stale category string.
+  if (capabilitiesOfBusiness(business).hasLiveOrdersQueue) return;
   if (!featureOn(business, "order_slips")) {
     throw new PassError("feature", "Kitchen slips are switched off for this shop — turn them on in Settings.");
   }

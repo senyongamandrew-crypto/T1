@@ -12,13 +12,15 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Building2, Check, ChevronDown, MapPin, Plus, Settings2, Store } from "lucide-react";
+import { Building2, Check, ChevronDown, LayoutGrid, MapPin, Plus, Settings2, Store } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useSession } from "@/components/providers/session-provider";
 import { useI18n } from "@/lib/i18n/provider";
+import { readFeatureConfig } from "@/lib/db/features";
+import { categoryName } from "@/lib/features/selection";
 import { BusinessMark } from "./brand-mark";
 import { RoleBadge } from "./role-badge";
 import { cn } from "@/lib/utils";
@@ -97,7 +99,9 @@ export function BusinessSwitcher({ compact = false }: { compact?: boolean }) {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[12.5px] font-bold leading-tight">{b.name}</span>
                   <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
-                    {b.district} · {(b.category ?? "retail").replace("_", " ")}
+                    {/* The trade the shop actually chose, not the coarse column. */}
+                    {categoryName(readFeatureConfig(b).categoryId)}
+                    {b.district ? ` · ${b.district}` : ""}
                   </span>
                 </span>
                 {active ? <Check className="size-4 shrink-0 text-brand" /> : null}
@@ -106,7 +110,16 @@ export function BusinessSwitcher({ compact = false }: { compact?: boolean }) {
           })}
         </div>
 
-        <DropdownMenuItem onSelect={addBusiness} className="mt-0.5">
+        <DropdownMenuItem
+          onSelect={() => router.push("/choose")}
+          className="mt-0.5"
+          disabled={businesses.length < 2}
+        >
+          <LayoutGrid />
+          <span className="flex-1">{t("biz.viewAll")}</span>
+        </DropdownMenuItem>
+
+        <DropdownMenuItem onSelect={addBusiness}>
           <Plus />
           <span className="flex-1">{t("biz.add")}</span>
         </DropdownMenuItem>

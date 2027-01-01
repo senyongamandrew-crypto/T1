@@ -80,6 +80,10 @@ section("navigation");
     // The sandbox workspace: typed or shared as a link, deliberately not in the
     // nav — a shopkeeper should not wander into it by tapping around.
     "/fresh",
+    // The launch chooser. It is a question, not a destination: the shell sends a
+    // multi-business login here on startup, and the header and account sheet open
+    // it by `router.push`, so it never needs a nav tab of its own.
+    "/choose",
   ];
   const orphans = routes.filter((r) => !hrefs.includes(r) && !reachableWithoutNav.includes(r));
   ok("every route is reachable from the nav or a menu", orphans.length === 0, orphans.join(", ") || `${routes.length} routes`);

@@ -53,6 +53,7 @@
   "biz.mine": "My businesses",
   "biz.switch": "Switch business",
   "biz.switched": "Switched to {name}",
+  "biz.viewAll": "Switch business / view all",
   "bizcat.agro_inputs": "Agro-inputs",
   "bizcat.agro_inputs.blurb": "Seed, fertiliser and sprays — dated, batched, sold by weight.",
   "bizcat.boutique": "Boutique & apparel",
@@ -2720,5 +2721,17 @@
   "warranty.suggested": "Add the usual policies",
   "warranty.swapNote": "Replaced by {imei}",
   "warranty.swapped": "New IMEI carries {days} days",
-  "warranty.title": "Warranty register"
+  "warranty.title": "Warranty register",
+  "workspace.addBusiness": "Create new business",
+  "workspace.chooseHint": "{count} businesses on this phone. Each one opens with its own trade, catalogue and books.",
+  "workspace.chooseTitle": "Choose a business",
+  "workspace.footer": "Everything here is read from this phone — nothing is copied between businesses.",
+  "workspace.kicker": "Hax · workspace",
+  "workspace.kindKitchen": "Kitchen · menu and back door",
+  "workspace.kindProduce": "Fresh produce · cuts and batches",
+  "workspace.kindShop": "Shop · stock and till",
+  "workspace.manage": "Manage businesses",
+  "workspace.noBranch": "No branch yet",
+  "workspace.none": "No business on this phone yet. Set one up to begin.",
+  "workspace.openNow": "Open now"
 }

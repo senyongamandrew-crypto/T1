@@ -148,13 +148,69 @@ On the server the same thing happens through `public.create_business(...)`.
 
 ## 5 · Switching shops and branches
 
-`BusinessSwitcher` in the top header (and the sidebar) is a single menu:
+### 5.1 · What happens on launch
 
-* **Your businesses** — tap to switch tenant; every query re-scopes.
-* **Branches of this business** — tap to switch floor. A Cashier is pinned to
-  their branch; other branches are shown but disabled with an explanation.
-* **Add a business** — reopens the wizard deliberately.
-* **Settings** — owner only.
+One login can hold a supermarket, a bar and a boutique, and each one opens a
+different workspace — so the app never guesses:
+
+| businesses on this phone | launch |
+| --- | --- |
+| none | `/onboarding`, the wizard |
+| exactly one | straight into its Home — no extra tap for a single-shop owner |
+| two or more | `/choose`, the **Choose a business** screen (once per tab) |
+
+`/choose` is a launch question, not a destination: it has no nav tab. Each card
+is a live row from IndexedDB — logo or initial mark, name, **trade badge** (from
+that business's own feature config, falling back to the coarse shape), and its
+default branch. Tapping a card writes `meta.session` and opens that trade's Home;
+**Create new business** reopens the wizard; **Manage businesses** goes to
+Settings. There is no sample tenant to fall back to: a device with no business
+seeds nothing and shows the wizard.
+
+The answer is remembered in `sessionStorage` (`hax_workspace_chosen`), so a route
+change or a reload inside the same tab never re-asks; closing the app and opening
+it again does. That is `lib/workspace/launch.ts`, and `needsBusinessChoice()` is
+the single predicate the shell uses.
+
+### 5.2 · Switching inside the app
+
+`BusinessSwitcher` in the header, and the **Account & Preferences** sheet behind
+the avatar, both list the other saved businesses for a one-tap jump, plus:
+
+* **Switch business / view all** — back to `/choose`;
+* **Add business** — reopens the wizard deliberately;
+* **Branches of this business** — switch floor. A Cashier is pinned to their
+  branch; other branches are shown but disabled with an explanation.
+
+A switch persists `meta.session`, marks the launch question answered, and
+**remounts the workspace** (the shell keys the page on `business.id`), so an open
+tab, a stock filter or a half-typed sale from the old shop cannot survive into
+the new one. Every screen re-reads `activeBusinessId` and its capabilities in the
+same render.
+
+### 5.3 · Category capabilities
+
+What a trade may show is one table, `lib/categories/capabilities.ts`, keyed by
+trade id with the coarse shape as the fallback. Screens ask the table — never the
+category string, never their own `if (restaurant)`:
+
+| flag | supermarket / retail | restaurant / café & bar | butchery & bakery |
+| --- | --- | --- | --- |
+| `hasBarcodeScanning` | ✓ | ✓ | ✓ |
+| `hasMultiSizeReceiving` | ✓ | ✓ | ✓ |
+| `hasRestaurantMenu` | — | ✓ | — |
+| `hasKitchenPurchases` | — | ✓ | ✓ |
+| `hasFoodModifiers` | — | ✓ | — |
+| `hasQrSelfOrdering` | — | ✓ | — |
+| `hasLiveOrdersQueue` | — | ✓ | — |
+
+So a supermarket hides Menu & drinks, Kitchen purchases, dish/plate presets, the
+QR menu tab in Marketing and the live order board, and keeps Stock, multi-size
+Receive Stock, barcodes and wholesale tiers. `useCapabilities()` is the React
+door to the table; `capabilitiesOfBusiness()` is the pure one for a stored row
+(used by the Kitchen pass gate so a hidden screen cannot write anyway).
+`tests/capabilities.test.ts` pins every trade and fails if a screen goes back to
+reading the category string.
 
 The choice is persisted in `meta.session`, so a reload, a cold start or an
 offline day keeps working where the user was.

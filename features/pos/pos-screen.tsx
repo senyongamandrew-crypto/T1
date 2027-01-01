@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { usePlatform } from "@/components/providers/platform-provider";
 import { useFeature } from "@/lib/hooks/use-features";
+import { useCapabilities } from "@/lib/hooks/use-capabilities";
 import { useI18n } from "@/lib/i18n/provider";
 import { ugx } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -49,7 +50,6 @@ import { usePosData } from "./use-pos-data";
 import { ProductBrowser } from "./product-grid";
 import { ChoiceDialog, type ChoicePick } from "./choice-dialog";
 import { hasChoices } from "@/lib/menu/kitchen";
-import { profileOf } from "@/lib/categories/registry";
 import { CartPanel, cartTotals, type CartLine } from "./cart-panel";
 import { depositPerPiece } from "@/lib/pos/deposits";
 import { VoiceEntryDialog } from "./voice-entry";
@@ -182,7 +182,10 @@ export function PosScreen() {
    * A board of guest orders belongs to a kitchen. A duka has no plates coming
    * out of a pass, so the toggle never appears there and Sell stays a till.
    */
-  const ordersBoardOn = profileOf(business?.category).code === "food_beverage";
+  // The live board belongs to a trade that serves guests, not to a shop that
+  // happens to have a kitchen flag on: one answer, from the capability table.
+  const caps = useCapabilities();
+  const ordersBoardOn = caps.hasLiveOrdersQueue;
   const liveBadge = useLiveOrderBadge(ordersBoardOn ? branch?.id : undefined);
 
   const totals = cartTotals(lines, discount);
@@ -692,7 +695,7 @@ export function PosScreen() {
               />
             ) : null}
             <ProductBrowser
-              grouped={profileOf(business?.category).code === "food_beverage"}
+              grouped={caps.hasRestaurantMenu}
               products={data.products}
               categories={data.categories}
               query={query}

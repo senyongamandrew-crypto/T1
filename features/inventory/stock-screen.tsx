@@ -45,7 +45,7 @@ import { StatCard } from "@/components/shared/stat-card";
 import { Section } from "@/components/shared/section";
 import { EmptyState } from "@/components/shared/bits";
 import { useInventoryData, type InventoryRow } from "./use-inventory-data";
-import { profileOf } from "@/lib/categories/registry";
+import { useCapabilities } from "@/lib/hooks/use-capabilities";
 import { isFrontDoorItem, isRawIngredient } from "@/lib/menu/kitchen";
 import { setDishAvailability } from "@/lib/db/menu";
 import { markOrderReceived } from "@/lib/db/inventory";
@@ -118,8 +118,18 @@ export function StockScreen() {
    * The split is a filter, not a second screen, so a dish and its chicken are
    * still one shelf, one search box and one set of numbers.
    */
-  const hospitality = profileOf(business?.category).code === "food_beverage";
-  const [stockSide, setStockSide] = React.useState<"menu" | "ingredient">("menu");
+  const caps = useCapabilities();
+  /**
+   * Two separate facts, never one "is a restaurant" boolean:
+   *   · `menuOn`     — this trade sells dishes (the front door, the dish form);
+   *   · `kitchenOn`  — it buys raw ingredients (the back door).
+   * The split toggle only appears when a trade genuinely has both catalogues, so
+   * a butchery is not offered an empty "Menu & drinks" side.
+   */
+  const menuOn = caps.hasRestaurantMenu;
+  const kitchenOn = caps.hasKitchenPurchases;
+  const splitCatalogues = menuOn && kitchenOn;
+  const [stockSide, setStockSide] = React.useState<"menu" | "ingredient">(menuOn ? "menu" : "ingredient");
   /** The dish sheet — the short form — opened on a dish or a raw material. */
   const [dishOpen, setDishOpen] = React.useState(false);
   const [dishTarget, setDishTarget] = React.useState<string | null>(null);
@@ -148,13 +158,13 @@ export function StockScreen() {
   /** The rows on the side of the kitchen that is showing. */
   const scoped = React.useMemo(() => {
     if (!data) return [];
-    if (!hospitality) return data.rows;
+    if (!splitCatalogues) return data.rows;
     // The front door is dishes *and* drinks together — that is the list the
     // counter works from. The back door is only what the kitchen buys.
     return stockSide === "menu"
       ? data.rows.filter((row) => isFrontDoorItem(row.product))
       : data.rows.filter((row) => isRawIngredient(row.product));
-  }, [data, hospitality, stockSide]);
+  }, [data, splitCatalogues, stockSide]);
 
   /** How many rows sit on each side — the two numbers on the toggle. */
   const sideCounts = React.useMemo(() => {
@@ -246,7 +256,7 @@ export function StockScreen() {
   const openProduct = (productId: string | null = null, code: string | null = null) => {
     if (!requirePermission("stock.adjust")) return;
     // A kitchen gets the four-question dish form; a shop keeps the ladder form.
-    if (hospitality) {
+    if (menuOn) {
       setDishTarget(productId);
       setDishRole(stockSide);
       setDishOpen(true);
@@ -329,11 +339,13 @@ export function StockScreen() {
           <Button size="sm" variant="outline" onClick={() => openProduct(null)} className="gap-1.5">
             <PencilLine className="size-3.5" />
             <span className="hidden sm:inline">
-              {hospitality
-                ? stockSide === "ingredient"
+              {splitCatalogues && stockSide === "menu"
+                ? t("inv.addDish")
+                : kitchenOn && !menuOn
                   ? t("inv.addRaw")
-                  : t("inv.addDish")
-                : t("prod.new")}
+                  : menuOn
+                    ? t("inv.addDish")
+                    : t("prod.new")}
             </span>
           </Button>
           <Button size="sm" onClick={() => openIntake()} className="gap-1.5">
@@ -400,7 +412,7 @@ export function StockScreen() {
         <div className="space-y-2 border-b p-3">
           {/* Menu or pantry — one toggle, two catalogues, defaulting to what
               the counter sells. Only a kitchen has both. */}
-          {hospitality ? (
+          {splitCatalogues ? (
             <div
               className="grid grid-cols-2 gap-1 rounded-lg border bg-muted/40 p-1"
               role="group"
@@ -537,7 +549,7 @@ export function StockScreen() {
                   shelfOn={shelvesOn}
                   onEdit={() => openProduct(row.product.id)}
                   onToggleAvailable={
-                    hospitality && isFrontDoorItem(row.product)
+                    menuOn && isFrontDoorItem(row.product)
                       ? () => void toggleAvailability(row)
                       : null
                   }

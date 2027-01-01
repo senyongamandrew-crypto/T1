@@ -21,8 +21,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRightLeft, Banknote, Check, ChevronRight, Cloud, CloudOff, Languages,
-  Loader2, LogIn, RefreshCw, Settings, SunMoon, UserRound,
+  LayoutGrid, Loader2, LogIn, Plus, RefreshCw, Settings, Store, SunMoon, UserRound,
 } from "lucide-react";
+import { readFeatureConfig } from "@/lib/db/features";
+import { categoryName } from "@/lib/features/selection";
 import { toast } from "sonner";
 import { useSession } from "@/components/providers/session-provider";
 import { useSync } from "@/components/providers/sync-provider";
@@ -57,7 +59,10 @@ export function AccountSheet({
   const { t } = useI18n();
   const fmt = useFormat();
   const router = useRouter();
-  const { staff, role, setRole, business, branch, ready, session, signIn, refreshSession } = useSession();
+  const {
+    staff, role, setRole, business, businesses, branch, ready, session, signIn, refreshSession,
+    switchBusiness,
+  } = useSession();
   const { online, syncing, pending, conflicts, syncNow } = useSync();
   // The same hook the till's banner uses, so "expected in drawer" means one
   // thing in this app: the cash-up below and the cash-up at the till agree.
@@ -138,7 +143,82 @@ export function AccountSheet({
             </div>
           </div>
 
-          {/* 2 · Sync queue --------------------------------------------------- */}
+          {/* 2 · Which shop this phone is on ----------------------------------
+              A login can run several businesses and each one changes the whole
+              workspace, so switching belongs here as well as in the header
+              menu — the avatar is where people look for "my stuff". */}
+          <section className="border-t px-4 py-3" aria-label={t("biz.switch")}>
+            <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+              <Store className="size-3.5" />
+              {t("biz.mine")}
+            </div>
+            <ul className="mt-2 space-y-1">
+              {businesses.map((row) => {
+                const active = row.id === business?.id;
+                return (
+                  <li key={row.id}>
+                    <button
+                      type="button"
+                      disabled={active}
+                      onClick={() => {
+                        // One tap to the other shop, not to the chooser: the
+                        // chooser is for the cold start where no shop is open.
+                        onOpenChange(false);
+                        void switchBusiness(row.id).then(() => router.push("/home"));
+                      }}
+                      className={cn(
+                        "flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors",
+                        active ? "border-brand/40 bg-brand-soft/30" : "bg-card hover:bg-muted/60",
+                      )}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[12.5px] font-semibold leading-tight">{row.name}</span>
+                        <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
+                          {categoryName(readFeatureConfig(row).categoryId)}
+                        </span>
+                      </span>
+                      {active ? (
+                        <Check className="size-3.5 shrink-0 text-brand" aria-hidden />
+                      ) : (
+                        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="mt-2 flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenChange(false);
+                  router.push("/choose");
+                }}
+                className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border bg-card text-[11.5px] font-semibold"
+              >
+                <LayoutGrid className="size-3.5" aria-hidden />
+                {t("biz.viewAll")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenChange(false);
+                  try {
+                    window.sessionStorage.setItem("hax_onboarding", "1");
+                  } catch {
+                    /* private mode */
+                  }
+                  router.push("/onboarding");
+                }}
+                className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border bg-card text-[11.5px] font-semibold"
+              >
+                <Plus className="size-3.5" aria-hidden />
+                {t("biz.add")}
+              </button>
+            </div>
+          </section>
+
+          {/* 3 · Sync queue --------------------------------------------------- */}
           <section className="border-t px-4 py-3" aria-label={t("sync.queue")}>
             <div className="flex items-center gap-3">
               <span
